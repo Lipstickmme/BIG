@@ -1,0 +1,23 @@
+{
+  "name": "big-market-contracts",
+  "version": "1.0.0",
+  "description": "BIG Market Smart Contracts",
+  "scripts": {
+    "compile": "hardhat compile",
+    "compile:abi": "hardhat compile && hardhat run scripts/copy-abi.ts",
+    "deploy": "hardhat run scripts/deploy.ts",
+    "authorize": "hardhat run scripts/authorize.ts",
+    "test": "hardhat test"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "@openzeppelin/hardhat-upgrades": "^3.0.0",
+    "hardhat": "^2.19.0",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.3.0"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts-upgradeable": "^5.0.0",
+    "dotenv": "^17.2.3"
+  }
+}
