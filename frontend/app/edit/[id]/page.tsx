@@ -39,7 +39,7 @@ export default function EditPage() {
   });
 
   const event = eventData as unknown as EventData | undefined;
-  const isOwner = owner && address && address.toLowerCase() === owner.toLowerCase();
+  const isOwner = owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase();
   const canEdit = isOwner || (event && address && address.toLowerCase() === event.creator.toLowerCase());
 
   useEffect(() => {

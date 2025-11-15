@@ -35,7 +35,7 @@ export default function EventPage() {
     functionName: "owner",
   });
 
-  const isOwner = owner && address && address.toLowerCase() === owner.toLowerCase();
+  const isOwner = owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase();
 
   const event = eventData as unknown as EventData | undefined;
 
@@ -43,17 +43,17 @@ export default function EventPage() {
   const userBetContracts = event
     ? event.outcomes.map((_, idx) => ({
         address: CONTRACT_ADDRESS,
-        abi: BIG_MARKET_ABI,
+        abi: BIG_MARKET_ABI as any,
         functionName: "bets" as const,
         args: [eventId, address || "0x", BigInt(idx)],
       }))
     : [];
 
   const { data: userBetsData } = useReadContracts({
-    contracts: userBetContracts,
+    contracts: userBetContracts as any,
   });
 
-  const userBets = userBetsData?.map((r) => (r.data as bigint) || 0n) || [];
+  const userBets = userBetsData?.map((r) => (r.status === 'success' ? (r.result as bigint) : 0n)) || [];
 
   const { data: hasClaimed } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -210,7 +210,7 @@ export default function EventPage() {
           >
             ← Back
           </button>
-          {isConnected && (isOwner || (address && address.toLowerCase() === event.creator.toLowerCase())) && !event.resolved && event.totalPool === 0n && (
+          {isConnected && (isOwner === true || (address && address.toLowerCase() === event.creator.toLowerCase())) && !event.resolved && event.totalPool === 0n && (
             <Link
               href={`/edit/${params.id}`}
               className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm"
@@ -449,14 +449,14 @@ export default function EventPage() {
             <h2 className="text-xl font-semibold mb-4">Your Bets</h2>
             {totalUserBet > 0 ? (
               <div className="space-y-2 mb-4">
-                {userBets.map((bet, idx) => (
-                  bet > 0 && (
+                {userBets.map((bet, idx) => 
+                  bet > 0 ? (
                     <div key={idx} className="flex justify-between text-sm">
                       <span>{event.outcomes[idx]}:</span>
                       <span>{formatEther(bet)} MATIC</span>
                     </div>
-                  )
-                ))}
+                  ) : null
+                )}
                 <div className="pt-2 border-t border-gray-700 flex justify-between font-semibold">
                   <span>Total:</span>
                   <span>{formatEther(totalUserBet)} MATIC</span>
@@ -476,7 +476,7 @@ export default function EventPage() {
                         {isClaiming || isClaimConfirming ? "Claiming..." : "Claim Payout"}
                       </button>
                     )}
-                    {hasClaimed && (
+                    {hasClaimed === true && (
                       <p className="text-sm text-gray-400 mt-2">Payout already claimed</p>
                     )}
                   </div>
@@ -530,7 +530,7 @@ export default function EventPage() {
           </div>
         )}
 
-        {isOwner && !event.resolved && Date.now() / 1000 >= Number(event.endTime) && (
+        {isOwner === true && !event.resolved && Date.now() / 1000 >= Number(event.endTime) && (
           <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
             <h2 className="text-xl font-semibold mb-4">Resolve Event</h2>
             <div className="space-y-4">

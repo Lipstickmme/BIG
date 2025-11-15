@@ -6,10 +6,10 @@ if (contractAddress && !isAddress(contractAddress)) {
   console.warn("Invalid contract address in environment variables");
 }
 
-export const CONTRACT_ADDRESS = contractAddress as `0x${string}`;
+export const CONTRACT_ADDRESS = (contractAddress && isAddress(contractAddress) ? contractAddress : "0x0000000000000000000000000000000000000000") as `0x${string}`;
 
 export function isValidContractAddress(): boolean {
-  return CONTRACT_ADDRESS !== "" && isAddress(CONTRACT_ADDRESS);
+  return contractAddress !== "" && isAddress(contractAddress);
 }
 
 export const CATEGORIES = [

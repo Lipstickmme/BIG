@@ -21,11 +21,11 @@ export default function WhitelistPage() {
     },
   });
 
-  const isOwner = owner && address && address.toLowerCase() === owner.toLowerCase();
+  const isOwner = owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase();
   
   // Debug info
   useEffect(() => {
-    if (isConnected && owner && address) {
+    if (isConnected && owner && address && typeof owner === 'string') {
       console.log("Owner check:", {
         owner: owner,
         address: address,
@@ -156,10 +156,10 @@ export default function WhitelistPage() {
             {checkAddress && isAddress(checkAddress) && (
               <div className="p-4 bg-gray-800 rounded-lg">
                 <p className="text-sm text-gray-400 mb-1">Status:</p>
-                <p className={`font-semibold ${isAuthorized ? "text-green-400" : "text-red-400"}`}>
-                  {isAuthorized ? "Authorized" : "Not Authorized"}
+                <p className={`font-semibold ${isAuthorized === true ? "text-green-400" : "text-red-400"}`}>
+                  {isAuthorized === true ? "Authorized" : "Not Authorized"}
                 </p>
-                {isAuthorized && (
+                {isAuthorized === true && (
                   <button
                     onClick={() => handleRevoke(checkAddress)}
                     disabled={isRevoking || isRevokeConfirming}

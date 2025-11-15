@@ -33,7 +33,7 @@ export async function fileToBytes(file: File): Promise<Uint8Array> {
 }
 
 export function bytesToDataUrl(bytes: Uint8Array): string {
-  const blob = new Blob([bytes], { type: "image/jpeg" });
+  const blob = new Blob([bytes as BlobPart], { type: "image/jpeg" });
   return URL.createObjectURL(blob);
 }
 

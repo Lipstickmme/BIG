@@ -26,20 +26,8 @@ export default function CreatePage() {
   const [txHash, setTxHash] = useState<string | null>(null);
 
   const { data: hash, writeContract, isPending, error: writeError } = useWriteContract();
-  const { isLoading: isConfirming, isSuccess, error: txError } = useWaitForTransactionReceipt({ 
+  const { isLoading: isConfirming, isSuccess, data: receipt, error: txError } = useWaitForTransactionReceipt({ 
     hash: hash as `0x${string}` | undefined,
-    onSuccess: (receipt) => {
-      setSuccessMessage("Event created successfully! Redirecting...");
-      setTxHash(receipt.transactionHash);
-      // Wait a bit for blockchain to update, then redirect
-      setTimeout(() => {
-        router.push("/");
-        router.refresh();
-      }, 3000);
-    },
-    onError: (error) => {
-      setErrorMessage(`Transaction failed: ${error.message}`);
-    }
   });
 
   useEffect(() => {
@@ -49,11 +37,29 @@ export default function CreatePage() {
   }, [writeError]);
 
   useEffect(() => {
+    if (txError) {
+      setErrorMessage(`Transaction failed: ${txError.message}`);
+    }
+  }, [txError]);
+
+  useEffect(() => {
     if (hash) {
       setTxHash(hash);
       setSuccessMessage("Transaction submitted! Waiting for confirmation...");
     }
   }, [hash]);
+
+  useEffect(() => {
+    if (isSuccess && receipt) {
+      setSuccessMessage("Event created successfully! Redirecting...");
+      setTxHash(receipt.transactionHash);
+      // Wait a bit for blockchain to update, then redirect
+      setTimeout(() => {
+        router.push("/");
+        router.refresh();
+      }, 3000);
+    }
+  }, [isSuccess, receipt, router]);
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -145,7 +151,7 @@ export default function CreatePage() {
     }
   };
 
-  // Redirect handled in onSuccess callback
+  // Redirect handled in useEffect when transaction succeeds
 
   if (!isConnected) {
     return (

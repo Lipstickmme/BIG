@@ -158,9 +158,7 @@ export default function HomePage() {
             <button
               onClick={() => {
                 refetchEventCount();
-                if (totalEvents > 0) {
-                  refetchEvents();
-                }
+                setEventsData([]); // Clear to trigger refetch via useEffect
               }}
               className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors"
             >
@@ -244,7 +242,7 @@ export default function HomePage() {
                       <button
                         onClick={() => {
                           refetchEventCount();
-                          setEventsData([]); // Clear to trigger refetch
+                          setEventsData([]); // Clear to trigger refetch via useEffect
                         }}
                         className="mt-4 px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm"
                       >
