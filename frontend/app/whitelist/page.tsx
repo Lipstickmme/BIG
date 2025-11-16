@@ -117,17 +117,17 @@ export default function WhitelistPage() {
       <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <h1 className="text-3xl font-bold mb-6">Manage Authorized Creators</h1>
 
-        <div className="bg-gray-900 border border-gray-800 rounded-lg p-6 mb-6">
-          <h2 className="text-xl font-semibold mb-4">Authorize New Creator</h2>
+        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 shadow-sm">
+          <h2 className="text-xl font-semibold mb-4 text-gray-900">Authorize New Creator</h2>
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-2">Address</label>
+              <label className="block text-sm font-medium mb-2 text-gray-700">Address</label>
               <input
                 type="text"
                 value={newAddress}
                 onChange={(e) => setNewAddress(e.target.value)}
                 placeholder="0x..."
-                className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 font-mono text-sm"
+                className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 font-mono text-sm text-gray-900"
               />
             </div>
             <button
@@ -140,23 +140,23 @@ export default function WhitelistPage() {
           </div>
         </div>
 
-        <div className="bg-gray-900 border border-gray-800 rounded-lg p-6 mb-6">
-          <h2 className="text-xl font-semibold mb-4">Check Authorization Status</h2>
+        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 shadow-sm">
+          <h2 className="text-xl font-semibold mb-4 text-gray-900">Check Authorization Status</h2>
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-2">Address</label>
+              <label className="block text-sm font-medium mb-2 text-gray-700">Address</label>
               <input
                 type="text"
                 value={checkAddress}
                 onChange={(e) => setCheckAddress(e.target.value)}
                 placeholder="0x..."
-                className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 font-mono text-sm"
+                className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 font-mono text-sm text-gray-900"
               />
             </div>
             {checkAddress && isAddress(checkAddress) && (
-              <div className="p-4 bg-gray-800 rounded-lg">
-                <p className="text-sm text-gray-400 mb-1">Status:</p>
-                <p className={`font-semibold ${isAuthorized === true ? "text-green-400" : "text-red-400"}`}>
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg">
+                <p className="text-sm text-gray-600 mb-1">Status:</p>
+                <p className={`font-semibold ${isAuthorized === true ? "text-green-600" : "text-red-600"}`}>
                   {isAuthorized === true ? "Authorized" : "Not Authorized"}
                 </p>
                 {isAuthorized === true && (
@@ -173,13 +173,13 @@ export default function WhitelistPage() {
           </div>
         </div>
 
-        <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
-          <h2 className="text-xl font-semibold mb-4">Owner Address</h2>
-          <p className="text-sm text-gray-400 mb-1">Current owner:</p>
-          <p className="font-mono text-sm mb-2">{owner || "Loading..."}</p>
-          <p className="text-sm text-gray-400 mb-1">Your address:</p>
-          <p className="font-mono text-sm mb-2">{address || "Not connected"}</p>
-          <p className={`text-sm font-semibold ${isOwner ? "text-green-400" : "text-red-400"}`}>
+        <div className="bg-white border border-gray-200 rounded-lg p-6 shadow-sm">
+          <h2 className="text-xl font-semibold mb-4 text-gray-900">Owner Address</h2>
+          <p className="text-sm text-gray-600 mb-1">Current owner:</p>
+          <p className="font-mono text-sm mb-2 text-gray-900">{owner || "Loading..."}</p>
+          <p className="text-sm text-gray-600 mb-1">Your address:</p>
+          <p className="font-mono text-sm mb-2 text-gray-900">{address || "Not connected"}</p>
+          <p className={`text-sm font-semibold ${isOwner ? "text-green-600" : "text-red-600"}`}>
             Status: {isOwner ? "✅ You are the owner" : "❌ You are not the owner"}
           </p>
         </div>

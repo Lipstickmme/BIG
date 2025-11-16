@@ -282,7 +282,7 @@ export default function CreatePage() {
                   value={outcome}
                   onChange={(e) => handleOutcomeChange(index, e.target.value)}
                   placeholder={`Outcome ${index + 1}`}
-                  className="flex-1 px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  className="flex-1 px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
                   required
                 />
                 {outcomes.length > 2 && (
