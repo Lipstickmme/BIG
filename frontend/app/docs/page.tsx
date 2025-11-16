@@ -157,7 +157,7 @@ export default function DocsPage() {
                 <div className="border-l-4 border-orange-500 pl-6">
                   <h3 className="text-xl font-semibold mb-2">Step 1: Connect Your Wallet</h3>
                   <p>
-                    Click "Connect Wallet" in the top right corner. You'll need a crypto wallet like MetaMask with some MATIC tokens (on Polygon Amoy testnet) to get started.
+                    Click "Connect Wallet" in the top right corner. You'll need a crypto wallet like MetaMask with some POL tokens (on Polygon Amoy testnet) to get started.
                   </p>
                 </div>
 

@@ -312,7 +312,7 @@ export default function HomePage() {
                       <div className="flex items-center justify-between text-xs pt-3 border-t border-gray-200">
                         <span className="text-gray-600 flex items-center gap-1">
                           <span className="text-purple-600">💰</span>
-                          {formatEther(event.totalPool)} MATIC
+                          {formatEther(event.totalPool)} POL
                         </span>
                         <span className="text-gray-500">
                           {format(new Date(Number(event.endTime) * 1000), "MMM d")}

@@ -266,7 +266,7 @@ export default function EventPage() {
               <div className="flex-1">
                 <h1 className="text-3xl font-bold text-gray-900 leading-tight mb-2">{event.title}</h1>
                 <div className="text-sm text-gray-600">
-                  {formatEther(event.totalPool)} MATIC Vol.
+                  {formatEther(event.totalPool)} POL Vol.
                 </div>
               </div>
             </div>
@@ -436,19 +436,19 @@ export default function EventPage() {
                         onClick={() => setBetAmount("1")}
                         className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded text-gray-700"
                       >
-                        +1 MATIC
+                        +1 POL
                       </button>
                       <button
                         onClick={() => setBetAmount("10")}
                         className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded text-gray-700"
                       >
-                        +10 MATIC
+                        +10 POL
                       </button>
                       <button
                         onClick={() => setBetAmount("100")}
                         className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded text-gray-700"
                       >
-                        +100 MATIC
+                        +100 POL
                       </button>
                     </div>
                   </div>
@@ -478,19 +478,19 @@ export default function EventPage() {
                   bet > 0 ? (
                     <div key={idx} className="flex justify-between text-sm text-gray-700">
                       <span>{event.outcomes[idx]}:</span>
-                      <span>{formatEther(bet)} MATIC</span>
+                      <span>{formatEther(bet)} POL</span>
                     </div>
                   ) : null
                 )}
                 <div className="pt-2 border-t border-gray-200 flex justify-between font-semibold text-gray-900">
                   <span>Total:</span>
-                  <span>{formatEther(totalUserBet)} MATIC</span>
+                  <span>{formatEther(totalUserBet)} POL</span>
                 </div>
                 {event.resolved && userWinningBet > 0 && (
                   <div className="pt-2">
                     <div className="flex justify-between text-sm mb-2 text-gray-700">
                       <span>Estimated Payout:</span>
-                      <span className="text-green-600 font-semibold">{formatEther(estimatedPayout)} MATIC</span>
+                      <span className="text-green-600 font-semibold">{formatEther(estimatedPayout)} POL</span>
                     </div>
                     {!hasClaimed && (
                       <button
