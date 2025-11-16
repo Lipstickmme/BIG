@@ -20,6 +20,7 @@ export const CATEGORIES = [
   "Tech",
   "Entertainment",
   "Crypto",
+  "Tiktok trend",
   "Other",
 ] as const;
 

@@ -5,13 +5,14 @@ import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagm
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Navbar } from "@/components/Navbar";
-import { CONTRACT_ADDRESS, CATEGORIES, parseEther } from "@/lib/contract";
+import { SuccessToast } from "@/components/SuccessToast";
+import { CONTRACT_ADDRESS, CATEGORIES } from "@/lib/contract";
 import { compressImage, fileToBytes } from "@/lib/imageCompression";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
 export default function CreatePage() {
   const router = useRouter();
-  const { address, isConnected } = useAccount();
+  const { isConnected } = useAccount();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Politics");
   const [context, setContext] = useState("");
@@ -24,6 +25,7 @@ export default function CreatePage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
+  const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
 
   const { data: hash, writeContract, isPending, error: writeError } = useWriteContract();
   const { isLoading: isConfirming, isSuccess, data: receipt, error: txError } = useWaitForTransactionReceipt({ 
@@ -51,6 +53,10 @@ export default function CreatePage() {
 
   useEffect(() => {
     if (isSuccess && receipt) {
+      setSuccessToast({ 
+        message: "🎊 Event created successfully! Your prediction market is now live!", 
+        txHash: receipt.transactionHash 
+      });
       setSuccessMessage("Event created successfully! Redirecting...");
       setTxHash(receipt.transactionHash);
       // Wait a bit for blockchain to update, then redirect
@@ -127,8 +133,9 @@ export default function CreatePage() {
     if (imageFile) {
       try {
         imageBytes = await fileToBytes(imageFile);
+        console.log(`Image size after compression: ${imageBytes.length} bytes (max: 5120 bytes)`);
         if (imageBytes.length > 5120) {
-          alert("Image is too large (max 5KB)");
+          alert(`Image is too large: ${(imageBytes.length / 1024).toFixed(2)}KB (max 5KB). Please try a different image.`);
           return;
         }
       } catch (error) {
@@ -155,11 +162,11 @@ export default function CreatePage() {
 
   if (!isConnected) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
-            <p className="text-gray-400">Please connect your wallet to create events</p>
+            <p className="text-gray-600">Please connect your wallet to create events</p>
           </div>
         </main>
       </div>
@@ -167,20 +174,20 @@ export default function CreatePage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-white text-gray-900">
       <Navbar />
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <h1 className="text-3xl font-bold mb-6">Create Event</h1>
 
         {successMessage && (
-          <div className="mb-6 p-4 bg-green-600/20 border border-green-600/50 rounded-lg">
-            <p className="text-green-400 font-medium">{successMessage}</p>
+          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
+            <p className="text-green-700 font-medium">{successMessage}</p>
             {txHash && (
               <a
                 href={`https://amoy.polygonscan.com/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-green-300 text-sm underline mt-2 block"
+                className="text-green-600 text-sm underline mt-2 block"
               >
                 View on Polygonscan: {txHash.slice(0, 10)}...{txHash.slice(-8)}
               </a>
@@ -189,11 +196,11 @@ export default function CreatePage() {
         )}
 
         {errorMessage && (
-          <div className="mb-6 p-4 bg-red-600/20 border border-red-600/50 rounded-lg">
-            <p className="text-red-400 font-medium">{errorMessage}</p>
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
+            <p className="text-red-700 font-medium">{errorMessage}</p>
             <button
               onClick={() => setErrorMessage(null)}
-              className="text-red-300 text-sm underline mt-2"
+              className="text-red-600 text-sm underline mt-2"
             >
               Dismiss
             </button>
@@ -207,7 +214,7 @@ export default function CreatePage() {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             />
           </div>
@@ -217,7 +224,7 @@ export default function CreatePage() {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             >
               {CATEGORIES.filter((c) => c !== "All").map((cat) => (
@@ -234,9 +241,9 @@ export default function CreatePage() {
               type="file"
               accept="image/*"
               onChange={handleImageChange}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
             />
-            {compressing && <p className="text-sm text-gray-400 mt-2">Compressing image...</p>}
+            {compressing && <p className="text-sm text-gray-600 mt-2">Compressing image...</p>}
             {imagePreview && (
               <div className="mt-4">
                 <img src={imagePreview} alt="Preview" className="max-w-xs rounded-lg" />
@@ -250,7 +257,7 @@ export default function CreatePage() {
               value={context}
               onChange={(e) => setContext(e.target.value)}
               rows={4}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             />
           </div>
@@ -261,7 +268,7 @@ export default function CreatePage() {
               type="datetime-local"
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             />
           </div>
@@ -282,7 +289,7 @@ export default function CreatePage() {
                   <button
                     type="button"
                     onClick={() => handleRemoveOutcome(index)}
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg"
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg"
                   >
                     Remove
                   </button>
@@ -292,7 +299,7 @@ export default function CreatePage() {
             <button
               type="button"
               onClick={handleAddOutcome}
-              className="mt-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg"
+              className="mt-2 px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg"
             >
               Add Outcome
             </button>
@@ -301,11 +308,19 @@ export default function CreatePage() {
           <button
             type="submit"
             disabled={isPending || isConfirming}
-            className="w-full px-6 py-3 bg-purple-600 hover:bg-purple-700 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isPending || isConfirming ? "Creating..." : "Create Event"}
           </button>
         </form>
+
+        {successToast && (
+          <SuccessToast
+            message={successToast.message}
+            txHash={successToast.txHash}
+            onClose={() => setSuccessToast(null)}
+          />
+        )}
       </main>
     </div>
   );

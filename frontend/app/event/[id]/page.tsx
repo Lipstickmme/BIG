@@ -5,13 +5,14 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt, useReadContracts } from "wagmi";
 import { Navbar } from "@/components/Navbar";
+import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, type EventData } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip, LineChart, Line, XAxis, YAxis, CartesianGrid } from "recharts";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
-const COLORS = ["#9333ea", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
+const COLORS = ["#ea580c", "#f97316", "#fb923c", "#fdba74", "#f59e0b", "#d97706"];
 
 export default function EventPage() {
   const params = useParams();
@@ -21,6 +22,7 @@ export default function EventPage() {
   const [betAmount, setBetAmount] = useState("");
   const [selectedOutcome, setSelectedOutcome] = useState(0);
   const [winningOutcome, setWinningOutcome] = useState(0);
+  const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
 
   const { data: eventData } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -73,16 +75,46 @@ export default function EventPage() {
   const { isLoading: isResolveConfirming, isSuccess: resolveSuccess } = useWaitForTransactionReceipt({ hash: resolveHash });
 
   useEffect(() => {
-    if (betSuccess || claimSuccess || resolveSuccess) {
-      window.location.reload();
+    if (betSuccess && betHash) {
+      setSuccessToast({ 
+        message: "🎉 Bet placed successfully! Your prediction is now live on the blockchain!", 
+        txHash: betHash 
+      });
+      setTimeout(() => {
+        window.location.reload();
+      }, 3000);
     }
-  }, [betSuccess, claimSuccess, resolveSuccess]);
+  }, [betSuccess, betHash]);
+
+  useEffect(() => {
+    if (claimSuccess && claimHash) {
+      setSuccessToast({ 
+        message: "💰 Payout claimed! Your winnings have been sent to your wallet!", 
+        txHash: claimHash 
+      });
+      setTimeout(() => {
+        window.location.reload();
+      }, 3000);
+    }
+  }, [claimSuccess, claimHash]);
+
+  useEffect(() => {
+    if (resolveSuccess && resolveHash) {
+      setSuccessToast({ 
+        message: "✅ Event resolved! Winners can now claim their payouts!", 
+        txHash: resolveHash 
+      });
+      setTimeout(() => {
+        window.location.reload();
+      }, 3000);
+    }
+  }, [resolveSuccess, resolveHash]);
 
   if (!event) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Event not found</p>
           </div>
@@ -200,105 +232,85 @@ export default function EventPage() {
       : 0n;
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-white text-gray-900">
       <Navbar />
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <div className="flex items-center justify-between mb-6">
           <button
             onClick={() => router.back()}
-            className="text-gray-400 hover:text-white"
+            className="text-gray-600 hover:text-orange-600"
           >
             ← Back
           </button>
           {isConnected && (isOwner === true || (address && address.toLowerCase() === event.creator.toLowerCase())) && !event.resolved && event.totalPool === 0n && (
             <Link
               href={`/edit/${params.id}`}
-              className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm"
+              className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-sm"
             >
               Edit Event
             </Link>
           )}
         </div>
 
-        {imageUrl && (
-          <div className="flex items-center gap-4 mb-6">
-            <div className="w-16 h-16 rounded-full bg-gray-800 overflow-hidden flex-shrink-0">
-              <img src={imageUrl} alt={event.title} className="w-full h-full object-cover" />
-            </div>
-            <div className="flex-1">
-              <h1 className="text-3xl font-bold text-white leading-tight">{event.title}</h1>
-            </div>
-          </div>
-        )}
-
-        <div className="bg-gray-900/80 border border-gray-800/50 rounded-xl p-6 mb-6 shadow-lg">
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-sm px-3 py-1.5 bg-purple-600/20 text-purple-400 rounded-lg font-medium">
-              {event.category}
-            </span>
-            <span className={`text-sm px-3 py-1.5 rounded-lg font-medium ${
-              event.resolved ? "bg-green-600/20 text-green-400" : "bg-blue-600/20 text-blue-400"
-            }`}>
-              {event.resolved ? "✓ Resolved" : "● Active"}
-            </span>
-          </div>
-
-          {!imageUrl && <h1 className="text-4xl font-bold mb-4 text-white leading-tight">{event.title}</h1>}
-          <p className="text-gray-300 mb-6 whitespace-pre-wrap leading-relaxed">{event.context}</p>
-
-          <div className="grid grid-cols-2 gap-4 mb-6 p-4 bg-gray-800/30 rounded-lg border border-gray-700/50">
-            <div>
-              <span className="text-gray-400 text-xs uppercase tracking-wide">End Time</span>
-              <p className="text-white font-semibold mt-1">{format(new Date(Number(event.endTime) * 1000), "PPpp")}</p>
-            </div>
-            <div>
-              <span className="text-gray-400 text-xs uppercase tracking-wide">Creator</span>
-              <p className="text-white font-semibold mt-1">{formatAddress(event.creator)}</p>
-            </div>
-            <div>
-              <span className="text-gray-400 text-xs uppercase tracking-wide">Total Pool</span>
-              <p className="text-white font-bold mt-1 text-lg">{formatEther(event.totalPool)} MATIC</p>
-            </div>
-            {event.resolved && (
-              <div>
-                <span className="text-gray-400 text-xs uppercase tracking-wide">Winning Outcome</span>
-                <p className="text-green-400 font-bold mt-1 text-lg">{event.outcomes[Number(event.winningOutcome)]}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Probability Trend Chart */}
-          {chartData.some((d) => d.value > 0) && (
-            <div className="mb-6 bg-gray-900/50 border border-gray-800/50 rounded-xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold">Probability Trends</h2>
-                <div className="flex items-center gap-2 text-sm text-gray-400">
-                  <span>💰</span>
-                  <span className="font-semibold text-white">{formatEther(event.totalPool)} MATIC Vol.</span>
+        {/* Two Column Layout - Polymarket Style */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Left Column - Main Content */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* Title Section */}
+            <div className="flex items-start gap-4">
+              {imageUrl && (
+                <div className="w-24 h-24 rounded-full bg-gray-100 overflow-hidden flex-shrink-0">
+                  <img src={imageUrl} alt={event.title} className="w-full h-full object-cover" />
+                </div>
+              )}
+              <div className="flex-1">
+                <h1 className="text-3xl font-bold text-gray-900 leading-tight mb-2">{event.title}</h1>
+                <div className="text-sm text-gray-600">
+                  {formatEther(event.totalPool)} MATIC Vol.
                 </div>
               </div>
-              
-              {/* Current Probabilities Legend */}
-              <div className="flex flex-wrap gap-4 mb-4 pb-4 border-b border-gray-800/50">
-                {event.outcomes.map((outcome, idx) => {
-                  const percentage = event.totalPool > 0 
-                    ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
-                    : 0;
+            </div>
+
+            {/* Predicted Outcome */}
+            {event.totalPool > 0 && (
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                <div className="text-sm text-gray-600 mb-1">PREDICTED</div>
+                {(() => {
+                  const maxPool = Math.max(...event.pools.map(p => Number(p)));
+                  const maxIndex = event.pools.findIndex(p => Number(p) === maxPool);
+                  const percentage = (maxPool / Number(event.totalPool)) * 100;
                   return (
-                    <div key={idx} className="flex items-center gap-2">
-                      <div 
-                        className="w-3 h-3 rounded-full" 
-                        style={{ backgroundColor: COLORS[idx % COLORS.length] }}
-                      />
-                      <span className="text-sm text-gray-300">{outcome}</span>
-                      <span className="text-sm font-semibold text-white">{percentage.toFixed(1)}%</span>
+                    <div className="text-2xl font-semibold text-blue-700">
+                      {event.outcomes[maxIndex]} {percentage.toFixed(1)}%
                     </div>
                   );
-                })}
+                })()}
               </div>
+            )}
 
-              {/* Line Chart - Polymarket Style */}
-              <ResponsiveContainer width="100%" height={250}>
+            {/* Probability Breakdown */}
+            <div className="space-y-2">
+              {event.outcomes.map((outcome, idx) => {
+                const percentage = event.totalPool > 0 
+                  ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
+                  : 0;
+                return (
+                  <div key={idx} className="flex items-center gap-3">
+                    <div 
+                      className="w-3 h-3 rounded-full flex-shrink-0" 
+                      style={{ backgroundColor: COLORS[idx % COLORS.length] }}
+                    />
+                    <span className="text-gray-700 flex-1">{outcome}</span>
+                    <span className="text-gray-900 font-semibold">{percentage.toFixed(1)}%</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Probability Trend Chart */}
+            {chartData.some((d) => d.value > 0) && (
+              <div className="bg-white border border-gray-200 rounded-lg p-4">
+                <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={lineChartData} margin={{ top: 10, right: 30, left: 0, bottom: 10 }}>
                   <defs>
                     <linearGradient id="gradient0" x1="0" y1="0" x2="0" y2="1">
@@ -314,31 +326,32 @@ export default function EventPage() {
                       <stop offset="95%" stopColor={COLORS[2]} stopOpacity={0}/>
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#374151" opacity={0.2} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" opacity={0.5} />
                   <XAxis 
                     dataKey="date" 
-                    stroke="#6B7280"
+                    stroke="#6b7280"
                     style={{ fontSize: '11px' }}
-                    tick={{ fill: '#9CA3AF' }}
+                    tick={{ fill: '#6b7280' }}
                   />
                   <YAxis 
-                    stroke="#6B7280"
+                    stroke="#6b7280"
                     style={{ fontSize: '11px' }}
                     domain={[0, 100]}
-                    tick={{ fill: '#9CA3AF' }}
+                    tick={{ fill: '#6b7280' }}
                     tickFormatter={(value) => `${value}%`}
                     ticks={[0, 20, 40, 60, 80, 100]}
                   />
                   <Tooltip 
                     contentStyle={{ 
-                      backgroundColor: '#111827', 
-                      border: '1px solid #374151',
+                      backgroundColor: '#ffffff', 
+                      border: '1px solid #e5e7eb',
                       borderRadius: '6px',
-                      color: '#F3F4F6',
-                      padding: '8px 12px'
+                      color: '#111827',
+                      padding: '8px 12px',
+                      boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                     }}
                     formatter={(value: number) => [`${value.toFixed(1)}%`, 'Probability']}
-                    labelStyle={{ color: '#9CA3AF', fontSize: '11px' }}
+                    labelStyle={{ color: '#6b7280', fontSize: '11px' }}
                   />
                   {event.outcomes.map((_, idx) => (
                     <Line
@@ -354,215 +367,186 @@ export default function EventPage() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          )}
+            )}
 
-          {/* Pie Chart for Pool Distribution */}
-          {chartData.some((d) => d.value > 0) && (
-            <div className="mb-6 bg-gray-900/50 border border-gray-800/50 rounded-xl p-6">
-              <h2 className="text-xl font-bold mb-4">Pool Distribution</h2>
-              <ResponsiveContainer width="100%" height={250}>
-                <PieChart>
-                  <Pie
-                    data={chartData}
-                    cx="50%"
-                    cy="50%"
-                    labelLine={false}
-                    label={({ percentage }) => `${percentage.toFixed(1)}%`}
-                    outerRadius={80}
-                    fill="#8884d8"
-                    dataKey="value"
-                  >
-                    {chartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value: number) => formatEther(BigInt(value)) + " MATIC"} />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+            {/* Context */}
+            {event.context && (
+              <div className="text-gray-700 text-sm whitespace-pre-wrap leading-relaxed">
+                {event.context}
+              </div>
+            )}
+          </div>
 
-          <div className="space-y-3">
-            <h2 className="text-xl font-bold mb-4">Outcomes</h2>
-            {event.outcomes.map((outcome, idx) => {
-              const percentage = event.totalPool > 0 
-                ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
-                : 0;
-              const isWinning = event.resolved && Number(event.winningOutcome) === idx;
-              
-              return (
-                <div
-                  key={idx}
-                  className={`p-5 border-2 rounded-xl transition-all ${
-                    isWinning
-                      ? "border-green-500 bg-green-500/10 shadow-lg shadow-green-500/20"
-                      : "border-gray-700 bg-gray-900/50 hover:border-gray-600"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-3 flex-1">
-                      <div 
-                        className="w-4 h-4 rounded-full flex-shrink-0" 
-                        style={{ backgroundColor: COLORS[idx % COLORS.length] }}
-                      />
-                      <span className="font-semibold text-lg text-white">{outcome}</span>
-                      {isWinning && (
-                        <span className="px-2 py-1 bg-green-500/20 text-green-400 text-xs rounded">
-                          WINNER
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      <div className="text-lg font-bold text-white">{percentage.toFixed(1)}%</div>
-                      <div className="text-sm text-gray-400">
-                        {formatEther(event.pools[idx])} MATIC
+          {/* Right Column - Trading Panel */}
+          <div className="lg:col-span-1">
+            <div className="sticky top-24 space-y-4">
+              {/* Trading Panel */}
+              {!event.resolved && Date.now() / 1000 < Number(event.endTime) && isConnected ? (
+                <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                  <div className="flex items-center gap-3 mb-4">
+                    {imageUrl && (
+                      <div className="w-8 h-8 rounded-full bg-gray-100 overflow-hidden flex-shrink-0">
+                        <img src={imageUrl} alt={event.title} className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-gray-900">
+                        {event.outcomes[selectedOutcome]}
                       </div>
                     </div>
                   </div>
-                  
-                  {/* Progress bar */}
-                  <div className="w-full bg-gray-800 rounded-full h-2 mb-2">
-                    <div
-                      className={`h-2 rounded-full transition-all ${
-                        isWinning ? "bg-green-500" : "bg-purple-500"
-                      }`}
-                      style={{ width: `${percentage}%` }}
-                    />
-                  </div>
-                  
-                  {isConnected && userBets[idx] > 0 && (
-                    <div className="mt-2 pt-2 border-t border-gray-700">
-                      <p className="text-sm text-purple-400">
-                        💰 Your bet: <span className="font-semibold">{formatEther(userBets[idx])} MATIC</span>
-                      </p>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
 
-        {isConnected && (
-          <div className="bg-gray-900 border border-gray-800 rounded-lg p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4">Your Bets</h2>
+                  {/* Bet Buttons */}
+                  <div className="grid grid-cols-2 gap-2 mb-4">
+                    {event.outcomes.map((outcome, idx) => {
+                      const percentage = event.totalPool > 0 
+                        ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
+                        : 50;
+                      const price = (100 - percentage).toFixed(1);
+                      return (
+                        <button
+                          key={idx}
+                          onClick={() => setSelectedOutcome(idx)}
+                          className={`px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                            selectedOutcome === idx
+                              ? "bg-green-600 text-white"
+                              : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                          }`}
+                        >
+                          {idx === 0 ? "Yes" : "No"} {price}¢
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Amount Input */}
+                  <div className="mb-4">
+                    <label className="block text-xs text-gray-600 mb-1">Amount</label>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      value={betAmount}
+                      onChange={(e) => setBetAmount(e.target.value)}
+                      placeholder="0"
+                      className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-gray-900 text-sm"
+                    />
+                    <div className="flex gap-2 mt-2">
+                      <button
+                        onClick={() => setBetAmount("1")}
+                        className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded text-gray-700"
+                      >
+                        +1 MATIC
+                      </button>
+                      <button
+                        onClick={() => setBetAmount("10")}
+                        className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded text-gray-700"
+                      >
+                        +10 MATIC
+                      </button>
+                      <button
+                        onClick={() => setBetAmount("100")}
+                        className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 rounded text-gray-700"
+                      >
+                        +100 MATIC
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handlePlaceBet}
+                    disabled={isBetting || isBetConfirming || !betAmount}
+                    className="w-full px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isBetting || isBetConfirming ? "Placing..." : "Place Bet"}
+                  </button>
+                  <p className="text-xs text-gray-500 mt-2 text-center">2% platform fee applies</p>
+                </div>
+              ) : !isConnected ? (
+                <div className="bg-white border border-gray-200 rounded-lg p-4 text-center shadow-sm">
+                  <p className="text-sm text-gray-600">Connect wallet to place bets</p>
+                </div>
+              ) : null}
+
+              {/* Your Bets */}
+              {isConnected && (
+                <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold mb-3 text-gray-900">Your Bets</h3>
             {totalUserBet > 0 ? (
               <div className="space-y-2 mb-4">
                 {userBets.map((bet, idx) => 
                   bet > 0 ? (
-                    <div key={idx} className="flex justify-between text-sm">
+                    <div key={idx} className="flex justify-between text-sm text-gray-700">
                       <span>{event.outcomes[idx]}:</span>
                       <span>{formatEther(bet)} MATIC</span>
                     </div>
                   ) : null
                 )}
-                <div className="pt-2 border-t border-gray-700 flex justify-between font-semibold">
+                <div className="pt-2 border-t border-gray-200 flex justify-between font-semibold text-gray-900">
                   <span>Total:</span>
                   <span>{formatEther(totalUserBet)} MATIC</span>
                 </div>
                 {event.resolved && userWinningBet > 0 && (
                   <div className="pt-2">
-                    <div className="flex justify-between text-sm mb-2">
+                    <div className="flex justify-between text-sm mb-2 text-gray-700">
                       <span>Estimated Payout:</span>
-                      <span className="text-green-400">{formatEther(estimatedPayout)} MATIC</span>
+                      <span className="text-green-600 font-semibold">{formatEther(estimatedPayout)} MATIC</span>
                     </div>
                     {!hasClaimed && (
                       <button
                         onClick={handleClaimPayout}
                         disabled={isClaiming || isClaimConfirming}
-                        className="w-full mt-2 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg disabled:opacity-50"
+                        className="w-full mt-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg disabled:opacity-50"
                       >
                         {isClaiming || isClaimConfirming ? "Claiming..." : "Claim Payout"}
                       </button>
                     )}
                     {hasClaimed === true && (
-                      <p className="text-sm text-gray-400 mt-2">Payout already claimed</p>
+                      <p className="text-sm text-gray-600 mt-2">Payout already claimed</p>
                     )}
                   </div>
                 )}
               </div>
             ) : (
-              <p className="text-gray-400 text-sm">You haven't placed any bets yet</p>
+              <p className="text-gray-600 text-xs">No bets yet</p>
             )}
-          </div>
-        )}
+                </div>
+              )}
 
-        {!event.resolved && Date.now() / 1000 < Number(event.endTime) && isConnected && (
-          <div className="bg-gray-900 border border-gray-800 rounded-lg p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4">Place Bet</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">Select Outcome</label>
-                <select
-                  value={selectedOutcome}
-                  onChange={(e) => setSelectedOutcome(Number(e.target.value))}
-                  className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
-                >
-                  {event.outcomes.map((outcome, idx) => (
-                    <option key={idx} value={idx}>
-                      {outcome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-2">Amount (MATIC)</label>
-                <input
-                  type="number"
-                  step="0.001"
-                  min="0"
-                  value={betAmount}
-                  onChange={(e) => setBetAmount(e.target.value)}
-                  placeholder="0.0"
-                  className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
-                />
-                <p className="text-xs text-gray-400 mt-1">2% platform fee applies</p>
-              </div>
-              <button
-                onClick={handlePlaceBet}
-                disabled={isBetting || isBetConfirming}
-                className="w-full px-6 py-3 bg-purple-600 hover:bg-purple-700 rounded-lg font-semibold disabled:opacity-50"
-              >
-                {isBetting || isBetConfirming ? "Placing Bet..." : "Place Bet"}
-              </button>
+              {/* Resolve Event - Owner Only */}
+              {isOwner === true && !event.resolved && Date.now() / 1000 >= Number(event.endTime) && (
+                <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold mb-3 text-gray-900">Resolve Event</h3>
+                  <select
+                    value={winningOutcome}
+                    onChange={(e) => setWinningOutcome(Number(e.target.value))}
+                    className="w-full px-3 py-2 mb-3 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-gray-900 text-sm"
+                  >
+                    {event.outcomes.map((outcome, idx) => (
+                      <option key={idx} value={idx}>
+                        {outcome}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={handleResolve}
+                    disabled={isResolving || isResolveConfirming}
+                    className="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 text-sm"
+                  >
+                    {isResolving || isResolveConfirming ? "Resolving..." : "Resolve Event"}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
-        )}
+        </div>
 
-        {isOwner === true && !event.resolved && Date.now() / 1000 >= Number(event.endTime) && (
-          <div className="bg-gray-900 border border-gray-800 rounded-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">Resolve Event</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">Winning Outcome</label>
-                <select
-                  value={winningOutcome}
-                  onChange={(e) => setWinningOutcome(Number(e.target.value))}
-                  className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
-                >
-                  {event.outcomes.map((outcome, idx) => (
-                    <option key={idx} value={idx}>
-                      {outcome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                onClick={handleResolve}
-                disabled={isResolving || isResolveConfirming}
-                className="w-full px-6 py-3 bg-green-600 hover:bg-green-700 rounded-lg font-semibold disabled:opacity-50"
-              >
-                {isResolving || isResolveConfirming ? "Resolving..." : "Resolve Event"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {!isConnected && (
-          <div className="bg-gray-900 border border-gray-800 rounded-lg p-6 text-center">
-            <p className="text-gray-400">Connect your wallet to place bets</p>
-          </div>
+        {successToast && (
+          <SuccessToast
+            message={successToast.message}
+            txHash={successToast.txHash}
+            onClose={() => setSuccessToast(null)}
+          />
         )}
       </main>
     </div>

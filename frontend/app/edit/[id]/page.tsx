@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { Navbar } from "@/components/Navbar";
+import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, CATEGORIES, type EventData } from "@/lib/contract";
 import { compressImage, fileToBytes, bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
@@ -59,14 +60,22 @@ export default function EditPage() {
     }
   }, [event]);
 
+  const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
+
   const { data: hash, writeContract, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
   useEffect(() => {
-    if (isSuccess) {
-      router.push(`/event/${params.id}`);
+    if (isSuccess && hash) {
+      setSuccessToast({ 
+        message: "✨ Event updated successfully! Changes are now live on the blockchain!", 
+        txHash: hash 
+      });
+      setTimeout(() => {
+        router.push(`/event/${params.id}`);
+      }, 2000);
     }
-  }, [isSuccess, router, params.id]);
+  }, [isSuccess, hash, router, params.id]);
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -177,9 +186,9 @@ export default function EditPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Loading...</p>
           </div>
@@ -190,9 +199,9 @@ export default function EditPage() {
 
   if (!event) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Event not found</p>
           </div>
@@ -203,9 +212,9 @@ export default function EditPage() {
 
   if (!canEdit) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">You are not authorized to edit this event</p>
           </div>
@@ -216,9 +225,9 @@ export default function EditPage() {
 
   if (event.resolved) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Cannot edit resolved events</p>
           </div>
@@ -229,9 +238,9 @@ export default function EditPage() {
 
   if (event.totalPool > 0) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Cannot edit events with existing bets</p>
           </div>
@@ -241,7 +250,7 @@ export default function EditPage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-white text-gray-900">
       <Navbar />
       <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <h1 className="text-3xl font-bold mb-6">Edit Event</h1>
@@ -352,6 +361,14 @@ export default function EditPage() {
             {isPending || isConfirming ? "Updating..." : "Update Event"}
           </button>
         </form>
+
+        {successToast && (
+          <SuccessToast
+            message={successToast.message}
+            txHash={successToast.txHash}
+            onClose={() => setSuccessToast(null)}
+          />
+        )}
       </main>
     </div>
   );

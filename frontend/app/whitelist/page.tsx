@@ -83,9 +83,9 @@ export default function WhitelistPage() {
 
   if (!isConnected) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Please connect your wallet</p>
           </div>
@@ -96,9 +96,9 @@ export default function WhitelistPage() {
 
   if (!isOwner) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-white text-gray-900">
         <Navbar />
-        <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
             <p className="text-gray-400">Only the owner can manage authorized creators</p>
           </div>
@@ -112,7 +112,7 @@ export default function WhitelistPage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-white text-gray-900">
       <Navbar />
       <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <h1 className="text-3xl font-bold mb-6">Manage Authorized Creators</h1>

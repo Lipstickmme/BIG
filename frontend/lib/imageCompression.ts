@@ -1,20 +1,63 @@
 import imageCompression from "browser-image-compression";
 
 export async function compressImage(file: File, maxSizeKB: number = 5): Promise<File> {
-  const options = {
+  const maxSizeBytes = maxSizeKB * 1024;
+  let quality = 0.7; // Start with 70% quality
+  let maxWidthOrHeight = 600;
+  
+  // Iteratively compress until we're under the size limit
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const options = {
+      maxSizeMB: maxSizeKB / 1024,
+      maxWidthOrHeight: maxWidthOrHeight,
+      useWebWorker: true,
+      fileType: "image/jpeg",
+      initialQuality: quality,
+    };
+
+    try {
+      const compressedFile = await imageCompression(file, options);
+      
+      // Check actual file size
+      const fileSize = compressedFile.size;
+      console.log(`Compression attempt ${attempt + 1}: ${fileSize} bytes (target: ${maxSizeBytes} bytes)`);
+      
+      if (fileSize <= maxSizeBytes) {
+        return compressedFile;
+      }
+      
+      // If still too large, reduce quality and/or dimensions
+      if (quality > 0.3) {
+        quality -= 0.1;
+      } else if (maxWidthOrHeight > 200) {
+        maxWidthOrHeight -= 100;
+        quality = 0.4; // Reset quality when reducing dimensions
+      } else {
+        // Last resort: very aggressive compression
+        quality = 0.2;
+        maxWidthOrHeight = 200;
+      }
+    } catch (error) {
+      console.error("Image compression error:", error);
+      throw error;
+    }
+  }
+  
+  // If we still couldn't get it under the limit, try one final aggressive compression
+  const finalOptions = {
     maxSizeMB: maxSizeKB / 1024,
-    maxWidthOrHeight: 800,
+    maxWidthOrHeight: 200,
     useWebWorker: true,
     fileType: "image/jpeg",
+    initialQuality: 0.2,
   };
-
-  try {
-    const compressedFile = await imageCompression(file, options);
-    return compressedFile;
-  } catch (error) {
-    console.error("Image compression error:", error);
-    throw error;
+  
+  const finalCompressed = await imageCompression(file, finalOptions);
+  if (finalCompressed.size > maxSizeBytes) {
+    throw new Error(`Image could not be compressed below ${maxSizeKB}KB. Current size: ${(finalCompressed.size / 1024).toFixed(2)}KB. Please try a smaller or simpler image.`);
   }
+  
+  return finalCompressed;
 }
 
 export async function fileToBytes(file: File): Promise<Uint8Array> {

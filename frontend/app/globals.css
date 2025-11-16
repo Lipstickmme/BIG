@@ -5,8 +5,8 @@
 /* Using system fonts to avoid SSL issues with external font loading */
 
 :root {
-  --background: #0a0a0a;
-  --foreground: #ffffff;
+  --background: #ffffff;
+  --foreground: #111827;
 }
 
 * {
@@ -26,5 +26,20 @@ body {
   .text-balance {
     text-wrap: balance;
   }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
 }
 

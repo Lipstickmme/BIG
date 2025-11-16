@@ -2,12 +2,12 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useReadContract, useReadContracts } from "wagmi";
+import { useReadContract } from "wagmi";
 import { readContract } from "wagmi/actions";
 import { useConfig } from "wagmi";
 import { Navbar } from "@/components/Navbar";
 import { ContractWarning } from "@/components/ContractWarning";
-import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, formatAddress, isValidContractAddress } from "@/lib/contract";
+import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, isValidContractAddress } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { BIG_MARKET_ABI } from "@/lib/abi";
@@ -126,44 +126,50 @@ export default function HomePage() {
     })
     .reverse();
 
-  // Debug logging (after events is defined)
-  useEffect(() => {
-    if (totalEvents > 0) {
-      console.log("=== Homepage Debug ===");
-      console.log("Event Count:", eventCount?.toString(), "Total:", totalEvents);
-      console.log("Event IDs to fetch:", eventIds);
-      console.log("Events Data Length:", eventsData.length);
-      console.log("Final Events Count:", events.length);
-      console.log("Contract Address:", CONTRACT_ADDRESS);
-      console.log("Is Valid Address:", isValidContractAddress());
-      console.log("Is Loading:", isLoadingEvents);
-      console.log("Filtered Events:", events.map(e => ({ 
-        id: e.id, 
-        title: e.title, 
-        category: e.category,
-        creator: e.creator,
-      })));
-      console.log("=====================");
-    }
-  }, [eventCount, totalEvents, eventIds, eventsData, events, isLoadingEvents]);
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-white text-gray-900">
       <Navbar />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <ContractWarning />
         <div className="mb-8">
-          <div className="flex items-center justify-between mb-6">
+          <div className="mb-6">
             <h1 className="text-4xl font-semibold tracking-tight">Prediction Markets</h1>
-            <button
-              onClick={() => {
-                refetchEventCount();
-                setEventsData([]); // Clear to trigger refetch via useEffect
-              }}
-              className="px-4 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors"
-            >
-              🔄 Refresh
-            </button>
+          </div>
+          
+          {/* Category Filter Buttons */}
+          <div className="mb-4">
+            <div className="flex flex-wrap gap-2">
+              {CATEGORIES.filter((cat) => cat !== "All").map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => {
+                    setSelectedCategory(cat as Category);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                    selectedCategory === cat
+                      ? "bg-orange-600 text-white shadow-md"
+                      : "bg-white border border-gray-300 text-gray-700 hover:bg-orange-50 hover:border-orange-300"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  setSelectedCategory("All" as Category);
+                  setCurrentPage(1);
+                }}
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                  selectedCategory === "All"
+                    ? "bg-orange-600 text-white shadow-md"
+                    : "bg-white border border-gray-300 text-gray-700 hover:bg-orange-50 hover:border-orange-300"
+                }`}
+              >
+                All
+              </button>
+            </div>
           </div>
           
           <div className="flex flex-col md:flex-row gap-4 mb-6">
@@ -175,36 +181,21 @@ export default function HomePage() {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="flex-1 px-4 py-2.5 bg-gray-900/50 border border-gray-800/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500/50 transition-all"
+              className="flex-1 px-4 py-2.5 bg-white border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 transition-all text-gray-900"
             />
-            
-            <select
-              value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value as Category);
-                setCurrentPage(1);
-              }}
-              className="px-4 py-2.5 bg-gray-900/50 border border-gray-800/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500/50 transition-all"
-            >
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
         {countError && (
-          <div className="mb-6 p-4 bg-red-600/20 border border-red-600/50 rounded-lg">
-            <p className="text-red-400">
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
+            <p className="text-red-700">
               Error loading event count: {countError.message}
             </p>
             <button
               onClick={() => {
                 refetchEventCount();
               }}
-              className="mt-2 text-sm text-red-300 underline"
+              className="mt-2 text-sm text-red-600 underline"
             >
               Try again
             </button>
@@ -212,7 +203,7 @@ export default function HomePage() {
         )}
 
         {isLoadingCount && (
-          <div className="text-center py-12 text-gray-400">
+          <div className="text-center py-12 text-gray-600">
             Loading event count...
           </div>
         )}
@@ -220,13 +211,13 @@ export default function HomePage() {
         {!isLoadingCount && !countError && (
           <>
             {isLoadingEvents && totalEvents > 0 && (
-              <div className="text-center py-12 text-gray-400">
+              <div className="text-center py-12 text-gray-600">
                 Loading events...
               </div>
             )}
 
             {events.length === 0 && !isLoadingEvents ? (
-              <div className="text-center py-12 text-gray-400">
+              <div className="text-center py-12 text-gray-600">
                 {totalEvents === 0 ? (
                   <div>
                     <p className="mb-2">No events yet. Create one to get started!</p>
@@ -234,21 +225,8 @@ export default function HomePage() {
                   </div>
                 ) : (
                   <div>
-                    <p className="mb-2">No events match your filters or events are still loading.</p>
-                    <p className="text-sm text-gray-500 mb-4">Total events: {totalEvents}</p>
-                    <div className="text-left max-w-2xl mx-auto space-y-2">
-                      <p className="text-xs text-gray-600">Event IDs being fetched: [{eventIds.join(', ')}]</p>
-                      <p className="text-xs text-gray-600">Events data received: {eventsData?.length || 0} of {eventIds.length}</p>
-                      <button
-                        onClick={() => {
-                          refetchEventCount();
-                          setEventsData([]); // Clear to trigger refetch via useEffect
-                        }}
-                        className="mt-4 px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm"
-                      >
-                        Retry Loading Events
-                      </button>
-                    </div>
+                    <p className="mb-2">No events match your filters.</p>
+                    <p className="text-sm text-gray-500">Total events: {totalEvents}</p>
                   </div>
                 )}
               </div>
@@ -281,11 +259,11 @@ export default function HomePage() {
                   <Link
                     key={event.id}
                     href={`/event/${event.id}`}
-                    className="bg-gray-900/80 border border-gray-800/50 rounded-xl overflow-hidden hover:border-purple-500/50 hover:bg-gray-900/90 transition-all backdrop-blur-sm shadow-lg"
+                    className="bg-white border border-gray-200 rounded-xl overflow-hidden hover:border-purple-400 hover:shadow-lg transition-all shadow-md"
                   >
                     {imageUrl && (
-                      <div className="flex items-center gap-3 p-4 border-b border-gray-800/50">
-                        <div className="w-12 h-12 rounded-full bg-gray-800 overflow-hidden flex-shrink-0">
+                      <div className="flex items-center gap-3 p-4 border-b border-gray-200">
+                        <div className="w-24 h-24 rounded-full bg-gray-100 overflow-hidden flex-shrink-0">
                           <img
                             src={imageUrl}
                             alt={event.title}
@@ -293,7 +271,7 @@ export default function HomePage() {
                           />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <span className="text-xs px-2 py-1 bg-purple-600/20 text-purple-400 rounded">
+                          <span className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded">
                             {event.category}
                           </span>
                         </div>
@@ -302,24 +280,24 @@ export default function HomePage() {
                     <div className="p-5">
                       {!imageUrl && (
                         <div className="flex items-center justify-between mb-3">
-                          <span className="text-xs px-2 py-1 bg-purple-600/20 text-purple-400 rounded">
+                          <span className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded">
                             {event.category}
                           </span>
                           <span className={`text-xs px-2 py-1 rounded ${
-                            event.resolved ? "bg-green-600/20 text-green-400" : "bg-blue-600/20 text-blue-400"
+                            event.resolved ? "bg-green-100 text-green-700" : "bg-blue-100 text-blue-700"
                           }`}>
                             {event.resolved ? "Resolved" : "Active"}
                           </span>
                         </div>
                       )}
-                      <h3 className="text-lg font-bold mb-3 line-clamp-2 text-white leading-tight">{event.title}</h3>
+                      <h3 className="text-lg font-bold mb-3 line-clamp-2 text-gray-900 leading-tight">{event.title}</h3>
                       
                       {/* Outcome probabilities */}
                       <div className="space-y-2 mb-4">
                         {topOutcomes.map((item, idx) => (
                           <div key={idx} className="flex items-center justify-between">
-                            <span className="text-sm text-gray-300 flex-1 truncate mr-2">{item.outcome}</span>
-                            <span className="text-sm font-semibold text-white">
+                            <span className="text-sm text-gray-700 flex-1 truncate mr-2">{item.outcome}</span>
+                            <span className="text-sm font-semibold text-gray-900">
                               {item.percentage.toFixed(1)}%
                             </span>
                           </div>
@@ -331,9 +309,9 @@ export default function HomePage() {
                         )}
                       </div>
                       
-                      <div className="flex items-center justify-between text-xs pt-3 border-t border-gray-800/50">
-                        <span className="text-gray-400 flex items-center gap-1">
-                          <span className="text-purple-400">💰</span>
+                      <div className="flex items-center justify-between text-xs pt-3 border-t border-gray-200">
+                        <span className="text-gray-600 flex items-center gap-1">
+                          <span className="text-purple-600">💰</span>
                           {formatEther(event.totalPool)} MATIC
                         </span>
                         <span className="text-gray-500">
@@ -351,17 +329,17 @@ export default function HomePage() {
                 <button
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
-                  className="px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-800"
+                  className="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
                 >
                   Previous
                 </button>
-                <span className="text-gray-400">
+                <span className="text-gray-600">
                   Page {currentPage} of {totalPages}
                 </span>
                 <button
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   disabled={currentPage === totalPages}
-                  className="px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-800"
+                  className="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
                 >
                   Next
                 </button>
