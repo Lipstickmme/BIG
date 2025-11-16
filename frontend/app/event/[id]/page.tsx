@@ -259,7 +259,7 @@ export default function EventPage() {
             {/* Title Section */}
             <div className="flex items-start gap-4">
               {imageUrl && (
-                <div className="w-24 h-24 rounded-full bg-gray-100 overflow-hidden flex-shrink-0">
+                <div className="w-24 h-24 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0">
                   <img src={imageUrl} alt={event.title} className="w-full h-full object-cover" />
                 </div>
               )}
@@ -385,7 +385,7 @@ export default function EventPage() {
                 <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
                   <div className="flex items-center gap-3 mb-4">
                     {imageUrl && (
-                      <div className="w-8 h-8 rounded-full bg-gray-100 overflow-hidden flex-shrink-0">
+                      <div className="w-8 h-8 rounded-md bg-gray-100 overflow-hidden flex-shrink-0">
                         <img src={imageUrl} alt={event.title} className="w-full h-full object-cover" />
                       </div>
                     )}

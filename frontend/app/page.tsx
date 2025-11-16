@@ -263,7 +263,7 @@ export default function HomePage() {
                   >
                     {imageUrl && (
                       <div className="flex items-center gap-3 p-4 border-b border-gray-200">
-                        <div className="w-24 h-24 rounded-full bg-gray-100 overflow-hidden flex-shrink-0">
+                        <div className="w-24 h-24 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0">
                           <img
                             src={imageUrl}
                             alt={event.title}

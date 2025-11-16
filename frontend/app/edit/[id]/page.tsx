@@ -84,12 +84,22 @@ export default function EditPage() {
     setCompressing(true);
     try {
       const compressed = await compressImage(file, 5);
+      const sizeKB = (compressed.size / 1024).toFixed(2);
+      console.log(`Final compressed size: ${compressed.size} bytes (${sizeKB}KB)`);
+      
+      // Double-check size before setting (match compression buffer of 5020)
+      if (compressed.size > 5020) {
+        alert(`Image is still too large after compression: ${sizeKB}KB (max 5KB). Please try a different image.`);
+        setCompressing(false);
+        return;
+      }
+      
       setImageFile(compressed);
       const preview = URL.createObjectURL(compressed);
       setImagePreview(preview);
     } catch (error) {
       console.error("Compression error:", error);
-      alert("Failed to compress image");
+      alert(error instanceof Error ? error.message : "Failed to compress image");
     } finally {
       setCompressing(false);
     }
@@ -148,8 +158,10 @@ export default function EditPage() {
     if (imageFile) {
       try {
         imageBytes = await fileToBytes(imageFile);
-        if (imageBytes.length > 5120) {
-          alert("Image is too large (max 5KB)");
+        console.log(`Image size after compression: ${imageBytes.length} bytes (max: 5020 bytes)`);
+        // Match the compression buffer - reject anything over 5020 bytes
+        if (imageBytes.length > 5020) {
+          alert(`Image is too large: ${(imageBytes.length / 1024).toFixed(2)}KB (max 5KB). Please try a different image.`);
           return;
         }
       } catch (error) {
@@ -163,6 +175,17 @@ export default function EditPage() {
       imageBytes = new Uint8Array(0);
     }
 
+    // Final safety check before sending transaction
+    if (imageBytes.length > 5120) {
+      alert(`Image size validation failed: ${(imageBytes.length / 1024).toFixed(2)}KB. This should not happen. Please try again.`);
+      return;
+    }
+
+    // Convert to hex string
+    const hexString = imageBytes.length > 0 
+      ? `0x${Array.from(imageBytes).map(b => b.toString(16).padStart(2, '0')).join('')}`
+      : "0x";
+
     try {
       writeContract({
         address: CONTRACT_ADDRESS,
@@ -172,7 +195,7 @@ export default function EditPage() {
           eventId,
           title,
           category,
-          `0x${Array.from(imageBytes).map(b => b.toString(16).padStart(2, '0')).join('')}`,
+          hexString as `0x${string}`,
           context,
           BigInt(endTimestamp),
           outcomes,
@@ -257,22 +280,22 @@ export default function EditPage() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className="block text-sm font-medium mb-2">Title *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700">Title *</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Category *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700">Category *</label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             >
               {CATEGORIES.filter((c) => c !== "All").map((cat) => (
@@ -284,14 +307,14 @@ export default function EditPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Image (max 5KB)</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700">Image (max 5KB)</label>
             <input
               type="file"
               accept="image/*"
               onChange={handleImageChange}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
             />
-            {compressing && <p className="text-sm text-gray-400 mt-2">Compressing image...</p>}
+            {compressing && <p className="text-sm text-gray-600 mt-2">Compressing image...</p>}
             {imagePreview && (
               <div className="mt-4">
                 <img src={imagePreview} alt="Preview" className="max-w-xs rounded-lg" />
@@ -300,29 +323,29 @@ export default function EditPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Context *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700">Context *</label>
             <textarea
               value={context}
               onChange={(e) => setContext(e.target.value)}
               rows={4}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">End Time *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700">End Time *</label>
             <input
               type="datetime-local"
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Outcomes * (at least 2)</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700">Outcomes * (at least 2)</label>
             {outcomes.map((outcome, index) => (
               <div key={index} className="flex gap-2 mb-2">
                 <input
@@ -330,14 +353,14 @@ export default function EditPage() {
                   value={outcome}
                   onChange={(e) => handleOutcomeChange(index, e.target.value)}
                   placeholder={`Outcome ${index + 1}`}
-                  className="flex-1 px-4 py-2 bg-gray-900 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  className="flex-1 px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
                   required
                 />
                 {outcomes.length > 2 && (
                   <button
                     type="button"
                     onClick={() => handleRemoveOutcome(index)}
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 rounded-lg"
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg"
                   >
                     Remove
                   </button>
@@ -347,7 +370,7 @@ export default function EditPage() {
             <button
               type="button"
               onClick={handleAddOutcome}
-              className="mt-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg"
+              className="mt-2 px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg"
             >
               Add Outcome
             </button>

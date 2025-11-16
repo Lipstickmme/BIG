@@ -74,12 +74,22 @@ export default function CreatePage() {
     setCompressing(true);
     try {
       const compressed = await compressImage(file, 5);
+      const sizeKB = (compressed.size / 1024).toFixed(2);
+      console.log(`Final compressed size: ${compressed.size} bytes (${sizeKB}KB)`);
+      
+      // Double-check size before setting (match compression buffer of 5020)
+      if (compressed.size > 5020) {
+        alert(`Image is still too large after compression: ${sizeKB}KB (max 5KB). Please try a different image.`);
+        setCompressing(false);
+        return;
+      }
+      
       setImageFile(compressed);
       const preview = URL.createObjectURL(compressed);
       setImagePreview(preview);
     } catch (error) {
       console.error("Compression error:", error);
-      alert("Failed to compress image");
+      alert(error instanceof Error ? error.message : "Failed to compress image");
     } finally {
       setCompressing(false);
     }
@@ -133,8 +143,9 @@ export default function CreatePage() {
     if (imageFile) {
       try {
         imageBytes = await fileToBytes(imageFile);
-        console.log(`Image size after compression: ${imageBytes.length} bytes (max: 5120 bytes)`);
-        if (imageBytes.length > 5120) {
+        console.log(`Image size after compression: ${imageBytes.length} bytes (max: 5020 bytes)`);
+        // Match the compression buffer - reject anything over 5020 bytes
+        if (imageBytes.length > 5020) {
           alert(`Image is too large: ${(imageBytes.length / 1024).toFixed(2)}KB (max 5KB). Please try a different image.`);
           return;
         }
@@ -145,12 +156,23 @@ export default function CreatePage() {
       }
     }
 
+    // Convert to hex string
+    const hexString = imageBytes.length > 0 
+      ? `0x${Array.from(imageBytes).map(b => b.toString(16).padStart(2, '0')).join('')}`
+      : "0x";
+
+    // Final safety check before sending transaction
+    if (imageBytes.length > 5120) {
+      alert(`Image size validation failed: ${(imageBytes.length / 1024).toFixed(2)}KB. This should not happen. Please try again.`);
+      return;
+    }
+
     try {
       writeContract({
         address: CONTRACT_ADDRESS,
         abi: BIG_MARKET_ABI,
         functionName: "createEvent",
-        args: [title, category, `0x${Array.from(imageBytes).map(b => b.toString(16).padStart(2, '0')).join('')}`, context, BigInt(endTimestamp), outcomes],
+        args: [title, category, hexString as `0x${string}`, context, BigInt(endTimestamp), outcomes],
       });
     } catch (error) {
       console.error("Error creating event:", error);
@@ -244,9 +266,12 @@ export default function CreatePage() {
               className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
             />
             {compressing && <p className="text-sm text-gray-600 mt-2">Compressing image...</p>}
-            {imagePreview && (
+            {imagePreview && imageFile && (
               <div className="mt-4">
                 <img src={imagePreview} alt="Preview" className="max-w-xs rounded-lg" />
+                <p className={`text-sm mt-2 ${imageFile.size > 5120 ? 'text-red-600' : 'text-gray-600'}`}>
+                  Size: {(imageFile.size / 1024).toFixed(2)}KB / 5KB max
+                </p>
               </div>
             )}
           </div>

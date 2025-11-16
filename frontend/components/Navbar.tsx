@@ -19,16 +19,16 @@ export function Navbar() {
   return (
     <nav className="border-b border-gray-200/50 bg-white/0 backdrop-blur-sm sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6">
-        <div className="flex items-center justify-between h-36 py-2">
+        <div className="flex items-center justify-between h-36 py-0.5">
           <div className="flex items-center space-x-6">
             <Link href="/" className="flex items-center">
-              <div className="relative h-32 w-auto">
+              <div className="relative h-56 w-auto">
                 <Image
                   src="/logo.png"
                   alt="BIG Market"
                   width={1400}
                   height={500}
-                  className="h-32 w-auto object-contain"
+                  className="h-56 w-auto object-contain"
                   priority
                 />
               </div>
