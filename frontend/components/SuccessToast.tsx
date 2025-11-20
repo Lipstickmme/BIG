@@ -37,7 +37,7 @@ export function SuccessToast({ message, txHash, onClose, duration = 5000 }: Succ
             <p className="text-sm text-white/95 mb-2">{message}</p>
             {txHash && (
               <a
-                href={`https://amoy.polygonscan.com/tx/${txHash}`}
+                href={`https://polygonscan.com/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs text-white/90 underline hover:text-white inline-flex items-center gap-1"

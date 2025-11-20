@@ -206,7 +206,7 @@ export default function CreatePage() {
             <p className="text-green-700 font-medium">{successMessage}</p>
             {txHash && (
               <a
-                href={`https://amoy.polygonscan.com/tx/${txHash}`}
+                href={`https://polygonscan.com/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-green-600 text-sm underline mt-2 block"
