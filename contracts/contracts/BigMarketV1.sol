@@ -187,7 +187,9 @@ contract BigMarketV1 is Initializable, UUPSUpgradeable, OwnableUpgradeable, Reen
         
         uint256 payout = 0;
         if (eventData.totalPool > 0 && winningBet > 0) {
-            payout = (eventData.totalPool * winningBet) / eventData.pools[eventData.winningOutcome];
+            uint256 winningPool = eventData.pools[eventData.winningOutcome];
+            require(winningPool > 0, "No bets on winning outcome");
+            payout = (eventData.totalPool * winningBet) / winningPool;
         }
         
         claimed[eventId][msg.sender] = true;

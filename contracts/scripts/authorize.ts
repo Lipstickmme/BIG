@@ -3,8 +3,18 @@ import * as fs from "fs";
 import * as path from "path";
 
 async function main() {
+  const network = await ethers.provider.getNetwork();
+  const networkName = network.chainId === 137n ? "polygon" : network.chainId === 80002n ? "amoy" : `chain-${network.chainId}`;
+  
+  const deploymentPath = path.join(__dirname, "../deployments", `${networkName}.json`);
+  if (!fs.existsSync(deploymentPath)) {
+    console.error(`Deployment file not found: ${deploymentPath}`);
+    console.error("Please deploy the contract first using: npm run deploy");
+    process.exit(1);
+  }
+  
   const deploymentInfo = JSON.parse(
-    fs.readFileSync(path.join(__dirname, "../deployments/amoy.json"), "utf8")
+    fs.readFileSync(deploymentPath, "utf8")
   );
 
   const [signer] = await ethers.getSigners();

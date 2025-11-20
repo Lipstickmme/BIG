@@ -4,21 +4,48 @@ import * as path from "path";
 
 async function main() {
   const [deployer] = await ethers.getSigners();
+  const network = await ethers.provider.getNetwork();
   
   console.log("Deploying contracts with account:", deployer.address);
-  console.log("Account balance:", (await ethers.provider.getBalance(deployer.address)).toString());
+  const balance = await ethers.provider.getBalance(deployer.address);
+  console.log("Account balance:", ethers.formatEther(balance), "POL");
+  console.log("Network:", network.name, "Chain ID:", network.chainId.toString());
+
+  // Get current gas price
+  const feeData = await ethers.provider.getFeeData();
+  const gasPrice = feeData.gasPrice || 0n;
+  console.log("Current gas price:", ethers.formatUnits(gasPrice, "gwei"), "gwei");
 
   const BigMarketV1 = await ethers.getContractFactory("BigMarketV1");
   
-  console.log("Deploying BigMarket as UUPS proxy...");
+  // Estimate gas for deployment
+  console.log("\nEstimating gas for deployment...");
+  try {
+    const deploymentData = BigMarketV1.interface.encodeDeploy([deployer.address]);
+    const estimatedGas = await ethers.provider.estimateGas({
+      data: deploymentData,
+    });
+    const estimatedCost = estimatedGas * gasPrice;
+    console.log("Estimated gas:", estimatedGas.toString());
+    console.log("Estimated cost:", ethers.formatEther(estimatedCost), "POL");
+    console.log("Account has sufficient balance:", balance >= estimatedCost ? "✅ Yes" : "❌ No");
+  } catch (error) {
+    console.log("Gas estimation skipped (proxy deployment will estimate)");
+  }
+  
+  console.log("\nDeploying BigMarket as UUPS proxy...");
   const bigMarket = await upgrades.deployProxy(
     BigMarketV1,
     [deployer.address],
     { 
       kind: "uups",
-      initializer: "initialize"
+      initializer: "initialize",
+      timeout: 600000, // 10 minutes timeout
+      pollingInterval: 5000 // Poll every 5 seconds
     }
   );
+
+  console.log("Waiting for deployment confirmation...");
 
   await bigMarket.waitForDeployment();
   
@@ -29,10 +56,13 @@ async function main() {
   console.log("BigMarket Implementation deployed to:", implementationAddress);
   console.log("Owner address:", deployer.address);
 
+  // Determine network name for file
+  const networkName = network.chainId === 137n ? "polygon" : network.chainId === 80002n ? "amoy" : `chain-${network.chainId}`;
+
   // Save deployment info
   const deploymentInfo = {
-    network: "amoy",
-    chainId: 80002,
+    network: networkName,
+    chainId: network.chainId.toString(),
     proxyAddress,
     implementationAddress,
     owner: deployer.address,
@@ -46,7 +76,7 @@ async function main() {
   }
 
   fs.writeFileSync(
-    path.join(deploymentPath, "amoy.json"),
+    path.join(deploymentPath, `${networkName}.json`),
     JSON.stringify(deploymentInfo, null, 2)
   );
 
@@ -63,10 +93,11 @@ async function main() {
     console.log("ABI copied to frontend/lib/abi.json");
   }
 
-  console.log("\nDeployment info saved to deployments/amoy.json");
+  console.log(`\nDeployment info saved to deployments/${networkName}.json`);
   console.log("\nNext steps:");
   console.log("1. Copy the proxy address to frontend/.env.local as NEXT_PUBLIC_CONTRACT_ADDRESS");
   console.log("2. Authorize creator addresses if needed");
+  console.log("3. Verify the contract on Polygonscan if deploying to mainnet");
 }
 
 main()
