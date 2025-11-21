@@ -83,11 +83,11 @@ export default function WhitelistPage() {
 
   if (!isConnected) {
     return (
-      <div className="min-h-screen bg-white text-gray-900">
+      <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
         <Navbar />
         <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
-            <p className="text-gray-400">Please connect your wallet</p>
+            <p className="text-gray-400 dark:text-gray-500">Please connect your wallet</p>
           </div>
         </main>
       </div>
@@ -96,11 +96,11 @@ export default function WhitelistPage() {
 
   if (!isOwner) {
     return (
-      <div className="min-h-screen bg-white text-gray-900">
+      <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
         <Navbar />
         <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
-            <p className="text-gray-400">Only the owner can manage authorized creators</p>
+            <p className="text-gray-400 dark:text-gray-500">Only the owner can manage authorized creators</p>
           </div>
         </main>
       </div>
@@ -112,36 +112,36 @@ export default function WhitelistPage() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-gray-900">
+    <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
       <Navbar />
       <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <h1 className="text-3xl font-bold mb-6">Manage Authorized Creators</h1>
+        <h1 className="text-3xl font-bold mb-6 font-heading">Manage Authorized Creators</h1>
 
-        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 shadow-sm">
-          <h2 className="text-xl font-semibold mb-4 text-gray-900">Authorize New Creator</h2>
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6 mb-6 shadow-sm">
+          <h2 className="text-xl font-semibold mb-4 font-heading text-gray-900 dark:text-gray-100">Authorize New Creator</h2>
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-2 text-gray-700">Address</label>
+              <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Address</label>
               <input
                 type="text"
                 value={newAddress}
                 onChange={(e) => setNewAddress(e.target.value)}
                 placeholder="0x..."
-                className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 font-mono text-sm text-gray-900"
+                className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 font-mono text-sm text-gray-900 dark:text-gray-100"
               />
             </div>
             <button
               onClick={handleAuthorize}
               disabled={isAuthorizing || isAuthorizeConfirming || !isAddress(newAddress)}
-              className="w-full px-6 py-3 bg-purple-600 hover:bg-purple-700 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full px-6 py-3 bg-orange-600 dark:bg-orange-500 hover:bg-orange-700 dark:hover:bg-orange-600 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isAuthorizing || isAuthorizeConfirming ? "Authorizing..." : "Authorize Creator"}
             </button>
           </div>
         </div>
 
-        <div className="bg-white border border-gray-200 rounded-lg p-6 mb-6 shadow-sm">
-          <h2 className="text-xl font-semibold mb-4 text-gray-900">Check Authorization Status</h2>
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6 mb-6 shadow-sm">
+          <h2 className="text-xl font-semibold mb-4 font-heading text-gray-900 dark:text-gray-100">Check Authorization Status</h2>
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-2 text-gray-700">Address</label>

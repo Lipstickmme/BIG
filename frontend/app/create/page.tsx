@@ -184,11 +184,11 @@ export default function CreatePage() {
 
   if (!isConnected) {
     return (
-      <div className="min-h-screen bg-white text-gray-900">
+      <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
         <Navbar />
         <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
-            <p className="text-gray-600">Please connect your wallet to create events</p>
+            <p className="text-gray-600 dark:text-gray-400">Please connect your wallet to create events</p>
           </div>
         </main>
       </div>
@@ -196,20 +196,20 @@ export default function CreatePage() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-gray-900">
+    <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
       <Navbar />
       <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
-        <h1 className="text-3xl font-bold mb-6">Create Event</h1>
+        <h1 className="text-3xl font-bold mb-6 font-heading">Create Event</h1>
 
         {successMessage && (
-          <div className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-            <p className="text-green-700 font-medium">{successMessage}</p>
+          <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg">
+            <p className="text-green-700 dark:text-green-400 font-medium">{successMessage}</p>
             {txHash && (
               <a
                 href={`https://polygonscan.com/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-green-600 text-sm underline mt-2 block"
+                className="text-green-600 dark:text-green-400 text-sm underline mt-2 block"
               >
                 View on Polygonscan: {txHash.slice(0, 10)}...{txHash.slice(-8)}
               </a>
@@ -218,11 +218,11 @@ export default function CreatePage() {
         )}
 
         {errorMessage && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-            <p className="text-red-700 font-medium">{errorMessage}</p>
+          <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+            <p className="text-red-700 dark:text-red-400 font-medium">{errorMessage}</p>
             <button
               onClick={() => setErrorMessage(null)}
-              className="text-red-600 text-sm underline mt-2"
+              className="text-red-600 dark:text-red-400 text-sm underline mt-2"
             >
               Dismiss
             </button>
@@ -231,22 +231,22 @@ export default function CreatePage() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className="block text-sm font-medium mb-2">Title *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Title *</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
+              className="w-full px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 text-gray-900 dark:text-gray-100"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Category *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Category *</label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
+              className="w-full px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 text-gray-900 dark:text-gray-100"
               required
             >
               {CATEGORIES.filter((c) => c !== "All").map((cat) => (
@@ -258,18 +258,18 @@ export default function CreatePage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Image (max 5KB)</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Image (max 5KB)</label>
             <input
               type="file"
               accept="image/*"
               onChange={handleImageChange}
-              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
+              className="w-full px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 text-gray-900 dark:text-gray-100"
             />
-            {compressing && <p className="text-sm text-gray-600 mt-2">Compressing image...</p>}
+            {compressing && <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">Compressing image...</p>}
             {imagePreview && imageFile && (
               <div className="mt-4">
                 <img src={imagePreview} alt="Preview" className="max-w-xs rounded-lg" />
-                <p className={`text-sm mt-2 ${imageFile.size > 5120 ? 'text-red-600' : 'text-gray-600'}`}>
+                <p className={`text-sm mt-2 ${imageFile.size > 5120 ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400'}`}>
                   Size: {(imageFile.size / 1024).toFixed(2)}KB / 5KB max
                 </p>
               </div>
@@ -277,29 +277,29 @@ export default function CreatePage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Context *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Context *</label>
             <textarea
               value={context}
               onChange={(e) => setContext(e.target.value)}
               rows={4}
-              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
+              className="w-full px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 text-gray-900 dark:text-gray-100"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">End Time *</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">End Time *</label>
             <input
               type="datetime-local"
               value={endTime}
               onChange={(e) => setEndTime(e.target.value)}
-              className="w-full px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
+              className="w-full px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 text-gray-900 dark:text-gray-100"
               required
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Outcomes * (at least 2)</label>
+            <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Outcomes * (at least 2)</label>
             {outcomes.map((outcome, index) => (
               <div key={index} className="flex gap-2 mb-2">
                 <input
@@ -307,14 +307,14 @@ export default function CreatePage() {
                   value={outcome}
                   onChange={(e) => handleOutcomeChange(index, e.target.value)}
                   placeholder={`Outcome ${index + 1}`}
-                  className="flex-1 px-4 py-2 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-gray-900"
+                  className="flex-1 px-4 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 dark:focus:ring-orange-400 focus:border-orange-500 dark:focus:border-orange-600 text-gray-900 dark:text-gray-100"
                   required
                 />
                 {outcomes.length > 2 && (
                   <button
                     type="button"
                     onClick={() => handleRemoveOutcome(index)}
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg"
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800 text-white rounded-lg"
                   >
                     Remove
                   </button>
@@ -324,7 +324,7 @@ export default function CreatePage() {
             <button
               type="button"
               onClick={handleAddOutcome}
-              className="mt-2 px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg"
+              className="mt-2 px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-lg"
             >
               Add Outcome
             </button>
@@ -333,7 +333,7 @@ export default function CreatePage() {
           <button
             type="submit"
             disabled={isPending || isConfirming}
-            className="w-full px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full px-6 py-3 bg-orange-600 dark:bg-orange-500 hover:bg-orange-700 dark:hover:bg-orange-600 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isPending || isConfirming ? "Creating..." : "Create Event"}
           </button>
