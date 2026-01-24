@@ -194,7 +194,7 @@ export default function PortfolioPage() {
       } catch (err) {
         if (!cancelled) {
           console.error("Failed to load portfolio", err);
-          setError("Unable to load your portfolio. Try setting NEXT_PUBLIC_EVENT_LOG_START_BLOCK to reduce log range.");
+          setError("Could not fetch activity. Please try again shortly.");
         }
       } finally {
         if (!cancelled) setIsLoading(false);

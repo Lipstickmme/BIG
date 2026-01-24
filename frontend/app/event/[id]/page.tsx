@@ -183,7 +183,7 @@ export default function EventPage() {
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to fetch stakers", error);
-          setStakersError("Unable to load stakers list. Try setting NEXT_PUBLIC_EVENT_LOG_START_BLOCK.");
+          setStakersError("Could not fetch activity. Please try again later.");
         }
       } finally {
         if (!cancelled) setIsLoadingStakers(false);
