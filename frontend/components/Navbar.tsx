@@ -15,6 +15,7 @@ export function Navbar() {
     { href: "/", label: "Home" },
     { href: "/docs", label: "Docs" },
     { href: "/create", label: "Create" },
+    { href: "/portfolio", label: "Portfolio" },
     { href: "/whitelist", label: "Whitelist" },
     { href: "https://www.gib.casino", label: "GIB Sports", tag: "Use VPN", external: true },
   ];

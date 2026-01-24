@@ -3,14 +3,15 @@
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt, useReadContracts } from "wagmi";
+import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt, useReadContracts, usePublicClient } from "wagmi";
 import { Navbar } from "@/components/Navbar";
 import { SuccessToast } from "@/components/SuccessToast";
-import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, type EventData } from "@/lib/contract";
+import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip, LineChart, Line, XAxis, YAxis, CartesianGrid } from "recharts";
 import { BIG_MARKET_ABI } from "@/lib/abi";
+import { parseAbiItem } from "viem";
 
 const COLORS = ["#ea580c", "#f97316", "#fb923c", "#fdba74", "#f59e0b", "#d97706"];
 
@@ -19,10 +20,15 @@ export default function EventPage() {
   const router = useRouter();
   const eventId = BigInt(Number(params.id));
   const { address, isConnected } = useAccount();
+  const publicClient = usePublicClient();
   const [betAmount, setBetAmount] = useState("");
   const [selectedOutcome, setSelectedOutcome] = useState(0);
   const [winningOutcome, setWinningOutcome] = useState(0);
   const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
+  const [stakers, setStakers] = useState<{ address: string; total: bigint }[]>([]);
+  const [stakerBalances, setStakerBalances] = useState<Record<string, bigint>>({});
+  const [isLoadingStakers, setIsLoadingStakers] = useState(false);
+  const [stakersError, setStakersError] = useState<string | null>(null);
 
   const { data: eventData } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -109,6 +115,68 @@ export default function EventPage() {
       }, 3000);
     }
   }, [resolveSuccess, resolveHash]);
+
+  useEffect(() => {
+    if (!publicClient || !isValidContractAddress()) return;
+    let cancelled = false;
+
+    const fetchStakers = async () => {
+      setIsLoadingStakers(true);
+      setStakersError(null);
+
+      try {
+        const fromBlock = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK || "0");
+        const logs = await publicClient.getLogs({
+          address: CONTRACT_ADDRESS,
+          event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+          args: { eventId },
+          fromBlock,
+          toBlock: "latest",
+        });
+
+        const totals = new Map<string, bigint>();
+        for (const log of logs) {
+          const user = (log.args as any)?.user as `0x${string}` | undefined;
+          const amount = (log.args as any)?.amount as bigint | undefined;
+          if (!user || amount === undefined) continue;
+          totals.set(user, (totals.get(user) || 0n) + amount);
+        }
+
+        const ranked = Array.from(totals.entries())
+          .map(([address, total]) => ({ address, total }))
+          .sort((a, b) => (a.total === b.total ? 0 : a.total > b.total ? -1 : 1));
+
+        const limited = ranked.slice(0, 25);
+        const balances = await Promise.all(
+          limited.map(async (entry) => {
+            try {
+              const balance = await publicClient.getBalance({ address: entry.address as `0x${string}` });
+              return [entry.address, balance] as const;
+            } catch {
+              return [entry.address, 0n] as const;
+            }
+          })
+        );
+
+        if (!cancelled) {
+          setStakers(limited);
+          setStakerBalances(Object.fromEntries(balances));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error("Failed to fetch stakers", error);
+          setStakersError("Unable to load stakers list.");
+        }
+      } finally {
+        if (!cancelled) setIsLoadingStakers(false);
+      }
+    };
+
+    fetchStakers();
+    return () => {
+      cancelled = true;
+    };
+  }, [publicClient, eventId]);
 
   if (!event) {
     return (
@@ -411,6 +479,35 @@ export default function EventPage() {
                 {event.context}
               </div>
             )}
+
+            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Stakers</h3>
+                <span className="text-xs text-gray-500 dark:text-gray-400">Top {stakers.length} by stake</span>
+              </div>
+              {isLoadingStakers ? (
+                <p className="text-xs text-gray-500 dark:text-gray-400">Loading stakers...</p>
+              ) : stakersError ? (
+                <p className="text-xs text-red-500">{stakersError}</p>
+              ) : stakers.length === 0 ? (
+                <p className="text-xs text-gray-500 dark:text-gray-400">No stakes yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {stakers.map((staker) => (
+                    <div key={staker.address} className="flex items-center justify-between text-xs text-gray-700 dark:text-gray-300">
+                      <span className="font-mono" title={staker.address}>{formatAddress(staker.address)}</span>
+                      <span className="text-right">
+                        {formatEther(staker.total)} POL
+                        <span className="text-gray-400 dark:text-gray-500"> · Bal {formatEther(stakerBalances[staker.address] ?? 0n)} POL</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-3">
+                Balances are fetched on-chain and may take a moment to update.
+              </p>
+            </div>
           </div>
 
           {/* Right Column - Trading Panel */}
