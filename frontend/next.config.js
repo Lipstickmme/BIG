@@ -13,12 +13,11 @@ const nextConfig = {
     
     // Fix MetaMask SDK React Native dependency issue
     // Alias React Native modules to stub modules for web builds
-    if (!isServer) {
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        '@react-native-async-storage/async-storage': path.resolve(__dirname, 'webpack/async-storage-stub.js'),
-      };
-    }
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      '@react-native-async-storage/async-storage': path.resolve(__dirname, 'webpack/async-storage-stub.js'),
+      'pino-pretty': path.resolve(__dirname, 'webpack/pino-pretty-stub.js'),
+    };
     
     return config;
   },

@@ -240,7 +240,7 @@ export default function HomePage() {
 
         {events.length > 0 && (
           <div className="mb-8">
-            <div className="relative overflow-hidden rounded-2xl border border-orange-300/60 dark:border-orange-700/50 bg-gradient-to-r from-orange-500/15 via-purple-500/10 to-blue-500/15 p-6 shadow-lg">
+            <div className="relative overflow-hidden rounded-2xl border border-orange-300/60 dark:border-orange-700/50 bg-gradient-to-r from-orange-500/15 via-purple-500/10 to-blue-500/15 p-8 shadow-lg min-h-[18rem]">
               <div className="absolute -right-16 -top-16 w-56 h-56 bg-orange-400/30 blur-3xl rounded-full pointer-events-none" />
               <div className="absolute -left-10 -bottom-16 w-72 h-72 bg-blue-400/20 blur-3xl rounded-full pointer-events-none" />
               {events[currentSlide % events.length] && (() => {
@@ -249,13 +249,13 @@ export default function HomePage() {
                   ? bytesToDataUrl(hexToBytes(spotlight.imageData))
                   : null;
                 return (
-                  <div className="relative flex flex-col md:flex-row md:items-center gap-6">
+                  <div key={currentSlide} className="relative flex flex-col md:flex-row md:items-center gap-6 animate-slide-in">
                     {imageUrl && (
                       <div className="w-full md:w-40 h-24 md:h-28 rounded-xl overflow-hidden border border-white/60 dark:border-gray-700 shadow-lg">
                         <img src={imageUrl} alt={spotlight.title} className="w-full h-full object-cover" />
                       </div>
                     )}
-                    <div className="flex-1 space-y-2">
+                    <div className="flex-1 space-y-4">
                       <div className="flex items-center gap-2">
                         <span className="px-2.5 py-1 text-xs rounded-full bg-white/70 dark:bg-gray-900/50 text-orange-700 dark:text-orange-300 border border-orange-200/60 dark:border-orange-700/60">
                           Spotlight
@@ -267,7 +267,7 @@ export default function HomePage() {
                       <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-gray-50 leading-tight break-words">
                         {spotlight.title}
                       </h2>
-                      <p className="text-sm text-gray-700 dark:text-gray-300">
+                      <p className="text-sm text-gray-700 dark:text-gray-300 pt-1">
                         Ends {format(new Date(Number(spotlight.endTime) * 1000), "PPpp")} · {formatEther(spotlight.totalPool)} POL
                       </p>
                       <div className="flex items-center gap-3">
