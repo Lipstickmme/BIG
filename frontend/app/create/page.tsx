@@ -5,6 +5,7 @@ import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagm
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, CATEGORIES } from "@/lib/contract";
 import { compressImage, fileToBytes } from "@/lib/imageCompression";
@@ -347,6 +348,7 @@ export default function CreatePage() {
           />
         )}
       </main>
+      <Footer />
     </div>
   );
 }

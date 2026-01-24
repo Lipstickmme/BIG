@@ -6,6 +6,7 @@ import { useAccount, useBalance, usePublicClient } from "wagmi";
 import { parseAbiItem } from "viem";
 import { format } from "date-fns";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { ContractWarning } from "@/components/ContractWarning";
 import { CONTRACT_ADDRESS, formatEther, isValidContractAddress, type EventData } from "@/lib/contract";
 import { BIG_MARKET_ABI } from "@/lib/abi";
@@ -75,13 +76,26 @@ export default function PortfolioPage() {
       setError(null);
       try {
         const latestBlock = await publicClient.getBlockNumber();
-        const lookback = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "500000");
+        const lookbackStr = process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "100000";
+        const lookback = BigInt(lookbackStr);
         const startBlockEnv = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK;
-        const fromBlock = startBlockEnv
-          ? BigInt(startBlockEnv)
-          : latestBlock > lookback
-          ? latestBlock - lookback
-          : 0n;
+        
+        let fromBlock: bigint;
+        if (startBlockEnv && startBlockEnv.trim()) {
+          try {
+            fromBlock = BigInt(startBlockEnv.trim());
+          } catch {
+            fromBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
+          }
+        } else {
+          fromBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
+        }
+
+        // Limit block range to prevent RPC errors
+        const maxRange = 100000n;
+        if (fromBlock < latestBlock - maxRange) {
+          fromBlock = latestBlock > maxRange ? latestBlock - maxRange : 0n;
+        }
 
         let logs = await publicClient.getLogs({
           address: CONTRACT_ADDRESS,
@@ -91,12 +105,14 @@ export default function PortfolioPage() {
           toBlock: "latest",
         });
 
-        if (!logs.length && !startBlockEnv && lookback > 100000n) {
+        if (!logs.length && !startBlockEnv) {
+          // Try with smaller range if no logs found
+          const fallbackFrom = latestBlock > 50000n ? latestBlock - 50000n : 0n;
           logs = await publicClient.getLogs({
             address: CONTRACT_ADDRESS,
             event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
             args: { user: address },
-            fromBlock: latestBlock > 100000n ? latestBlock - 100000n : 0n,
+            fromBlock: fallbackFrom,
             toBlock: "latest",
           });
         }
@@ -327,6 +343,7 @@ export default function PortfolioPage() {
           </div>
         )}
       </main>
+      <Footer />
     </div>
   );
 }

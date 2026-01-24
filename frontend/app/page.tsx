@@ -6,6 +6,7 @@ import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteCont
 import { readContract } from "wagmi/actions";
 import { useConfig } from "wagmi";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { ContractWarning } from "@/components/ContractWarning";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, isValidContractAddress, parseEther } from "@/lib/contract";
@@ -633,6 +634,7 @@ export default function HomePage() {
           />
         )}
       </main>
+      <Footer />
     </div>
   );
 }

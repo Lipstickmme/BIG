@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt, useReadContracts, usePublicClient } from "wagmi";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
@@ -126,13 +127,26 @@ export default function EventPage() {
 
       try {
         const latestBlock = await publicClient.getBlockNumber();
-        const lookback = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "500000");
+        const lookbackStr = process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "100000";
+        const lookback = BigInt(lookbackStr);
         const startBlockEnv = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK;
-        const fromBlock = startBlockEnv
-          ? BigInt(startBlockEnv)
-          : latestBlock > lookback
-          ? latestBlock - lookback
-          : 0n;
+        
+        let fromBlock: bigint;
+        if (startBlockEnv && startBlockEnv.trim()) {
+          try {
+            fromBlock = BigInt(startBlockEnv.trim());
+          } catch {
+            fromBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
+          }
+        } else {
+          fromBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
+        }
+
+        // Limit block range to prevent RPC errors
+        const maxRange = 100000n;
+        if (fromBlock < latestBlock - maxRange) {
+          fromBlock = latestBlock > maxRange ? latestBlock - maxRange : 0n;
+        }
 
         let logs = await publicClient.getLogs({
           address: CONTRACT_ADDRESS,
@@ -142,12 +156,14 @@ export default function EventPage() {
           toBlock: "latest",
         });
 
-        if (!logs.length && !startBlockEnv && lookback > 100000n) {
+        if (!logs.length && !startBlockEnv) {
+          // Try with smaller range if no logs found
+          const fallbackFrom = latestBlock > 50000n ? latestBlock - 50000n : 0n;
           logs = await publicClient.getLogs({
             address: CONTRACT_ADDRESS,
             event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
             args: { eventId },
-            fromBlock: latestBlock > 100000n ? latestBlock - 100000n : 0n,
+            fromBlock: fallbackFrom,
             toBlock: "latest",
           });
         }
@@ -711,6 +727,7 @@ export default function EventPage() {
           />
         )}
       </main>
+      <Footer />
     </div>
   );
 }

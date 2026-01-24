@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { CONTRACT_ADDRESS, formatAddress, formatEther, isValidContractAddress } from "@/lib/contract";
 import { isAddress } from "viem";
 import { BIG_MARKET_ABI } from "@/lib/abi";
@@ -120,6 +121,7 @@ export default function WhitelistPage() {
             <p className="text-gray-400 dark:text-gray-500">Please connect your wallet</p>
           </div>
         </main>
+        <Footer />
       </div>
     );
   }
@@ -133,6 +135,7 @@ export default function WhitelistPage() {
             <p className="text-gray-400 dark:text-gray-500">Only the owner can manage authorized creators</p>
           </div>
         </main>
+        <Footer />
       </div>
     );
   }
@@ -235,6 +238,7 @@ export default function WhitelistPage() {
           </p>
         </div>
       </main>
+      <Footer />
     </div>
   );
 }

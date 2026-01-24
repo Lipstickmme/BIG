@@ -4,21 +4,37 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { useAccount, useReadContract } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { DarkModeToggle } from "./DarkModeToggle";
+import { CONTRACT_ADDRESS, isValidContractAddress } from "@/lib/contract";
+import { BIG_MARKET_ABI } from "@/lib/abi";
 
 export function Navbar() {
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const { address, isConnected } = useAccount();
 
-  const navItems: Array<{ href: string; label: string; tag?: string; external?: boolean }> = [
+  const { data: owner } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "owner",
+    query: {
+      enabled: isValidContractAddress() && isConnected,
+    },
+  });
+
+  const isOwner = !!(owner && address && typeof owner === "string" && owner.toLowerCase() === address.toLowerCase());
+
+  const navItems: Array<{ href: string; label: string; tag?: string; external?: boolean; ownerOnly?: boolean }> = [
     { href: "/", label: "Home" },
-    { href: "/docs", label: "Docs" },
     { href: "/create", label: "Create" },
     { href: "/portfolio", label: "Portfolio" },
-    { href: "/whitelist", label: "Whitelist" },
+    { href: "/whitelist", label: "Whitelist", ownerOnly: true },
     { href: "https://www.gib.casino", label: "GIB Sports", tag: "Use VPN", external: true },
   ];
+
+  const visibleNavItems = navItems.filter((item) => !item.ownerOnly || isOwner);
 
   // Close mobile menu when route changes
   useEffect(() => {
@@ -58,7 +74,7 @@ export function Navbar() {
               </div>
             </Link>
             <div className="hidden md:flex space-x-1">
-              {navItems.map((item) => {
+              {visibleNavItems.map((item) => {
                 if (item.external) {
                   return (
                     <a
@@ -166,7 +182,7 @@ export function Navbar() {
               {/* Menu items */}
               <div className="flex-1 overflow-y-auto p-4">
                 <div className="space-y-2">
-                  {navItems.map((item) => {
+                  {visibleNavItems.map((item) => {
                     if (item.external) {
                       return (
                         <a

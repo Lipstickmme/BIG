@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { Navbar } from "@/components/Navbar";
+import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, CATEGORIES, type EventData } from "@/lib/contract";
 import { compressImage, fileToBytes, bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
@@ -393,6 +394,7 @@ export default function EditPage() {
           />
         )}
       </main>
+      <Footer />
     </div>
   );
 }
