@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { Navbar } from "@/components/Navbar";
-import { CONTRACT_ADDRESS, formatAddress, isValidContractAddress } from "@/lib/contract";
+import { CONTRACT_ADDRESS, formatAddress, formatEther, isValidContractAddress } from "@/lib/contract";
 import { isAddress } from "viem";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
@@ -49,6 +49,23 @@ export default function WhitelistPage() {
   const { data: revokeHash, writeContract: revokeCreator, isPending: isRevoking } = useWriteContract();
   const { isLoading: isRevokeConfirming, isSuccess: revokeSuccess } = useWaitForTransactionReceipt({ hash: revokeHash });
 
+  const { data: totalFees, refetch: refetchFees } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "totalPlatformFees",
+    query: { enabled: isOwner },
+  });
+
+  const { data: withdrawHash, writeContract: withdrawFees, isPending: isWithdrawing } = useWriteContract();
+  const { isLoading: isWithdrawConfirming, isSuccess: withdrawSuccess } = useWaitForTransactionReceipt({ hash: withdrawHash });
+
+  useEffect(() => {
+    if (withdrawSuccess) {
+      refetchFees?.();
+      alert("Fees withdrawn to owner wallet");
+    }
+  }, [withdrawSuccess, refetchFees]);
+
   const handleAuthorize = () => {
     if (!isAddress(newAddress)) {
       alert("Invalid address");
@@ -78,6 +95,19 @@ export default function WhitelistPage() {
       abi: BIG_MARKET_ABI,
       functionName: "revokeCreator",
       args: [addressToRevoke as `0x${string}`],
+    });
+  };
+
+  const handleWithdrawFees = () => {
+    if (!isOwner) {
+      alert("Only the owner can withdraw fees");
+      return;
+    }
+
+    withdrawFees({
+      address: CONTRACT_ADDRESS,
+      abi: BIG_MARKET_ABI,
+      functionName: "withdrawPlatformFees",
     });
   };
 
@@ -116,6 +146,27 @@ export default function WhitelistPage() {
       <Navbar />
       <main className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <h1 className="text-3xl font-bold mb-6 font-heading">Manage Authorized Creators</h1>
+
+        <div className="bg-gradient-to-r from-orange-500/15 via-pink-500/15 to-purple-500/15 border border-orange-200/60 dark:border-orange-800/60 rounded-xl p-6 mb-6 shadow-sm">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-700 dark:text-gray-300 mb-1">Platform fees collected</p>
+              <p className="text-2xl font-semibold text-gray-900 dark:text-gray-50">
+                {totalFees ? formatEther(totalFees as bigint) : "0.0000"} POL
+              </p>
+            </div>
+            <button
+              onClick={handleWithdrawFees}
+              disabled={isWithdrawing || isWithdrawConfirming || !totalFees}
+              className="px-4 py-2 rounded-lg bg-orange-600 text-white font-semibold shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isWithdrawing || isWithdrawConfirming ? "Withdrawing..." : "Withdraw"}
+            </button>
+          </div>
+          <p className="text-xs text-gray-600 dark:text-gray-400 mt-2">
+            Owner-only action to sweep accumulated 2% platform fees to your wallet.
+          </p>
+        </div>
 
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6 mb-6 shadow-sm">
           <h2 className="text-xl font-semibold mb-4 font-heading text-gray-900 dark:text-gray-100">Authorize New Creator</h2>

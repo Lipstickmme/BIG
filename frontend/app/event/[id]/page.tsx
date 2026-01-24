@@ -77,7 +77,7 @@ export default function EventPage() {
   useEffect(() => {
     if (betSuccess && betHash) {
       setSuccessToast({ 
-        message: "🎉 Bet placed successfully! Your prediction is now live on the blockchain!", 
+        message: "🎉 Stake placed successfully! Your prediction is now live on the blockchain!", 
         txHash: betHash 
       });
       setTimeout(() => {
@@ -131,7 +131,7 @@ export default function EventPage() {
   const chartData = event.outcomes.map((outcome, idx) => ({
     name: outcome,
     value: Number(event.pools[idx]),
-    percentage: event.totalPool > 0 ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 : 0,
+    percentage: event.totalPool > 0n ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 : 0,
   }));
 
   // Generate line chart data showing probability trends over time
@@ -149,7 +149,7 @@ export default function EventPage() {
       };
       
       event.outcomes.forEach((_, idx) => {
-        const currentPercentage = event.totalPool > 0 
+        const currentPercentage = event.totalPool > 0n 
           ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
           : 0;
         // Simulate trend: start lower and converge to current value
@@ -225,11 +225,14 @@ export default function EventPage() {
   };
 
   const totalUserBet = userBets.reduce((sum, bet) => sum + bet, 0n);
-  const userWinningBet = event.resolved ? userBets[Number(event.winningOutcome)] : 0n;
+  const winningOutcomeIndex = Number(event.winningOutcome);
+  const winningPool = event.pools[winningOutcomeIndex] ?? 0n;
+  const userWinningBet = event.resolved ? userBets[winningOutcomeIndex] ?? 0n : 0n;
   const estimatedPayout =
-    event.resolved && event.totalPool > 0 && event.pools[Number(event.winningOutcome)] > 0
-      ? (event.totalPool * userWinningBet) / event.pools[Number(event.winningOutcome)]
+    event.resolved && event.totalPool > 0n && winningPool > 0n
+      ? (event.totalPool * userWinningBet) / winningPool
       : 0n;
+  const winningOutcomeLabel = event.outcomes[winningOutcomeIndex] ?? "Pending";
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
@@ -271,8 +274,29 @@ export default function EventPage() {
               </div>
             </div>
 
+            {event.resolved && (
+              <div className="bg-gradient-to-r from-green-500/15 via-emerald-400/10 to-cyan-400/10 border border-green-200 dark:border-green-700 rounded-xl p-4 flex flex-col gap-2">
+                <div className="flex items-center gap-2 text-green-700 dark:text-green-300 text-sm font-semibold">
+                  <span className="text-lg">🏁</span>
+                  Event resolved
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="px-3 py-1 rounded-full bg-green-100 dark:bg-green-800/40 text-green-800 dark:text-green-200 text-xs font-semibold">
+                    Winning outcome
+                  </span>
+                  <span className="text-lg font-semibold text-gray-900 dark:text-gray-50">{winningOutcomeLabel}</span>
+                  <span className="text-xs px-2 py-1 rounded bg-gray-900 text-white dark:bg-white dark:text-gray-900">
+                    Payouts open
+                  </span>
+                </div>
+                <div className="text-sm text-gray-700 dark:text-gray-300">
+                  Total pool: <span className="font-semibold">{formatEther(event.totalPool)} POL</span>
+                </div>
+              </div>
+            )}
+
             {/* Predicted Outcome */}
-            {event.totalPool > 0 && (
+            {event.totalPool > 0n && (
               <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                 <div className="text-sm text-gray-600 dark:text-gray-400 mb-1">PREDICTED</div>
                 {(() => {
@@ -291,7 +315,7 @@ export default function EventPage() {
             {/* Probability Breakdown */}
             <div className="space-y-2">
               {event.outcomes.map((outcome, idx) => {
-                const percentage = event.totalPool > 0 
+                const percentage = event.totalPool > 0n 
                   ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
                   : 0;
                 return (
@@ -408,10 +432,10 @@ export default function EventPage() {
                     </div>
                   </div>
 
-                  {/* Bet Buttons */}
+                  {/* Stake Buttons */}
                   <div className="grid grid-cols-2 gap-2 mb-4">
                     {event.outcomes.map((outcome, idx) => {
-                      const percentage = event.totalPool > 0 
+                      const percentage = event.totalPool > 0n 
                         ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
                         : 50;
                       const price = (100 - percentage).toFixed(1);
@@ -473,6 +497,17 @@ export default function EventPage() {
                     {isBetting || isBetConfirming ? "Predicting..." : "Predict Event"}
                   </button>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-center">2% platform fee applies</p>
+                </div>
+              ) : event.resolved ? (
+                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
+                  <div className="flex items-center gap-2 text-green-600 dark:text-green-400 text-sm font-semibold mb-3">
+                    <span>🎉</span> Winner locked in
+                  </div>
+                  <div className="text-sm text-gray-700 dark:text-gray-300 mb-2">Winning outcome:</div>
+                  <div className="text-lg font-semibold text-gray-900 dark:text-gray-50 mb-3">{winningOutcomeLabel}</div>
+                  <div className="text-sm text-gray-600 dark:text-gray-400">
+                    Total pool: <span className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.totalPool)} POL</span>
+                  </div>
                 </div>
               ) : !isConnected ? (
                 <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 text-center shadow-sm">

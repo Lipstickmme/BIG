@@ -71,7 +71,7 @@ export default function DocsPage() {
                 </p>
                 <div className="bg-white dark:bg-gray-800 p-4 rounded-lg border border-green-200 dark:border-green-800 mb-4">
                   <code className="text-green-700 dark:text-green-400 font-mono text-lg">
-                    Your Payout = (Total Pool × Your Bet) / Total Bet on Winning Outcome
+                    Your Payout = (Total Pool × Your Stake) / Total Stake on Winning Outcome
                   </code>
                 </div>
                 <p className="mb-4">
@@ -169,7 +169,7 @@ export default function DocsPage() {
                 </div>
 
                 <div className="border-l-4 border-green-500 dark:border-green-400 pl-6">
-                  <h3 className="text-xl font-semibold mb-2 font-heading text-gray-900 dark:text-gray-100">Step 3: Place Your Bet</h3>
+                  <h3 className="text-xl font-semibold mb-2 font-heading text-gray-900 dark:text-gray-100">Step 3: Place Your Stake</h3>
                   <p className="text-gray-700 dark:text-gray-300">
                     Click on an event to see details and probabilities. Choose your outcome (Yes/No or multiple options), enter your bet amount, and confirm the transaction. Remember: a 2% platform fee applies.
                   </p>

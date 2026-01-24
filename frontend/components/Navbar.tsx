@@ -11,12 +11,12 @@ export function Navbar() {
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const navItems: Array<{ href: string; label: string; external?: boolean }> = [
+  const navItems: Array<{ href: string; label: string; tag?: string; external?: boolean }> = [
     { href: "/", label: "Home" },
     { href: "/docs", label: "Docs" },
     { href: "/create", label: "Create" },
     { href: "/whitelist", label: "Whitelist" },
-    { href: "https://www.gib.casino", label: "GIB Sports", external: true },
+    { href: "https://www.gib.casino", label: "GIB Sports", tag: "Use VPN", external: true },
   ];
 
   // Close mobile menu when route changes
@@ -51,6 +51,9 @@ export function Navbar() {
                   className="h-56 w-auto object-contain"
                   priority
                 />
+                <span className="absolute top-3 left-3 px-3 py-1 text-xs font-semibold rounded-full bg-orange-600 text-white shadow-md">
+                  Beta
+                </span>
               </div>
             </Link>
             <div className="hidden md:flex space-x-1">
@@ -62,9 +65,16 @@ export function Navbar() {
                       href={item.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg text-sm font-medium transition-all text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20"
+                      className="relative group px-3 py-1.5 rounded-lg text-sm font-medium transition-all text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20 whitespace-nowrap"
                     >
-                      {item.label}
+                      <span className="flex items-center gap-2">
+                        <span>{item.label}</span>
+                      </span>
+                      {item.tag && (
+                        <span className="absolute -top-3 left-1/2 -translate-x-1/2 text-[10px] px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-200 border border-orange-200/60 dark:border-orange-700/60 shadow-sm opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                          {item.tag}
+                        </span>
+                      )}
                     </a>
                   );
                 }
@@ -78,7 +88,7 @@ export function Navbar() {
                         : "text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20"
                     }`}
                   >
-                    {item.label}
+                    <span>{item.label}</span>
                   </Link>
                 );
               })}
@@ -163,10 +173,17 @@ export function Navbar() {
                           href={item.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="block px-4 py-3 rounded-lg text-base font-medium transition-all text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20"
+                          className="relative group block px-4 py-3 rounded-lg text-base font-medium transition-all text-gray-700 dark:text-gray-300 hover:text-orange-600 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20"
                           onClick={() => setIsMobileMenuOpen(false)}
                         >
-                          {item.label}
+                          <span className="flex items-center gap-3">
+                            <span>{item.label}</span>
+                            {item.tag && (
+                              <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-[10px] px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-200 border border-orange-200/60 dark:border-orange-700/60 shadow-sm opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                                {item.tag}
+                              </span>
+                            )}
+                          </span>
                         </a>
                       );
                     }
@@ -181,7 +198,7 @@ export function Navbar() {
                         }`}
                         onClick={() => setIsMobileMenuOpen(false)}
                       >
-                        {item.label}
+                          <span>{item.label}</span>
                       </Link>
                     );
                   })}

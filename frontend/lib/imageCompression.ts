@@ -2,8 +2,8 @@ import imageCompression from "browser-image-compression";
 
 export async function compressImage(file: File, maxSizeKB: number = 5): Promise<File> {
   const maxSizeBytes = maxSizeKB * 1024;
-  let quality = 0.5; // Start more aggressively at 50%
-  let maxWidthOrHeight = 400; // Start smaller
+  let quality = 0.7; // Start higher for better clarity
+  let maxWidthOrHeight = 640; // Higher starting resolution
   
   // Iteratively compress until we're under the size limit
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -25,15 +25,15 @@ export async function compressImage(file: File, maxSizeKB: number = 5): Promise<
         return compressedFile;
       }
       
-      // More aggressive reduction
-      if (quality > 0.2) {
+      // Gradual reduction while trying to keep clarity
+      if (quality > 0.3) {
         quality -= 0.05; // Reduce by 5% each time
-      } else if (maxWidthOrHeight > 150) {
-        maxWidthOrHeight -= 50;
-        quality = 0.3; // Reset quality when reducing dimensions
+      } else if (maxWidthOrHeight > 240) {
+        maxWidthOrHeight -= 80;
+        quality = 0.35; // Reset quality when reducing dimensions
       } else {
-        quality = 0.15;
-        maxWidthOrHeight = 150;
+        quality = 0.25;
+        maxWidthOrHeight = 240;
       }
     } catch (error) {
       console.error("Image compression error:", error);
@@ -44,10 +44,10 @@ export async function compressImage(file: File, maxSizeKB: number = 5): Promise<
   // Final aggressive attempt
   const finalOptions = {
     maxSizeMB: maxSizeKB / 1024,
-    maxWidthOrHeight: 150,
+    maxWidthOrHeight: 240,
     useWebWorker: true,
     fileType: "image/jpeg",
-    initialQuality: 0.15,
+    initialQuality: 0.25,
   };
   
   const finalCompressed = await imageCompression(file, finalOptions);
