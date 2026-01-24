@@ -125,14 +125,32 @@ export default function EventPage() {
       setStakersError(null);
 
       try {
-        const fromBlock = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK || "0");
-        const logs = await publicClient.getLogs({
+        const latestBlock = await publicClient.getBlockNumber();
+        const lookback = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "500000");
+        const startBlockEnv = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK;
+        const fromBlock = startBlockEnv
+          ? BigInt(startBlockEnv)
+          : latestBlock > lookback
+          ? latestBlock - lookback
+          : 0n;
+
+        let logs = await publicClient.getLogs({
           address: CONTRACT_ADDRESS,
           event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
           args: { eventId },
           fromBlock,
           toBlock: "latest",
         });
+
+        if (!logs.length && !startBlockEnv && lookback > 100000n) {
+          logs = await publicClient.getLogs({
+            address: CONTRACT_ADDRESS,
+            event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+            args: { eventId },
+            fromBlock: latestBlock > 100000n ? latestBlock - 100000n : 0n,
+            toBlock: "latest",
+          });
+        }
 
         const totals = new Map<string, bigint>();
         for (const log of logs) {
@@ -165,7 +183,7 @@ export default function EventPage() {
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to fetch stakers", error);
-          setStakersError("Unable to load stakers list.");
+          setStakersError("Unable to load stakers list. Try setting NEXT_PUBLIC_EVENT_LOG_START_BLOCK.");
         }
       } finally {
         if (!cancelled) setIsLoadingStakers(false);

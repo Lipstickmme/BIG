@@ -74,14 +74,32 @@ export default function PortfolioPage() {
       setIsLoading(true);
       setError(null);
       try {
-        const fromBlock = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK || "0");
-        const logs = await publicClient.getLogs({
+        const latestBlock = await publicClient.getBlockNumber();
+        const lookback = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "500000");
+        const startBlockEnv = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK;
+        const fromBlock = startBlockEnv
+          ? BigInt(startBlockEnv)
+          : latestBlock > lookback
+          ? latestBlock - lookback
+          : 0n;
+
+        let logs = await publicClient.getLogs({
           address: CONTRACT_ADDRESS,
           event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
           args: { user: address },
           fromBlock,
           toBlock: "latest",
         });
+
+        if (!logs.length && !startBlockEnv && lookback > 100000n) {
+          logs = await publicClient.getLogs({
+            address: CONTRACT_ADDRESS,
+            event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+            args: { user: address },
+            fromBlock: latestBlock > 100000n ? latestBlock - 100000n : 0n,
+            toBlock: "latest",
+          });
+        }
 
         const perEvent = new Map<number, { total: bigint; outcomes: Map<number, bigint> }>();
         for (const log of logs) {
@@ -176,7 +194,7 @@ export default function PortfolioPage() {
       } catch (err) {
         if (!cancelled) {
           console.error("Failed to load portfolio", err);
-          setError("Unable to load your portfolio.");
+          setError("Unable to load your portfolio. Try setting NEXT_PUBLIC_EVENT_LOG_START_BLOCK to reduce log range.");
         }
       } finally {
         if (!cancelled) setIsLoading(false);

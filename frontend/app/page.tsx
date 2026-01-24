@@ -77,6 +77,12 @@ export default function HomePage() {
     }
   }, []);
 
+  const globalHiddenEvents = (process.env.NEXT_PUBLIC_HIDDEN_EVENTS || "")
+    .split(",")
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isFinite(value));
+  const hiddenList = Array.from(new Set([...globalHiddenEvents, ...hiddenEvents]));
+
   const totalEvents = eventCount ? Number(eventCount) : 0;
   const totalPages = Math.ceil(totalEvents / EVENTS_PER_PAGE);
 
@@ -169,7 +175,7 @@ export default function HomePage() {
       if (searchQuery && !e.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       if (!showResolvedOnly && e.resolved) return false;
       if (showResolvedOnly && !e.resolved) return false;
-      if (!isOwner && hiddenEvents.includes(e.id)) return false;
+      if (hiddenList.includes(e.id) && !isOwner) return false;
       return true;
     })
     .reverse();
@@ -437,7 +443,7 @@ export default function HomePage() {
                 const chosenOutcome = quickBetOutcome[event.id] ?? 0;
                 const isBetting = activeBetEvent === event.id && (isQuickBetting || isQuickBetConfirming);
                 const winningLabel = event.resolved ? event.outcomes[Number(event.winningOutcome)] : null;
-                const isHidden = hiddenEvents.includes(event.id);
+                const isHidden = hiddenList.includes(event.id);
                 const cardSpacing = event.resolved ? "p-4 space-y-3" : "p-5 space-y-4";
                 
                 return (
