@@ -21,7 +21,7 @@ export default function WhitelistPage() {
     },
   });
 
-  const isOwner = owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase();
+  const isOwner = !!(owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase());
   
   // Debug info
   useEffect(() => {
