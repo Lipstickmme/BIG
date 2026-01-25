@@ -148,6 +148,15 @@ export default function EventPage() {
           fromBlock = latestBlock > maxRange ? latestBlock - maxRange : 0n;
         }
 
+        const isRateLimited = (err: any): boolean => {
+          const msg = err instanceof Error ? err.message : String(err);
+          return msg.toLowerCase().includes("rate limit") || 
+                 msg.toLowerCase().includes("429") ||
+                 msg.toLowerCase().includes("too many requests");
+        };
+
+        const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
         let logs: any[] = [];
         let lastError: Error | null = null;
         const ranges = [
@@ -157,23 +166,55 @@ export default function EventPage() {
           { from: latestBlock > 10000n ? latestBlock - 10000n : 0n, name: "10k" },
         ];
 
-        for (const range of ranges) {
-          try {
-            const attemptLogs = await publicClient.getLogs({
-              address: CONTRACT_ADDRESS,
-              event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
-              args: { eventId },
-              fromBlock: range.from,
-              toBlock: "latest",
-            });
-            if (attemptLogs.length > 0 || range.name === "10k") {
-              logs = attemptLogs;
-              lastError = null;
+        for (let rangeIdx = 0; rangeIdx < ranges.length; rangeIdx++) {
+          const range = ranges[rangeIdx];
+          let retryCount = 0;
+          const maxRetries = 3;
+          
+          while (retryCount <= maxRetries) {
+            try {
+              const attemptLogs = await publicClient.getLogs({
+                address: CONTRACT_ADDRESS,
+                event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+                args: { eventId },
+                fromBlock: range.from,
+                toBlock: "latest",
+              });
+              if (attemptLogs.length > 0 || range.name === "10k") {
+                logs = attemptLogs;
+                lastError = null;
+                break;
+              }
+              // If no logs and not the last range, break to try next range
+              if (rangeIdx < ranges.length - 1) break;
+            } catch (err) {
+              const isRateLimit = isRateLimited(err);
+              lastError = err instanceof Error ? err : new Error(String(err));
+              
+              if (isRateLimit && retryCount < maxRetries) {
+                // Exponential backoff: 2s, 4s, 8s
+                const backoffDelay = 2000 * Math.pow(2, retryCount);
+                await delay(backoffDelay);
+                retryCount++;
+                continue;
+              }
+              
+              // If rate limited and max retries reached, or not rate limited, move to next range
+              if (range.name === "10k" || !isRateLimit) break;
+              if (rangeIdx < ranges.length - 1) {
+                // Add delay before trying next range
+                await delay(1000);
+                break;
+              }
               break;
             }
-          } catch (err) {
-            lastError = err instanceof Error ? err : new Error(String(err));
-            if (range.name === "10k") break;
+          }
+          
+          if (logs.length > 0) break;
+          
+          // Add delay between range attempts (except after last range)
+          if (rangeIdx < ranges.length - 1 && !lastError) {
+            await delay(1000);
           }
         }
 
