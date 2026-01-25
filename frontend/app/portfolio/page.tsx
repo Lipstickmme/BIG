@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useAccount, useBalance, usePublicClient } from "wagmi";
+import { useAccount, useBalance, usePublicClient, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseAbiItem } from "viem";
 import { format } from "date-fns";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { ContractWarning } from "@/components/ContractWarning";
+import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, isValidContractAddress, type EventData } from "@/lib/contract";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
@@ -66,6 +67,24 @@ export default function PortfolioPage() {
   const [portfolioEvents, setPortfolioEvents] = useState<PortfolioEvent[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
+  const [claimingEventId, setClaimingEventId] = useState<number | null>(null);
+  
+  const { data: claimHash, writeContract: claimPayout, isPending: isClaiming } = useWriteContract();
+  const { isLoading: isClaimConfirming, isSuccess: claimSuccess } = useWaitForTransactionReceipt({ hash: claimHash });
+
+  useEffect(() => {
+    if (claimSuccess && claimHash) {
+      setSuccessToast({ 
+        message: "💰 Payout claimed! Your winnings have been sent to your wallet!", 
+        txHash: claimHash 
+      });
+      setClaimingEventId(null);
+      setTimeout(() => {
+        window.location.reload();
+      }, 3000);
+    }
+  }, [claimSuccess, claimHash]);
 
   useEffect(() => {
     if (!address || !publicClient || !isValidContractAddress()) return;
@@ -219,9 +238,20 @@ export default function PortfolioPage() {
         }
 
         console.log(`[Portfolio] Total logs found: ${logs.length}`);
-        if (logs.length === 0 && lastError) {
-          console.error("[Portfolio] No logs found, last error:", lastError);
-          throw lastError;
+        
+        // If no logs found but no error, that's okay - user just hasn't staked yet
+        if (logs.length === 0) {
+          if (lastError) {
+            console.error("[Portfolio] No logs found, last error:", lastError);
+            throw lastError;
+          }
+          // No logs and no error means user hasn't placed any bets
+          console.log("[Portfolio] No betting activity found for this address");
+          if (!cancelled) {
+            setPortfolioEvents([]);
+            setIsLoading(false);
+          }
+          return;
         }
 
         const perEvent = new Map<number, { total: bigint; outcomes: Map<number, bigint> }>();
@@ -396,17 +426,30 @@ export default function PortfolioPage() {
         </div>
 
         {isLoading ? (
-          <div className="text-center py-12 text-gray-600 dark:text-gray-400">Loading portfolio...</div>
+          <div className="text-center py-16">
+            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-orange-600"></div>
+            <p className="mt-4 text-gray-600 dark:text-gray-400">Loading portfolio...</p>
+          </div>
         ) : error ? (
-          <div className="text-center py-12 text-red-500">{error}</div>
+          <div className="text-center py-12">
+            <div className="inline-block p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+              <p className="text-red-600 dark:text-red-400 font-medium">{error}</p>
+            </div>
+          </div>
         ) : portfolioEvents.length === 0 ? (
-          <div className="text-center py-12 text-gray-600 dark:text-gray-400">
-            No stakes yet. Head back to the market to place your first stake.
+          <div className="text-center py-16">
+            <div className="inline-block p-8 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-700">
+              <p className="text-gray-600 dark:text-gray-400 mb-2">No stakes yet</p>
+              <p className="text-sm text-gray-500 dark:text-gray-500">Head back to the market to place your first stake.</p>
+              <Link href="/" className="inline-block mt-4 px-6 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-medium transition-colors">
+                Browse Events
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
             {portfolioEvents.map((event) => (
-              <div key={event.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+              <div key={event.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-6 shadow-sm hover:shadow-md transition-shadow">
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                   <div>
                     <Link href={`/event/${event.id}`} className="text-lg font-semibold hover:underline">
@@ -427,20 +470,24 @@ export default function PortfolioPage() {
                       {event.result}
                     </span>
                     {event.resolved && event.estimatedPayout > 0n && (
-                      <span className="text-xs text-green-600 dark:text-green-400">
+                      <span className={`text-xs px-2 py-1 rounded-full ${
+                        event.claimed 
+                          ? "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
+                          : "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-200"
+                      }`}>
                         {event.claimed ? "Claimed" : "Claimable"}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-                  <div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Total staked</p>
-                    <p className="font-semibold">{formatEther(event.totalStaked)} POL</p>
+                <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-3">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Total staked</p>
+                    <p className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.totalStaked)} POL</p>
                   </div>
-                  <div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Outcome breakdown</p>
+                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-3">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Outcome breakdown</p>
                     <p className="text-xs text-gray-700 dark:text-gray-300">
                       {Object.entries(event.outcomeBreakdown)
                         .map(([idx, amount]) => {
@@ -450,17 +497,45 @@ export default function PortfolioPage() {
                         .join(" · ")}
                     </p>
                   </div>
-                  <div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Est. payout</p>
-                    <p className="font-semibold">{formatEther(event.estimatedPayout)} POL</p>
+                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-3">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Est. payout</p>
+                    <p className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.estimatedPayout)} POL</p>
                   </div>
                 </div>
+
+                {/* Claim button for resolved events */}
+                {event.resolved && event.estimatedPayout > 0n && !event.claimed && (
+                  <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                    <button
+                      onClick={() => {
+                        setClaimingEventId(event.id);
+                        claimPayout({
+                          address: CONTRACT_ADDRESS,
+                          abi: BIG_MARKET_ABI,
+                          functionName: "claimPayout",
+                          args: [BigInt(event.id)],
+                        });
+                      }}
+                      disabled={isClaiming || isClaimConfirming || claimingEventId !== event.id}
+                      className="w-full md:w-auto px-6 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      {isClaiming || isClaimConfirming ? "Claiming..." : "Claim Payout"}
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
         )}
       </main>
       <Footer />
+      {successToast && (
+        <SuccessToast
+          message={successToast.message}
+          txHash={successToast.txHash}
+          onClose={() => setSuccessToast(null)}
+        />
+      )}
     </div>
   );
 }

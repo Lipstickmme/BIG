@@ -10,7 +10,7 @@ import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
-import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip, LineChart, Line, XAxis, YAxis, CartesianGrid } from "recharts";
+import { ResponsiveContainer } from "recharts";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 import { parseAbiItem } from "viem";
 
@@ -353,38 +353,6 @@ export default function EventPage() {
     percentage: event.totalPool > 0n ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 : 0,
   }));
 
-  // Generate line chart data showing probability trends over time
-  // Since we don't have historical data, we'll simulate a trend
-  const generateTrendData = () => {
-    const days = 14; // Last 14 days
-    const data = [];
-    const now = Date.now();
-    
-    for (let i = days; i >= 0; i--) {
-      const date = new Date(now - i * 24 * 60 * 60 * 1000);
-      const point: any = {
-        date: format(date, "MMM d"),
-        timestamp: date.getTime(),
-      };
-      
-      event.outcomes.forEach((_, idx) => {
-        const currentPercentage = event.totalPool > 0n 
-          ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
-          : 0;
-        // Simulate trend: start lower and converge to current value
-        const trendFactor = 1 - (i / days) * 0.3; // Gradual convergence
-        const baseValue = currentPercentage * 0.5; // Start at 50% of current
-        point[`outcome${idx}`] = Math.max(0, Math.min(100, baseValue + (currentPercentage - baseValue) * trendFactor));
-      });
-      
-      data.push(point);
-    }
-    
-    return data;
-  };
-
-  const lineChartData = generateTrendData();
-
   const handlePlaceBet = () => {
     if (!isConnected) {
       alert("Please connect your wallet");
@@ -531,97 +499,64 @@ export default function EventPage() {
               </div>
             )}
 
-            {/* Probability Breakdown */}
+            {/* Probability Breakdown - Simplified */}
             <div className="space-y-2">
               {event.outcomes.map((outcome, idx) => {
                 const percentage = event.totalPool > 0n 
                   ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
                   : 0;
                 return (
-                  <div key={idx} className="flex items-center gap-3">
+                  <div key={idx} className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                     <div 
                       className="w-3 h-3 rounded-full flex-shrink-0" 
                       style={{ backgroundColor: COLORS[idx % COLORS.length] }}
                     />
-                    <span className="text-gray-700 dark:text-gray-300 flex-1">{outcome}</span>
+                    <span className="text-gray-700 dark:text-gray-300 flex-1 font-medium">{outcome}</span>
                     <span className="text-gray-900 dark:text-gray-100 font-semibold">{percentage.toFixed(1)}%</span>
                   </div>
                 );
               })}
             </div>
 
-            {/* Probability Trend Chart */}
+            {/* Probability Chart - Polymarket Style */}
             {chartData.some((d) => d.value > 0) && (
               <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-                <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={lineChartData} margin={{ top: 10, right: 30, left: 0, bottom: 10 }}>
-                  <defs>
-                    <linearGradient id="gradient0" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={COLORS[0]} stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor={COLORS[0]} stopOpacity={0}/>
-                    </linearGradient>
-                    <linearGradient id="gradient1" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={COLORS[1]} stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor={COLORS[1]} stopOpacity={0}/>
-                    </linearGradient>
-                    <linearGradient id="gradient2" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={COLORS[2]} stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor={COLORS[2]} stopOpacity={0}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" opacity={0.5} />
-                  <XAxis 
-                    dataKey="date" 
-                    stroke="#6b7280"
-                    style={{ fontSize: '11px' }}
-                    tick={{ fill: '#6b7280' }}
-                  />
-                  <YAxis 
-                    stroke="#6b7280"
-                    style={{ fontSize: '11px' }}
-                    domain={[0, 100]}
-                    tick={{ fill: '#6b7280' }}
-                    tickFormatter={(value) => `${value}%`}
-                    ticks={[0, 20, 40, 60, 80, 100]}
-                  />
-                  <Tooltip 
-                    content={({ active, payload, label }) => {
-                      if (active && payload && payload.length) {
-                        const isDark = document.documentElement.classList.contains('dark');
-                        return (
-                          <div 
-                            className={`rounded-lg p-3 shadow-lg border ${
-                              isDark 
-                                ? 'bg-gray-800 border-gray-700 text-gray-100' 
-                                : 'bg-white border-gray-200 text-gray-900'
-                            }`}
-                          >
-                            <p className={`text-xs mb-1 ${isDark ? 'text-gray-400' : 'text-gray-600'}`}>{label}</p>
-                            {payload.map((entry: any, index: number) => (
-                              <p key={index} className="text-sm font-medium" style={{ color: entry.color }}>
-                                {entry.name}: {entry.value?.toFixed(1)}%
-                              </p>
-                            ))}
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-4">Market Probability</h3>
+                <div className="space-y-3">
+                  {event.outcomes.map((outcome, idx) => {
+                    const percentage = event.totalPool > 0n 
+                      ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
+                      : 0;
+                    const price = (100 - percentage).toFixed(1);
+                    return (
+                      <div key={idx} className="space-y-2">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-gray-700 dark:text-gray-300 font-medium">{outcome}</span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-gray-900 dark:text-gray-100 font-semibold">{percentage.toFixed(1)}%</span>
+                            <span className="text-xs text-gray-500 dark:text-gray-400">¢{price}</span>
                           </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                  {event.outcomes.map((_, idx) => (
-                    <Line
-                      key={idx}
-                      type="monotone"
-                      dataKey={`outcome${idx}`}
-                      stroke={COLORS[idx % COLORS.length]}
-                      strokeWidth={2.5}
-                      dot={false}
-                      activeDot={{ r: 4, fill: COLORS[idx % COLORS.length] }}
-                    />
-                  ))}
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+                        </div>
+                        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${percentage}%`,
+                              backgroundColor: COLORS[idx % COLORS.length],
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                    <span>Total Volume</span>
+                    <span className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.totalPool)} POL</span>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Context */}
