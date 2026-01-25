@@ -124,7 +124,7 @@ export default function PortfolioPage() {
             try {
               const attemptLogs = await publicClient.getLogs({
                 address: CONTRACT_ADDRESS,
-                event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+                event: parseAbiItem("event BetPlacedEnhanced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount, uint256 timestamp, uint256 totalPool, uint256 outcomePool)"),
                 args: { user: address },
                 fromBlock: range.from,
                 toBlock: "latest",
@@ -182,6 +182,9 @@ export default function PortfolioPage() {
           entry.outcomes.set(outcome, (entry.outcomes.get(outcome) || 0n) + amount);
           perEvent.set(eventId, entry);
         }
+        
+        // Note: BetPlacedEnhanced provides timestamp, totalPool, and outcomePool
+        // but we still need to fetch event details for resolved status, outcomes list, etc.
 
         const eventIds = Array.from(perEvent.keys());
         const eventData = await Promise.all(

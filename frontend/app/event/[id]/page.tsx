@@ -175,7 +175,7 @@ export default function EventPage() {
             try {
               const attemptLogs = await publicClient.getLogs({
                 address: CONTRACT_ADDRESS,
-                event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+                event: parseAbiItem("event BetPlacedEnhanced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount, uint256 timestamp, uint256 totalPool, uint256 outcomePool)"),
                 args: { eventId },
                 fromBlock: range.from,
                 toBlock: "latest",
@@ -229,6 +229,9 @@ export default function EventPage() {
           if (!user || amount === undefined) continue;
           totals.set(user, (totals.get(user) || 0n) + amount);
         }
+        
+        // Note: BetPlacedEnhanced provides timestamp, totalPool, and outcomePool
+        // which could be used for better data visualization in the future
 
         const ranked = Array.from(totals.entries())
           .map(([address, total]) => ({ address, total }))
