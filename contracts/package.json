@@ -6,6 +6,7 @@
     "compile": "hardhat compile",
     "compile:abi": "hardhat compile && hardhat run scripts/copy-abi.ts",
     "deploy": "hardhat run scripts/deploy.ts",
+    "upgrade": "hardhat run scripts/upgrade.ts",
     "authorize": "hardhat run scripts/authorize.ts",
     "test": "hardhat test"
   },
