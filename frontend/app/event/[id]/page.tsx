@@ -143,29 +143,42 @@ export default function EventPage() {
         }
 
         // Limit block range to prevent RPC errors
-        const maxRange = 100000n;
+        const maxRange = 50000n;
         if (fromBlock < latestBlock - maxRange) {
           fromBlock = latestBlock > maxRange ? latestBlock - maxRange : 0n;
         }
 
-        let logs = await publicClient.getLogs({
-          address: CONTRACT_ADDRESS,
-          event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
-          args: { eventId },
-          fromBlock,
-          toBlock: "latest",
-        });
+        let logs: any[] = [];
+        let lastError: Error | null = null;
+        const ranges = [
+          { from: fromBlock, name: "initial" },
+          { from: latestBlock > 50000n ? latestBlock - 50000n : 0n, name: "50k" },
+          { from: latestBlock > 25000n ? latestBlock - 25000n : 0n, name: "25k" },
+          { from: latestBlock > 10000n ? latestBlock - 10000n : 0n, name: "10k" },
+        ];
 
-        if (!logs.length && !startBlockEnv) {
-          // Try with smaller range if no logs found
-          const fallbackFrom = latestBlock > 50000n ? latestBlock - 50000n : 0n;
-          logs = await publicClient.getLogs({
-            address: CONTRACT_ADDRESS,
-            event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
-            args: { eventId },
-            fromBlock: fallbackFrom,
-            toBlock: "latest",
-          });
+        for (const range of ranges) {
+          try {
+            const attemptLogs = await publicClient.getLogs({
+              address: CONTRACT_ADDRESS,
+              event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+              args: { eventId },
+              fromBlock: range.from,
+              toBlock: "latest",
+            });
+            if (attemptLogs.length > 0 || range.name === "10k") {
+              logs = attemptLogs;
+              lastError = null;
+              break;
+            }
+          } catch (err) {
+            lastError = err instanceof Error ? err : new Error(String(err));
+            if (range.name === "10k") break;
+          }
+        }
+
+        if (logs.length === 0 && lastError) {
+          throw lastError;
         }
 
         const totals = new Map<string, bigint>();
@@ -199,7 +212,14 @@ export default function EventPage() {
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to fetch stakers", error);
-          setStakersError("Could not fetch activity. Please try again later.");
+          const errorMessage = error instanceof Error ? error.message : String(error);
+          if (errorMessage.includes("query returned more than") || errorMessage.includes("block range")) {
+            setStakersError("Block range too large. Please set NEXT_PUBLIC_EVENT_LOG_START_BLOCK in Vercel.");
+          } else if (errorMessage.includes("rate limit") || errorMessage.includes("429")) {
+            setStakersError("Rate limited. Please try again in a moment.");
+          } else {
+            setStakersError("Could not fetch activity. Please try again later.");
+          }
         }
       } finally {
         if (!cancelled) setIsLoadingStakers(false);
