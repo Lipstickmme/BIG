@@ -127,26 +127,27 @@ export default function EventPage() {
 
       try {
         const latestBlock = await publicClient.getBlockNumber();
+        console.log(`[Event] Latest block: ${latestBlock}, Event ID: ${eventId}`);
+        
         const lookbackStr = process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "100000";
         const lookback = BigInt(lookbackStr);
         const startBlockEnv = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK;
         
-        let fromBlock: bigint;
+        // Determine the earliest block we should query from
+        let earliestBlock: bigint = 0n;
         if (startBlockEnv && startBlockEnv.trim()) {
           try {
-            fromBlock = BigInt(startBlockEnv.trim());
+            earliestBlock = BigInt(startBlockEnv.trim());
+            console.log(`[Event] Using start block from env: ${earliestBlock}`);
           } catch {
-            fromBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
+            earliestBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
           }
         } else {
-          fromBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
+          earliestBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
         }
-
-        // Limit block range to prevent RPC errors
-        const maxRange = 50000n;
-        if (fromBlock < latestBlock - maxRange) {
-          fromBlock = latestBlock > maxRange ? latestBlock - maxRange : 0n;
-        }
+        
+        // Ensure we don't go before block 0
+        if (earliestBlock < 0n) earliestBlock = 0n;
 
         const isRateLimited = (err: any): boolean => {
           const msg = err instanceof Error ? err.message : String(err);
@@ -159,12 +160,20 @@ export default function EventPage() {
 
         let logs: any[] = [];
         let lastError: Error | null = null;
-        const ranges = [
-          { from: fromBlock, name: "initial" },
-          { from: latestBlock > 50000n ? latestBlock - 50000n : 0n, name: "50k" },
-          { from: latestBlock > 25000n ? latestBlock - 25000n : 0n, name: "25k" },
-          { from: latestBlock > 10000n ? latestBlock - 10000n : 0n, name: "10k" },
+        
+        // Start with most recent blocks first (smaller ranges = faster, less likely to hit limits)
+        // Then work backwards if needed
+        const ranges: Array<{ from: bigint; name: string; to: "latest" | bigint }> = [
+          { from: latestBlock > 10000n ? latestBlock - 10000n : earliestBlock, name: "10k", to: "latest" },
+          { from: latestBlock > 25000n ? latestBlock - 25000n : earliestBlock, name: "25k", to: "latest" },
+          { from: latestBlock > 50000n ? latestBlock - 50000n : earliestBlock, name: "50k", to: "latest" },
+          { from: earliestBlock, name: "full", to: "latest" },
         ];
+        
+        // Ensure ranges don't go before earliestBlock
+        ranges.forEach(range => {
+          if (range.from < earliestBlock) range.from = earliestBlock;
+        });
 
         for (let rangeIdx = 0; rangeIdx < ranges.length; rangeIdx++) {
           const range = ranges[rangeIdx];
@@ -184,9 +193,9 @@ export default function EventPage() {
                   event: parseAbiItem("event BetPlacedEnhanced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount, uint256 timestamp, uint256 totalPool, uint256 outcomePool)"),
                   args: { eventId },
                   fromBlock: range.from,
-                  toBlock: "latest",
+                  toBlock: range.to as any,
                 });
-                console.log(`[Event] BetPlacedEnhanced: ${enhancedLogs.length} logs found in range ${range.name}`);
+                console.log(`[Event] BetPlacedEnhanced: ${enhancedLogs.length} logs found in range ${range.name} (${range.from} to ${range.to})`);
               } catch (enhancedErr) {
                 console.warn(`[Event] BetPlacedEnhanced query failed for range ${range.name}:`, enhancedErr);
               }
@@ -198,9 +207,9 @@ export default function EventPage() {
                   event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
                   args: { eventId },
                   fromBlock: range.from,
-                  toBlock: "latest",
+                  toBlock: range.to as any,
                 });
-                console.log(`[Event] BetPlaced: ${originalLogs.length} logs found in range ${range.name}`);
+                console.log(`[Event] BetPlaced: ${originalLogs.length} logs found in range ${range.name} (${range.from} to ${range.to})`);
               } catch (originalErr) {
                 console.warn(`[Event] BetPlaced query failed for range ${range.name}:`, originalErr);
               }
