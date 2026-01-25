@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 async function main() {
-  const artifactPath = path.join(__dirname, "../artifacts/contracts/BigMarketV1.sol/BigMarketV1.json");
+  const artifactPath = path.join(__dirname, "../artifacts/contracts/BigMarketV2.sol/BigMarketV2.json");
   const frontendAbiPath = path.join(__dirname, "../../frontend/lib/abi.json");
   const frontendAbiDir = path.dirname(frontendAbiPath);
 
