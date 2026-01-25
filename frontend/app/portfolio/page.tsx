@@ -122,16 +122,57 @@ export default function PortfolioPage() {
           
           while (retryCount <= maxRetries) {
             try {
-              const attemptLogs = await publicClient.getLogs({
-                address: CONTRACT_ADDRESS,
-                event: parseAbiItem("event BetPlacedEnhanced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount, uint256 timestamp, uint256 totalPool, uint256 outcomePool)"),
-                args: { user: address },
-                fromBlock: range.from,
-                toBlock: "latest",
+              // Try both events and merge results - enhanced for new bets, original for old bets
+              let enhancedLogs: any[] = [];
+              let originalLogs: any[] = [];
+              
+              // Try BetPlacedEnhanced (new events after upgrade)
+              try {
+                enhancedLogs = await publicClient.getLogs({
+                  address: CONTRACT_ADDRESS,
+                  event: parseAbiItem("event BetPlacedEnhanced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount, uint256 timestamp, uint256 totalPool, uint256 outcomePool)"),
+                  args: { user: address },
+                  fromBlock: range.from,
+                  toBlock: "latest",
+                });
+                console.log(`[Portfolio] BetPlacedEnhanced: ${enhancedLogs.length} logs found in range ${range.name}`);
+              } catch (enhancedErr) {
+                console.warn(`[Portfolio] BetPlacedEnhanced query failed for range ${range.name}:`, enhancedErr);
+              }
+              
+              // Also try original BetPlaced event (for backward compatibility)
+              try {
+                originalLogs = await publicClient.getLogs({
+                  address: CONTRACT_ADDRESS,
+                  event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
+                  args: { user: address },
+                  fromBlock: range.from,
+                  toBlock: "latest",
+                });
+                console.log(`[Portfolio] BetPlaced: ${originalLogs.length} logs found in range ${range.name}`);
+              } catch (originalErr) {
+                console.warn(`[Portfolio] BetPlaced query failed for range ${range.name}:`, originalErr);
+              }
+              
+              // Merge logs, preferring enhanced over original if both exist for same transaction
+              const logMap = new Map<string, any>();
+              originalLogs.forEach(log => {
+                const key = `${log.blockNumber}-${log.logIndex}`;
+                if (!logMap.has(key)) {
+                  logMap.set(key, log);
+                }
               });
+              enhancedLogs.forEach(log => {
+                const key = `${log.blockNumber}-${log.logIndex}`;
+                logMap.set(key, log); // Enhanced overrides original
+              });
+              
+              const attemptLogs = Array.from(logMap.values());
+              
               if (attemptLogs.length > 0 || range.name === "10k") {
                 logs = attemptLogs;
                 lastError = null;
+                console.log(`[Portfolio] Using ${logs.length} logs from range ${range.name}`);
                 break;
               }
               // If no logs and not the last range, break to try next range
@@ -139,6 +180,7 @@ export default function PortfolioPage() {
             } catch (err) {
               const isRateLimit = isRateLimited(err);
               lastError = err instanceof Error ? err : new Error(String(err));
+              console.error(`[Portfolio] Error in range ${range.name}, attempt ${retryCount}:`, err);
               
               if (isRateLimit && retryCount < maxRetries) {
                 // Exponential backoff: 2s, 4s, 8s
@@ -167,7 +209,9 @@ export default function PortfolioPage() {
           }
         }
 
+        console.log(`[Portfolio] Total logs found: ${logs.length}`);
         if (logs.length === 0 && lastError) {
+          console.error("[Portfolio] No logs found, last error:", lastError);
           throw lastError;
         }
 
