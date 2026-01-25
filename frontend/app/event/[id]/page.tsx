@@ -809,13 +809,25 @@ export default function EventPage() {
               )}
 
               {/* Resolve Event - Owner Only */}
-              {isOwner === true && !event.resolved && Date.now() / 1000 >= Number(event.endTime) && (
+              {isOwner === true && !event.resolved && (
                 <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
                   <h3 className="text-sm font-semibold mb-3 text-gray-900 dark:text-gray-100">Resolve Event</h3>
+                  {Date.now() / 1000 < Number(event.endTime) ? (
+                    <div className="mb-3 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
+                      <p className="text-xs text-yellow-800 dark:text-yellow-200 font-medium mb-1">⚠️ Event has not ended yet</p>
+                      <p className="text-xs text-yellow-700 dark:text-yellow-300">
+                        End time: {format(new Date(Number(event.endTime) * 1000), "PPpp")}
+                      </p>
+                      <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                        The contract requires the end time to pass before resolution. You cannot resolve early.
+                      </p>
+                    </div>
+                  ) : null}
                   <select
                     value={winningOutcome}
                     onChange={(e) => setWinningOutcome(Number(e.target.value))}
                     className="w-full px-3 py-2 mb-3 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-gray-900 dark:text-gray-100 text-sm"
+                    disabled={Date.now() / 1000 < Number(event.endTime)}
                   >
                     {event.outcomes.map((outcome, idx) => (
                       <option key={idx} value={idx}>
@@ -825,11 +837,31 @@ export default function EventPage() {
                   </select>
                   <button
                     onClick={handleResolve}
-                    disabled={isResolving || isResolveConfirming}
-                    className="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 text-sm"
+                    disabled={isResolving || isResolveConfirming || Date.now() / 1000 < Number(event.endTime)}
+                    className="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                   >
-                    {isResolving || isResolveConfirming ? "Resolving..." : "Resolve Event"}
+                    {isResolving || isResolveConfirming ? "Resolving..." : Date.now() / 1000 < Number(event.endTime) ? "Wait for end time" : "Resolve Event"}
                   </button>
+                  {Date.now() / 1000 >= Number(event.endTime) && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-center">
+                      Event has ended. You can now resolve it.
+                    </p>
+                  )}
+                </div>
+              )}
+              {/* Debug info for owner when resolve button is not showing */}
+              {isOwner === true && event.resolved && (
+                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
+                  <p className="text-xs text-gray-600 dark:text-gray-400 text-center">
+                    ✅ Event is already resolved
+                  </p>
+                </div>
+              )}
+              {!isOwner && address && Date.now() / 1000 >= Number(event.endTime) && !event.resolved && (
+                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
+                  <p className="text-xs text-gray-600 dark:text-gray-400 text-center">
+                    Only the contract owner can resolve events. Your address: {formatAddress(address || "0x")}
+                  </p>
                 </div>
               )}
             </div>
