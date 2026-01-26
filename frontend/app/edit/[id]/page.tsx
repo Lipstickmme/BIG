@@ -6,7 +6,7 @@ import { useAccount, useReadContract, useWriteContract, useWaitForTransactionRec
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
-import { CONTRACT_ADDRESS, CATEGORIES, type EventData } from "@/lib/contract";
+import { CONTRACT_ADDRESS, CATEGORIES, type EventData, sanitizeErrorMessage } from "@/lib/contract";
 import { compressImage, fileToBytes, bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { BIG_MARKET_ABI } from "@/lib/abi";
@@ -63,8 +63,20 @@ export default function EditPage() {
 
   const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
 
-  const { data: hash, writeContract, isPending } = useWriteContract();
-  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
+  const { data: hash, writeContract, isPending, error: writeError } = useWriteContract();
+  const { isLoading: isConfirming, isSuccess, error: txError } = useWaitForTransactionReceipt({ hash });
+
+  useEffect(() => {
+    if (writeError) {
+      alert(sanitizeErrorMessage(writeError));
+    }
+  }, [writeError]);
+
+  useEffect(() => {
+    if (txError) {
+      alert(sanitizeErrorMessage(txError));
+    }
+  }, [txError]);
 
   useEffect(() => {
     if (isSuccess && hash) {
@@ -100,7 +112,7 @@ export default function EditPage() {
       setImagePreview(preview);
     } catch (error) {
       console.error("Compression error:", error);
-      alert(error instanceof Error ? error.message : "Failed to compress image");
+      alert("Failed to compress image. Please try a different image.");
     } finally {
       setCompressing(false);
     }

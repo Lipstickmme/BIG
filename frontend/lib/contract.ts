@@ -47,6 +47,49 @@ export function formatAddress(address: string): string {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
+/**
+ * Sanitizes error messages to show user-friendly messages instead of technical RPC errors
+ */
+export function sanitizeErrorMessage(error: Error | unknown): string {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  const lowerMessage = errorMessage.toLowerCase();
+  
+  // Rate limiting errors
+  if (lowerMessage.includes("rate limit") || 
+      lowerMessage.includes("too many requests") || 
+      lowerMessage.includes("429") ||
+      lowerMessage.includes("call rate limit exhausted")) {
+    return "Rate limited. Please try again in a moment.";
+  }
+  
+  // Network/RPC errors
+  if (lowerMessage.includes("rpc request failed") || 
+      lowerMessage.includes("network error") ||
+      lowerMessage.includes("fetch failed")) {
+    return "Network error. Please check your connection and try again.";
+  }
+  
+  // Block range errors
+  if (lowerMessage.includes("query returned more than") || 
+      lowerMessage.includes("block range")) {
+    return "Block range too large. Please try again later.";
+  }
+  
+  // Transaction errors
+  if (lowerMessage.includes("user rejected") || 
+      lowerMessage.includes("user denied")) {
+    return "Transaction was cancelled.";
+  }
+  
+  if (lowerMessage.includes("insufficient funds") || 
+      lowerMessage.includes("insufficient balance")) {
+    return "Insufficient balance. Please add more funds to your wallet.";
+  }
+  
+  // Generic fallback
+  return "An error occurred. Please try again.";
+}
+
 export function formatEther(value: bigint | string): string {
   const num = typeof value === "string" ? BigInt(value) : value;
   return (Number(num) / 1e18).toFixed(4);

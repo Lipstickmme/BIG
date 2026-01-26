@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
-import { CONTRACT_ADDRESS, CATEGORIES } from "@/lib/contract";
+import { CONTRACT_ADDRESS, CATEGORIES, sanitizeErrorMessage } from "@/lib/contract";
 import { compressImage, fileToBytes } from "@/lib/imageCompression";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
@@ -35,13 +35,13 @@ export default function CreatePage() {
 
   useEffect(() => {
     if (writeError) {
-      setErrorMessage(`Failed to send transaction: ${writeError.message}`);
+      setErrorMessage(sanitizeErrorMessage(writeError));
     }
   }, [writeError]);
 
   useEffect(() => {
     if (txError) {
-      setErrorMessage(`Transaction failed: ${txError.message}`);
+      setErrorMessage(sanitizeErrorMessage(txError));
     }
   }, [txError]);
 
@@ -90,7 +90,7 @@ export default function CreatePage() {
       setImagePreview(preview);
     } catch (error) {
       console.error("Compression error:", error);
-      alert(error instanceof Error ? error.message : "Failed to compress image");
+      alert("Failed to compress image. Please try a different image.");
     } finally {
       setCompressing(false);
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, ReactNode } from "react";
+import { sanitizeErrorMessage } from "@/lib/contract";
 
 interface Props {
   children: ReactNode;
@@ -31,7 +32,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="min-h-screen bg-black text-white flex items-center justify-center">
           <div className="text-center">
             <h2 className="text-2xl font-bold mb-4">Something went wrong</h2>
-            <p className="text-gray-400 mb-4">{this.state.error?.message || "An unexpected error occurred"}</p>
+            <p className="text-gray-400 mb-4">{this.state.error ? sanitizeErrorMessage(this.state.error) : "An unexpected error occurred"}</p>
             <button
               onClick={() => {
                 this.setState({ hasError: false, error: undefined });

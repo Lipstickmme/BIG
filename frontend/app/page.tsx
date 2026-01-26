@@ -9,7 +9,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { ContractWarning } from "@/components/ContractWarning";
 import { SuccessToast } from "@/components/SuccessToast";
-import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, isValidContractAddress, parseEther } from "@/lib/contract";
+import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, isValidContractAddress, parseEther, sanitizeErrorMessage } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { BIG_MARKET_ABI } from "@/lib/abi";
@@ -53,8 +53,22 @@ export default function HomePage() {
 
   const isOwner = !!(owner && address && typeof owner === "string" && owner.toLowerCase() === address.toLowerCase());
 
-  const { data: quickBetHash, writeContract: placeQuickBet, isPending: isQuickBetting } = useWriteContract();
-  const { isLoading: isQuickBetConfirming, isSuccess: quickBetSuccess } = useWaitForTransactionReceipt({ hash: quickBetHash });
+  const { data: quickBetHash, writeContract: placeQuickBet, isPending: isQuickBetting, error: quickBetError } = useWriteContract();
+  const { isLoading: isQuickBetConfirming, isSuccess: quickBetSuccess, error: quickBetTxError } = useWaitForTransactionReceipt({ hash: quickBetHash });
+
+  useEffect(() => {
+    if (quickBetError) {
+      alert(sanitizeErrorMessage(quickBetError));
+      setActiveBetEvent(null);
+    }
+  }, [quickBetError]);
+
+  useEffect(() => {
+    if (quickBetTxError) {
+      alert(sanitizeErrorMessage(quickBetTxError));
+      setActiveBetEvent(null);
+    }
+  }, [quickBetTxError]);
 
   useEffect(() => {
     if (quickBetSuccess && quickBetHash) {
@@ -377,7 +391,7 @@ export default function HomePage() {
         {countError && (
           <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
             <p className="text-red-700 dark:text-red-400">
-              Error loading event count: {countError.message}
+              {sanitizeErrorMessage(countError)}
             </p>
             <button
               onClick={() => {

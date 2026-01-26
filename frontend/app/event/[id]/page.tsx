@@ -7,7 +7,7 @@ import { useAccount, useReadContract, useWriteContract, useWaitForTransactionRec
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
-import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData } from "@/lib/contract";
+import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData, sanitizeErrorMessage } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { ResponsiveContainer } from "recharts";
@@ -72,14 +72,26 @@ export default function EventPage() {
     query: { enabled: !!address },
   });
 
-  const { data: betHash, writeContract: placeBet, isPending: isBetting } = useWriteContract();
-  const { isLoading: isBetConfirming, isSuccess: betSuccess } = useWaitForTransactionReceipt({ hash: betHash });
+  const { data: betHash, writeContract: placeBet, isPending: isBetting, error: betError } = useWriteContract();
+  const { isLoading: isBetConfirming, isSuccess: betSuccess, error: betTxError } = useWaitForTransactionReceipt({ hash: betHash });
 
-  const { data: claimHash, writeContract: claimPayout, isPending: isClaiming } = useWriteContract();
-  const { isLoading: isClaimConfirming, isSuccess: claimSuccess } = useWaitForTransactionReceipt({ hash: claimHash });
+  const { data: claimHash, writeContract: claimPayout, isPending: isClaiming, error: claimError } = useWriteContract();
+  const { isLoading: isClaimConfirming, isSuccess: claimSuccess, error: claimTxError } = useWaitForTransactionReceipt({ hash: claimHash });
 
-  const { data: resolveHash, writeContract: resolveEvent, isPending: isResolving } = useWriteContract();
-  const { isLoading: isResolveConfirming, isSuccess: resolveSuccess } = useWaitForTransactionReceipt({ hash: resolveHash });
+  const { data: resolveHash, writeContract: resolveEvent, isPending: isResolving, error: resolveError } = useWriteContract();
+  const { isLoading: isResolveConfirming, isSuccess: resolveSuccess, error: resolveTxError } = useWaitForTransactionReceipt({ hash: resolveHash });
+
+  useEffect(() => {
+    if (betError) {
+      alert(sanitizeErrorMessage(betError));
+    }
+  }, [betError]);
+
+  useEffect(() => {
+    if (betTxError) {
+      alert(sanitizeErrorMessage(betTxError));
+    }
+  }, [betTxError]);
 
   useEffect(() => {
     if (betSuccess && betHash) {
@@ -94,6 +106,18 @@ export default function EventPage() {
   }, [betSuccess, betHash]);
 
   useEffect(() => {
+    if (claimError) {
+      alert(sanitizeErrorMessage(claimError));
+    }
+  }, [claimError]);
+
+  useEffect(() => {
+    if (claimTxError) {
+      alert(sanitizeErrorMessage(claimTxError));
+    }
+  }, [claimTxError]);
+
+  useEffect(() => {
     if (claimSuccess && claimHash) {
       setSuccessToast({ 
         message: "💰 Payout claimed! Your winnings have been sent to your wallet!", 
@@ -104,6 +128,18 @@ export default function EventPage() {
       }, 3000);
     }
   }, [claimSuccess, claimHash]);
+
+  useEffect(() => {
+    if (resolveError) {
+      alert(sanitizeErrorMessage(resolveError));
+    }
+  }, [resolveError]);
+
+  useEffect(() => {
+    if (resolveTxError) {
+      alert(sanitizeErrorMessage(resolveTxError));
+    }
+  }, [resolveTxError]);
 
   useEffect(() => {
     if (resolveSuccess && resolveHash) {
