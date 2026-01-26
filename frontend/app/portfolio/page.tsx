@@ -87,10 +87,24 @@ export default function PortfolioPage() {
   }, [claimSuccess, claimHash]);
 
   useEffect(() => {
-    if (!address || !publicClient || !isValidContractAddress()) return;
+    if (!address || !isValidContractAddress()) {
+      console.log("[Portfolio] Missing requirements:", { address: !!address, validContract: isValidContractAddress() });
+      if (!address) {
+        setPortfolioEvents([]);
+        setIsLoading(false);
+      }
+      return;
+    }
+    
+    if (!publicClient) {
+      console.log("[Portfolio] Waiting for publicClient... (will retry when available)");
+      return;
+    }
+    
     let cancelled = false;
 
     const fetchPortfolio = async () => {
+      console.log("[Portfolio] Starting fetch for address:", address);
       setIsLoading(true);
       setError(null);
       try {
@@ -400,27 +414,28 @@ export default function PortfolioPage() {
       <Navbar />
       <main className="max-w-5xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <ContractWarning />
-        <div className="flex flex-col gap-6 mb-8">
-          <div>
-            <h1 className="text-3xl font-semibold font-heading">Your Portfolio</h1>
-            <p className="text-sm text-gray-600 dark:text-gray-400">All events you have staked on.</p>
+        <div className="flex flex-col gap-8 mb-10">
+          <div className="space-y-2">
+            <h1 className="text-4xl font-bold font-heading text-gray-900 dark:text-gray-50">Your Portfolio</h1>
+            <p className="text-base text-gray-600 dark:text-gray-400">Track your predictions and manage your stakes</p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Wallet balance</p>
-              <p className="text-lg font-semibold">{balance ? formatEther(balance.value) : "0.0000"} POL</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="bg-gradient-to-br from-blue-50 to-blue-100/50 dark:from-blue-900/20 dark:to-blue-800/10 border border-blue-200 dark:border-blue-800/50 rounded-xl p-5 shadow-sm">
+              <p className="text-xs font-medium text-blue-600 dark:text-blue-400 uppercase tracking-wide mb-2">Wallet Balance</p>
+              <p className="text-2xl font-bold text-gray-900 dark:text-gray-50">{balance ? formatEther(balance.value) : "0.0000"} <span className="text-sm font-normal text-gray-600 dark:text-gray-400">POL</span></p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Total staked</p>
-              <p className="text-lg font-semibold">{formatEther(summary.totalStaked)} POL</p>
+            <div className="bg-gradient-to-br from-purple-50 to-purple-100/50 dark:from-purple-900/20 dark:to-purple-800/10 border border-purple-200 dark:border-purple-800/50 rounded-xl p-5 shadow-sm">
+              <p className="text-xs font-medium text-purple-600 dark:text-purple-400 uppercase tracking-wide mb-2">Total Staked</p>
+              <p className="text-2xl font-bold text-gray-900 dark:text-gray-50">{formatEther(summary.totalStaked)} <span className="text-sm font-normal text-gray-600 dark:text-gray-400">POL</span></p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Claimable</p>
-              <p className="text-lg font-semibold text-green-600 dark:text-green-400">{formatEther(summary.claimable)} POL</p>
+            <div className="bg-gradient-to-br from-green-50 to-green-100/50 dark:from-green-900/20 dark:to-green-800/10 border border-green-200 dark:border-green-800/50 rounded-xl p-5 shadow-sm">
+              <p className="text-xs font-medium text-green-600 dark:text-green-400 uppercase tracking-wide mb-2">Claimable</p>
+              <p className="text-2xl font-bold text-green-700 dark:text-green-400">{formatEther(summary.claimable)} <span className="text-sm font-normal text-gray-600 dark:text-gray-400">POL</span></p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Open / Won / Lost</p>
-              <p className="text-lg font-semibold">{summary.openCount} / {summary.wonCount} / {summary.lostCount}</p>
+            <div className="bg-gradient-to-br from-orange-50 to-orange-100/50 dark:from-orange-900/20 dark:to-orange-800/10 border border-orange-200 dark:border-orange-800/50 rounded-xl p-5 shadow-sm">
+              <p className="text-xs font-medium text-orange-600 dark:text-orange-400 uppercase tracking-wide mb-2">Status</p>
+              <p className="text-2xl font-bold text-gray-900 dark:text-gray-50">{summary.openCount} / {summary.wonCount} / {summary.lostCount}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Open / Won / Lost</p>
             </div>
           </div>
         </div>
@@ -447,9 +462,9 @@ export default function PortfolioPage() {
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-5">
             {portfolioEvents.map((event) => (
-              <div key={event.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-6 shadow-sm hover:shadow-md transition-shadow">
+              <div key={event.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-6 shadow-sm hover:shadow-lg transition-all duration-200">
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                   <div>
                     <Link href={`/event/${event.id}`} className="text-lg font-semibold hover:underline">
@@ -481,31 +496,33 @@ export default function PortfolioPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-3">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Total staked</p>
-                    <p className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.totalStaked)} POL</p>
+                <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-gradient-to-br from-gray-50 to-gray-100/50 dark:from-gray-900/50 dark:to-gray-800/30 rounded-lg p-4 border border-gray-200 dark:border-gray-700">
+                    <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Total Staked</p>
+                    <p className="text-xl font-bold text-gray-900 dark:text-gray-100">{formatEther(event.totalStaked)} <span className="text-sm font-normal text-gray-600 dark:text-gray-400">POL</span></p>
                   </div>
-                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-3">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Outcome breakdown</p>
-                    <p className="text-xs text-gray-700 dark:text-gray-300">
-                      {Object.entries(event.outcomeBreakdown)
-                        .map(([idx, amount]) => {
-                          const outcomeLabel = event.outcomes[Number(idx)] ?? `Outcome ${idx}`;
-                          return `${outcomeLabel}: ${formatEther(amount)} POL`;
-                        })
-                        .join(" · ")}
-                    </p>
+                  <div className="bg-gradient-to-br from-gray-50 to-gray-100/50 dark:from-gray-900/50 dark:to-gray-800/30 rounded-lg p-4 border border-gray-200 dark:border-gray-700">
+                    <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Outcome Breakdown</p>
+                    <div className="space-y-1">
+                      {Object.entries(event.outcomeBreakdown).map(([idx, amount]) => {
+                        const outcomeLabel = event.outcomes[Number(idx)] ?? `Outcome ${idx}`;
+                        return (
+                          <p key={idx} className="text-sm text-gray-700 dark:text-gray-300">
+                            <span className="font-medium">{outcomeLabel}:</span> {formatEther(amount)} POL
+                          </p>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-3">
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Est. payout</p>
-                    <p className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.estimatedPayout)} POL</p>
+                  <div className="bg-gradient-to-br from-green-50 to-green-100/50 dark:from-green-900/20 dark:to-green-800/10 rounded-lg p-4 border border-green-200 dark:border-green-800/50">
+                    <p className="text-xs font-medium text-green-600 dark:text-green-400 uppercase tracking-wide mb-2">Est. Payout</p>
+                    <p className="text-xl font-bold text-green-700 dark:text-green-400">{formatEther(event.estimatedPayout)} <span className="text-sm font-normal text-gray-600 dark:text-gray-400">POL</span></p>
                   </div>
                 </div>
 
                 {/* Claim button for resolved events */}
                 {event.resolved && event.estimatedPayout > 0n && !event.claimed && (
-                  <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                  <div className="mt-5 pt-5 border-t border-gray-200 dark:border-gray-700">
                     <button
                       onClick={() => {
                         setClaimingEventId(event.id);
@@ -517,9 +534,16 @@ export default function PortfolioPage() {
                         });
                       }}
                       disabled={isClaiming || isClaimConfirming || claimingEventId !== event.id}
-                      className="w-full md:w-auto px-6 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="w-full md:w-auto px-8 py-3 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white rounded-lg font-semibold shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
                     >
-                      {isClaiming || isClaimConfirming ? "Claiming..." : "Claim Payout"}
+                      {isClaiming || isClaimConfirming ? (
+                        <span className="flex items-center gap-2">
+                          <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></span>
+                          Claiming...
+                        </span>
+                      ) : (
+                        "💰 Claim Payout"
+                      )}
                     </button>
                   </div>
                 )}

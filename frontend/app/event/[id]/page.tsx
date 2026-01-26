@@ -10,7 +10,6 @@ import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData, sanitizeErrorMessage } from "@/lib/contract";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
-import { ResponsiveContainer } from "recharts";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 import { parseAbiItem } from "viem";
 
@@ -154,10 +153,22 @@ export default function EventPage() {
   }, [resolveSuccess, resolveHash]);
 
   useEffect(() => {
-    if (!publicClient || !isValidContractAddress()) return;
+    if (!isValidContractAddress()) {
+      console.log("[Event] Invalid contract address");
+      setStakersError("Invalid contract configuration");
+      setIsLoadingStakers(false);
+      return;
+    }
+    
+    if (!publicClient) {
+      console.log("[Event] Waiting for publicClient... (will retry when available)");
+      return;
+    }
+    
     let cancelled = false;
 
     const fetchStakers = async () => {
+      console.log("[Event] Starting stakers fetch for event:", eventId);
       setIsLoadingStakers(true);
       setStakersError(null);
 
@@ -602,33 +613,70 @@ export default function EventPage() {
               </div>
             )}
 
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Stakers</h3>
-                <span className="text-xs text-gray-500 dark:text-gray-400">Top {stakers.length} by stake</span>
+            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Stakers Activity</h3>
+                {stakers.length > 0 && (
+                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2.5 py-1 rounded-full">
+                    Top {stakers.length}
+                  </span>
+                )}
               </div>
               {isLoadingStakers ? (
-                <p className="text-xs text-gray-500 dark:text-gray-400">Loading stakers...</p>
+                <div className="flex items-center justify-center py-8">
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="animate-spin rounded-full h-8 w-8 border-2 border-orange-600 border-t-transparent"></div>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Loading stakers...</p>
+                  </div>
+                </div>
               ) : stakersError ? (
-                <p className="text-xs text-red-500">{stakersError}</p>
+                <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
+                  <p className="text-sm text-red-600 dark:text-red-400 font-medium">{stakersError}</p>
+                  <button
+                    onClick={() => {
+                      // Trigger refetch by updating a dependency
+                      window.location.reload();
+                    }}
+                    className="mt-2 text-xs text-red-600 dark:text-red-400 underline hover:no-underline"
+                  >
+                    Retry
+                  </button>
+                </div>
               ) : stakers.length === 0 ? (
-                <p className="text-xs text-gray-500 dark:text-gray-400">No stakes yet.</p>
+                <div className="text-center py-8">
+                  <p className="text-sm text-gray-500 dark:text-gray-400">No stakes yet. Be the first to stake!</p>
+                </div>
               ) : (
-                <div className="space-y-2">
-                  {stakers.map((staker) => (
-                    <div key={staker.address} className="flex items-center justify-between text-xs text-gray-700 dark:text-gray-300">
-                      <span className="font-mono" title={staker.address}>{formatAddress(staker.address)}</span>
-                      <span className="text-right">
-                        {formatEther(staker.total)} POL
-                        <span className="text-gray-400 dark:text-gray-500"> · Bal {formatEther(stakerBalances[staker.address] ?? 0n)} POL</span>
-                      </span>
+                <div className="space-y-2.5">
+                  {stakers.map((staker, idx) => (
+                    <div key={staker.address} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-900/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <div className="flex-shrink-0 w-6 h-6 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold">
+                          {idx + 1}
+                        </div>
+                        <span className="font-mono text-sm text-gray-900 dark:text-gray-100 truncate" title={staker.address}>
+                          {formatAddress(staker.address)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 flex-shrink-0">
+                        <div className="text-right">
+                          <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{formatEther(staker.total)} POL</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">Staked</p>
+                        </div>
+                        <div className="text-right border-l border-gray-200 dark:border-gray-700 pl-4">
+                          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{formatEther(stakerBalances[staker.address] ?? 0n)} POL</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">Balance</p>
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
-              <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-3">
-                Balances are fetched on-chain and may take a moment to update.
-              </p>
+              {stakers.length > 0 && (
+                <p className="text-xs text-gray-400 dark:text-gray-500 mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                  Balances are fetched on-chain and may take a moment to update.
+                </p>
+              )}
             </div>
           </div>
 
