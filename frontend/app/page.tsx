@@ -2,14 +2,15 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract, usePublicClient } from "wagmi";
 import { readContract } from "wagmi/actions";
 import { useConfig } from "wagmi";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { ContractWarning } from "@/components/ContractWarning";
 import { SuccessToast } from "@/components/SuccessToast";
-import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, isValidContractAddress, parseEther, sanitizeErrorMessage } from "@/lib/contract";
+import { CONTRACT_ADDRESS, CATEGORIES, type Category, type EventData, formatEther, isValidContractAddress, parseEther, sanitizeErrorMessage, formatAddress } from "@/lib/contract";
+import { fetchRecentBetLogs, type BetLogEntry } from "@/lib/fetchActivity";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { BIG_MARKET_ABI } from "@/lib/abi";
@@ -30,7 +31,11 @@ export default function HomePage() {
   const [quickBetOutcome, setQuickBetOutcome] = useState<Record<number, number>>({});
   const [activeBetEvent, setActiveBetEvent] = useState<number | null>(null);
   const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
+  const [recentActivity, setRecentActivity] = useState<BetLogEntry[]>([]);
+  const [isLoadingActivity, setIsLoadingActivity] = useState(false);
+  const [unhiddenEvents, setUnhiddenEvents] = useState<number[]>([]);
   const config = useConfig();
+  const publicClient = usePublicClient();
 
   const { data: eventCount, refetch: refetchEventCount, isLoading: isLoadingCount, error: countError } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -90,6 +95,17 @@ export default function HomePage() {
         console.warn("Could not parse hiddenEvents store", e);
       }
     }
+    const unstored = localStorage.getItem("unhiddenEvents");
+    if (unstored) {
+      try {
+        const parsed = JSON.parse(unstored);
+        if (Array.isArray(parsed)) {
+          setUnhiddenEvents(parsed);
+        }
+      } catch (e) {
+        console.warn("Could not parse unhiddenEvents store", e);
+      }
+    }
   }, []);
 
   const globalHiddenEvents = (process.env.NEXT_PUBLIC_HIDDEN_EVENTS || "")
@@ -97,6 +113,8 @@ export default function HomePage() {
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isFinite(value));
   const hiddenList = Array.from(new Set([...globalHiddenEvents, ...hiddenEvents]));
+  // Owner can "unhide" locally; unhiddenEvents overrides so Unhide works
+  const effectiveHiddenList = hiddenList.filter((id) => !unhiddenEvents.includes(id));
 
   const totalEvents = eventCount ? Number(eventCount) : 0;
   const totalPages = Math.ceil(totalEvents / EVENTS_PER_PAGE);
@@ -190,10 +208,28 @@ export default function HomePage() {
       if (searchQuery && !e.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
       if (!showResolvedOnly && e.resolved) return false;
       if (showResolvedOnly && !e.resolved) return false;
-      if (hiddenList.includes(e.id) && !isOwner) return false;
+      if (effectiveHiddenList.includes(e.id) && !isOwner) return false;
       return true;
     })
     .reverse();
+
+  // Dashboard: populate recent activity from same contract logs
+  useEffect(() => {
+    if (!publicClient || !isValidContractAddress()) return;
+    let cancelled = false;
+    setIsLoadingActivity(true);
+    fetchRecentBetLogs(publicClient, { limit: 50 })
+      .then((logs) => {
+        if (!cancelled) setRecentActivity(logs);
+      })
+      .catch(() => {
+        if (!cancelled) setRecentActivity([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingActivity(false);
+      });
+    return () => { cancelled = true; };
+  }, [publicClient]);
 
   useEffect(() => {
     if (events.length === 0) return;
@@ -205,14 +241,38 @@ export default function HomePage() {
 
   const toggleHideEvent = (id: number) => {
     if (!isOwner) return;
-    setHiddenEvents((prev) => {
-      const exists = prev.includes(id);
-      const next = exists ? prev.filter((ev) => ev !== id) : [...prev, id];
-      if (typeof window !== "undefined") {
-        localStorage.setItem("hiddenEvents", JSON.stringify(next));
-      }
-      return next;
-    });
+    const isCurrentlyHidden = hiddenList.includes(id);
+    if (isCurrentlyHidden) {
+      setUnhiddenEvents((prev) => {
+        const next = prev.includes(id) ? prev : [...prev, id];
+        if (typeof window !== "undefined") {
+          localStorage.setItem("unhiddenEvents", JSON.stringify(next));
+        }
+        return next;
+      });
+      setHiddenEvents((prev) => {
+        const next = prev.filter((ev) => ev !== id);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("hiddenEvents", JSON.stringify(next));
+        }
+        return next;
+      });
+    } else {
+      setUnhiddenEvents((prev) => {
+        const next = prev.filter((ev) => ev !== id);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("unhiddenEvents", JSON.stringify(next));
+        }
+        return next;
+      });
+      setHiddenEvents((prev) => {
+        const next = prev.includes(id) ? prev : [...prev, id];
+        if (typeof window !== "undefined") {
+          localStorage.setItem("hiddenEvents", JSON.stringify(next));
+        }
+        return next;
+      });
+    }
   };
 
   const handleQuickBet = (event: EventData & { id: number }) => {
@@ -321,6 +381,33 @@ export default function HomePage() {
             </div>
           </div>
         )}
+
+        {/* Dashboard: recent activity from same contract logs */}
+        {(recentActivity.length > 0 || isLoadingActivity) && (
+          <div className="mb-8 rounded-xl border border-white/10 bg-white/5 p-4">
+            <h2 className="text-sm font-semibold text-white mb-3">Recent activity</h2>
+            {isLoadingActivity ? (
+              <p className="text-neutral-400 text-sm">Loading…</p>
+            ) : (
+              <ul className="space-y-2 max-h-48 overflow-y-auto">
+                {recentActivity.slice(0, 20).map((entry, idx) => {
+                  const ev = eventsData.find((e) => e.id === entry.eventId);
+                  const title = ev?.title ?? `Event #${entry.eventId}`;
+                  const outcomeLabel = ev?.outcomes?.[entry.outcome] ?? `#${entry.outcome}`;
+                  return (
+                    <li key={`${entry.eventId}-${idx}`} className="flex items-center justify-between text-sm py-1.5 border-b border-white/5 last:border-0">
+                      <span className="text-neutral-300 truncate flex-1 mr-2">{title}</span>
+                      <span className="text-orange-400 shrink-0">{outcomeLabel}</span>
+                      <span className="text-white font-medium shrink-0 ml-2">{formatEther(entry.amount)} POL</span>
+                      <span className="text-neutral-500 text-xs shrink-0 ml-2">{formatAddress(entry.user)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
         <div className="mb-8">
           <div className="mb-6">
             <h1 className="text-2xl font-semibold text-white">Trend & Prediction Market</h1>
@@ -423,7 +510,7 @@ export default function HomePage() {
                 const chosenOutcome = quickBetOutcome[event.id] ?? 0;
                 const isBetting = activeBetEvent === event.id && (isQuickBetting || isQuickBetConfirming);
                 const winningLabel = event.resolved ? event.outcomes[Number(event.winningOutcome)] : null;
-                const isHidden = hiddenList.includes(event.id);
+                const isHidden = effectiveHiddenList.includes(event.id);
                 const cardSpacing = event.resolved ? "p-4 space-y-3" : "p-5 space-y-4";
                 
                 return (
@@ -474,7 +561,32 @@ export default function HomePage() {
                         </Link>
                       </h3>
                       
-                      <div className="space-y-3 min-h-[5.25rem]">
+                      {/* Polymarket-style stacked bar */}
+                      {event.totalPool > 0n && (
+                        <div className="space-y-1">
+                          <div className="w-full h-3 rounded-full overflow-hidden flex bg-white/10">
+                            {event.outcomes.map((_, idx) => {
+                              const pct = outcomePercentages[idx] ?? 0;
+                              const barColors = ["#ea580c", "#2563eb", "#16a34a", "#9333ea"];
+                              if (pct <= 0) return null;
+                              return (
+                                <div
+                                  key={idx}
+                                  className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
+                                  style={{ width: `${pct}%`, backgroundColor: barColors[idx % barColors.length] }}
+                                  title={`${event.outcomes[idx]} ${pct.toFixed(1)}%`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="flex justify-between text-[11px] text-neutral-500">
+                            {topOutcomes.slice(0, 2).map((item, idx) => (
+                              <span key={idx}>{item.outcome} {item.percentage.toFixed(0)}%</span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="space-y-3 min-h-[3rem]">
                         {topOutcomes.map((item, idx) => {
                           const barColors = ['from-orange-500 to-pink-500', 'from-blue-500 to-cyan-500', 'from-green-500 to-lime-500', 'from-purple-500 to-indigo-500'];
                           return (

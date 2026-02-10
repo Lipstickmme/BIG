@@ -355,6 +355,38 @@ export default function EventPage() {
               </div>
             )}
 
+            {/* Polymarket-style stacked probability chart */}
+            {event.totalPool > 0n && (
+              <div className="rounded-xl border border-white/10 bg-white/5 p-4">
+                <h3 className="text-sm font-semibold text-white mb-3">Market probability</h3>
+                <div className="w-full h-6 rounded-full overflow-hidden flex bg-white/10 mb-2">
+                  {event.outcomes.map((_, idx) => {
+                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
+                    if (pct <= 0) return null;
+                    return (
+                      <div
+                        key={idx}
+                        className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
+                        style={{ width: `${pct}%`, backgroundColor: COLORS[idx % COLORS.length] }}
+                        title={`${event.outcomes[idx]} ${pct.toFixed(1)}%`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400">
+                  {event.outcomes.map((outcome, idx) => {
+                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
+                    return (
+                      <span key={idx} className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                        {outcome} {pct.toFixed(1)}%
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Predicted Outcome */}
             {event.totalPool > 0n && (
               <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">

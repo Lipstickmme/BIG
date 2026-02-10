@@ -118,6 +118,75 @@ export async function fetchBetLogs(
 
 export type BetLogEntry = { eventId: number; user: `0x${string}`; outcome: number; amount: bigint };
 
+/** Fetch recent bet logs across all events (no user/eventId filter). Used for dashboard "recent activity". */
+export async function fetchRecentBetLogs(
+  publicClient: PublicClient,
+  options?: { limit?: number }
+): Promise<BetLogEntry[]> {
+  const limit = options?.limit ?? 100;
+  const latestBlock = await publicClient.getBlockNumber();
+  const earliest = getEarliestBlock(latestBlock);
+  const byKey = new Map<string, BetLogEntry>();
+
+  let toBlock = latestBlock;
+  let fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
+  if (fromBlock < earliest) fromBlock = earliest;
+
+  while (toBlock >= earliest && byKey.size < limit) {
+    for (let retry = 0; retry <= 3; retry++) {
+      try {
+        const [enhancedLogs, originalLogs] = await Promise.all([
+          publicClient.getLogs({
+            address: CONTRACT_ADDRESS,
+            event: BET_PLACED_ENHANCED,
+            fromBlock,
+            toBlock,
+          }),
+          publicClient.getLogs({
+            address: CONTRACT_ADDRESS,
+            event: BET_PLACED,
+            fromBlock,
+            toBlock,
+          }),
+        ]);
+
+        for (const log of [...originalLogs, ...enhancedLogs]) {
+          if (byKey.size >= limit) break;
+          const a = log.args as { eventId?: bigint; user?: `0x${string}`; outcome?: bigint; amount?: bigint };
+          const key = `${log.blockNumber}-${log.logIndex}`;
+          if (a.eventId !== undefined && a.user && a.amount !== undefined) {
+            byKey.set(key, {
+              eventId: Number(a.eventId),
+              user: a.user,
+              outcome: Number(a.outcome ?? 0n),
+              amount: a.amount,
+            });
+          }
+        }
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (retry < 3 && isRateLimited(err)) {
+          await delay(2000 * Math.pow(2, retry));
+        } else {
+          if (/block range|query returned more than|too many logs/i.test(msg)) {
+            throw new Error("Block range too large. Set NEXT_PUBLIC_EVENT_LOG_START_BLOCK to a block number closer to when the contract was used (e.g. first event creation block).");
+          }
+          throw err;
+        }
+      }
+    }
+
+    if (toBlock <= earliest || byKey.size >= limit) break;
+    toBlock = fromBlock - 1n;
+    fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
+    if (fromBlock < earliest) fromBlock = earliest;
+    await delay(400);
+  }
+
+  return Array.from(byKey.values());
+}
+
 /**
  * Fallback: derive user bets from contract state (eventCount + getEvent + bets) when getLogs fails or returns empty.
  */
@@ -146,14 +215,14 @@ export async function fetchUserBetsFromContract(
     if (!outcomes?.length) continue;
 
     for (let outcome = 0; outcome < outcomes.length; outcome++) {
-      const amount = await publicClient
-        .readContract<bigint>({
+      const amount: bigint = await publicClient
+        .readContract({
           address: CONTRACT_ADDRESS,
           abi: BIG_MARKET_ABI,
           functionName: "bets",
           args: [BigInt(eventId), user, BigInt(outcome)],
         })
-        .catch(() => 0n as bigint);
+        .catch((): bigint => 0n);
       if (amount > 0n) entries.push({ eventId, user, outcome, amount });
     }
   }
