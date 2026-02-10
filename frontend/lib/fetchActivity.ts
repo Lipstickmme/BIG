@@ -2,10 +2,12 @@ import type { PublicClient } from "viem";
 import { parseAbiItem } from "viem";
 import { CONTRACT_ADDRESS } from "@/lib/contract";
 
-// RPCs often reject getLogs with range > 2000. We chunk into small requests.
-const MAX_BLOCK_RANGE = 2000n;
-// Max blocks to scan backwards (20 chunks of 2000)
-const MAX_LOOKBACK_BLOCKS = 40000n;
+// Keep chunks small to avoid RPC "block range too large" / "too many logs" limits
+const MAX_BLOCK_RANGE = 500n;
+// Max blocks to scan backwards (e.g. 20 chunks of 500 = 10k blocks)
+const MAX_LOOKBACK_BLOCKS = 10000n;
+// Stop fetching once we have this many unique log entries (limits response size and RPC load)
+const MAX_LOGS_CAP = 500;
 
 const BET_PLACED = parseAbiItem(
   "event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"
@@ -77,6 +79,7 @@ export async function fetchBetLogs(
         ]);
 
         for (const log of [...originalLogs, ...enhancedLogs]) {
+          if (byKey.size >= MAX_LOGS_CAP) break;
           const a = log.args as { eventId?: bigint; user?: `0x${string}`; outcome?: bigint; amount?: bigint };
           const key = `${log.blockNumber}-${log.logIndex}`;
           if (a.eventId !== undefined && a.user && a.amount !== undefined) {
@@ -102,11 +105,11 @@ export async function fetchBetLogs(
       }
     }
 
-    if (toBlock <= earliest) break;
+    if (toBlock <= earliest || byKey.size >= MAX_LOGS_CAP) break;
     toBlock = fromBlock - 1n;
     fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
     if (fromBlock < earliest) fromBlock = earliest;
-    await delay(300);
+    await delay(400);
   }
 
   return Array.from(byKey.values());
