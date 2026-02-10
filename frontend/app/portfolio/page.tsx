@@ -9,7 +9,7 @@ import { Footer } from "@/components/Footer";
 import { ContractWarning } from "@/components/ContractWarning";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, isValidContractAddress, type EventData } from "@/lib/contract";
-import { fetchBetLogs } from "@/lib/fetchActivity";
+import { fetchBetLogs, fetchUserBetsFromContract } from "@/lib/fetchActivity";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
 type PortfolioEvent = {
@@ -76,8 +76,18 @@ export default function PortfolioPage() {
 
     (async () => {
       try {
-        const logs = await fetchBetLogs(publicClient, { user: address });
+        let logs: { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }[];
+        try {
+          logs = await fetchBetLogs(publicClient, { user: address });
+        } catch {
+          logs = await fetchUserBetsFromContract(publicClient, address);
+        }
         if (cancelled) return;
+        if (logs.length === 0) {
+          const fallback = await fetchUserBetsFromContract(publicClient, address);
+          if (cancelled) return;
+          logs = fallback;
+        }
         if (logs.length === 0) {
           setPortfolioEvents([]);
           return;

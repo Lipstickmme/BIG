@@ -146,13 +146,15 @@ export async function fetchUserBetsFromContract(
     if (!outcomes?.length) continue;
 
     for (let outcome = 0; outcome < outcomes.length; outcome++) {
-      const amount = await publicClient.readContract({
-        address: CONTRACT_ADDRESS,
-        abi: BIG_MARKET_ABI,
-        functionName: "bets",
-        args: [BigInt(eventId), user, BigInt(outcome)],
-      }).catch(() => 0n);
-      if (amount > 0n) entries.push({ eventId, user, outcome, amount: amount as bigint });
+      const amount = await publicClient
+        .readContract<bigint>({
+          address: CONTRACT_ADDRESS,
+          abi: BIG_MARKET_ABI,
+          functionName: "bets",
+          args: [BigInt(eventId), user, BigInt(outcome)],
+        })
+        .catch(() => 0n as bigint);
+      if (amount > 0n) entries.push({ eventId, user, outcome, amount });
     }
   }
 
