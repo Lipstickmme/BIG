@@ -32,15 +32,15 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="min-h-screen bg-black text-white flex items-center justify-center">
           <div className="text-center">
             <h2 className="text-2xl font-bold mb-4">Something went wrong</h2>
-            <p className="text-gray-400 mb-4">{this.state.error ? sanitizeErrorMessage(this.state.error) : "An unexpected error occurred"}</p>
+            <p className="text-neutral-400 mb-4">{this.state.error ? sanitizeErrorMessage(this.state.error) : "An unexpected error occurred"}</p>
             <button
               onClick={() => {
                 this.setState({ hasError: false, error: undefined });
                 window.location.reload();
               }}
-              className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg"
+              className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-medium rounded-lg"
             >
-              Reload Page
+              Reload
             </button>
           </div>
         </div>

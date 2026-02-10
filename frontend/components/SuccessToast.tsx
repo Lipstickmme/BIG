@@ -10,48 +10,43 @@ interface SuccessToastProps {
 }
 
 export function SuccessToast({ message, txHash, onClose, duration = 5000 }: SuccessToastProps) {
-  const [isVisible, setIsVisible] = useState(true);
+  const [visible, setVisible] = useState(true);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsVisible(false);
-      setTimeout(onClose, 300); // Wait for fade out animation
+    const t = setTimeout(() => {
+      setVisible(false);
+      setTimeout(onClose, 300);
     }, duration);
-
-    return () => clearTimeout(timer);
+    return () => clearTimeout(t);
   }, [duration, onClose]);
 
-  if (!isVisible) return null;
+  if (!visible) return null;
 
   return (
-    <div className="fixed top-24 right-4 z-50 animate-slide-in">
-      <div className="bg-gradient-to-r from-green-500 to-emerald-500 text-white rounded-xl shadow-2xl p-5 min-w-[320px] max-w-md border-2 border-green-300">
+    <div className="fixed top-20 right-4 z-50 animate-slide-in">
+      <div className="rounded-xl border border-amber-500/40 bg-black shadow-2xl p-4 min-w-[280px] max-w-md">
         <div className="flex items-start gap-3">
-          <div className="flex-shrink-0">
-            <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
-              <span className="text-2xl">🎉</span>
-            </div>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-amber-400">
+            <span className="text-lg">✓</span>
           </div>
-          <div className="flex-1">
-            <h3 className="font-bold text-lg mb-1">Success!</h3>
-            <p className="text-sm text-white/95 mb-2">{message}</p>
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-white">Success</p>
+            <p className="text-sm text-neutral-300 mt-0.5">{message}</p>
             {txHash && (
               <a
                 href={`https://polygonscan.com/tx/${txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-white/90 underline hover:text-white inline-flex items-center gap-1"
+                className="mt-2 inline-flex text-xs text-amber-400 hover:text-amber-300 underline"
               >
                 View on Polygonscan →
               </a>
             )}
           </div>
           <button
-            onClick={() => {
-              setIsVisible(false);
-              setTimeout(onClose, 300);
-            }}
-            className="text-white/80 hover:text-white text-xl leading-none"
+            type="button"
+            onClick={() => { setVisible(false); setTimeout(onClose, 300); }}
+            className="text-neutral-400 hover:text-white text-lg leading-none"
           >
             ×
           </button>
@@ -60,4 +55,3 @@ export function SuccessToast({ message, txHash, onClose, duration = 5000 }: Succ
     </div>
   );
 }
-

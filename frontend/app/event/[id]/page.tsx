@@ -8,12 +8,12 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData, sanitizeErrorMessage } from "@/lib/contract";
+import { fetchBetLogs } from "@/lib/fetchActivity";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
 import { BIG_MARKET_ABI } from "@/lib/abi";
-import { parseAbiItem } from "viem";
 
-const COLORS = ["#ea580c", "#f97316", "#fb923c", "#fdba74", "#f59e0b", "#d97706"];
+const COLORS = ["#ea580c", "#f97316", "#fbbf24", "#f59e0b", "#d97706", "#b45309"];
 
 export default function EventPage() {
   const params = useParams();
@@ -153,237 +153,60 @@ export default function EventPage() {
   }, [resolveSuccess, resolveHash]);
 
   useEffect(() => {
-    if (!isValidContractAddress()) {
-      console.log("[Event] Invalid contract address");
-      setStakersError("Invalid contract configuration");
+    if (!publicClient || !isValidContractAddress()) {
+      if (!isValidContractAddress()) setStakersError("Invalid contract configuration");
       setIsLoadingStakers(false);
       return;
     }
-    
-    if (!publicClient) {
-      console.log("[Event] Waiting for publicClient... (will retry when available)");
-      return;
-    }
-    
     let cancelled = false;
+    setStakersError(null);
+    setIsLoadingStakers(true);
 
-    const fetchStakers = async () => {
-      console.log("[Event] Starting stakers fetch for event:", eventId);
-      setIsLoadingStakers(true);
-      setStakersError(null);
-
+    (async () => {
       try {
-        const latestBlock = await publicClient.getBlockNumber();
-        console.log(`[Event] Latest block: ${latestBlock}, Event ID: ${eventId}`);
-        
-        const lookbackStr = process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "100000";
-        const lookback = BigInt(lookbackStr);
-        const startBlockEnv = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK;
-        
-        // Determine the earliest block we should query from
-        let earliestBlock: bigint = 0n;
-        if (startBlockEnv && startBlockEnv.trim()) {
-          try {
-            earliestBlock = BigInt(startBlockEnv.trim());
-            console.log(`[Event] Using start block from env: ${earliestBlock}`);
-          } catch {
-            earliestBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
-          }
-        } else {
-          earliestBlock = latestBlock > lookback ? latestBlock - lookback : 0n;
-        }
-        
-        // Ensure we don't go before block 0
-        if (earliestBlock < 0n) earliestBlock = 0n;
-
-        const isRateLimited = (err: any): boolean => {
-          const msg = err instanceof Error ? err.message : String(err);
-          return msg.toLowerCase().includes("rate limit") || 
-                 msg.toLowerCase().includes("429") ||
-                 msg.toLowerCase().includes("too many requests");
-        };
-
-        const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-        let logs: any[] = [];
-        let lastError: Error | null = null;
-        
-        // Start with most recent blocks first (smaller ranges = faster, less likely to hit limits)
-        // Then work backwards if needed
-        const ranges: Array<{ from: bigint; name: string; to: "latest" | bigint }> = [
-          { from: latestBlock > 10000n ? latestBlock - 10000n : earliestBlock, name: "10k", to: "latest" },
-          { from: latestBlock > 25000n ? latestBlock - 25000n : earliestBlock, name: "25k", to: "latest" },
-          { from: latestBlock > 50000n ? latestBlock - 50000n : earliestBlock, name: "50k", to: "latest" },
-          { from: earliestBlock, name: "full", to: "latest" },
-        ];
-        
-        // Ensure ranges don't go before earliestBlock
-        ranges.forEach(range => {
-          if (range.from < earliestBlock) range.from = earliestBlock;
-        });
-
-        for (let rangeIdx = 0; rangeIdx < ranges.length; rangeIdx++) {
-          const range = ranges[rangeIdx];
-          let retryCount = 0;
-          const maxRetries = 3;
-          
-          while (retryCount <= maxRetries) {
-            try {
-              // Try both events and merge results - enhanced for new bets, original for old bets
-              let enhancedLogs: any[] = [];
-              let originalLogs: any[] = [];
-              
-              // Try BetPlacedEnhanced (new events after upgrade)
-              try {
-                enhancedLogs = await publicClient.getLogs({
-                  address: CONTRACT_ADDRESS,
-                  event: parseAbiItem("event BetPlacedEnhanced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount, uint256 timestamp, uint256 totalPool, uint256 outcomePool)"),
-                  args: { eventId },
-                  fromBlock: range.from,
-                  toBlock: range.to as any,
-                });
-                console.log(`[Event] BetPlacedEnhanced: ${enhancedLogs.length} logs found in range ${range.name} (${range.from} to ${range.to})`);
-              } catch (enhancedErr) {
-                console.warn(`[Event] BetPlacedEnhanced query failed for range ${range.name}:`, enhancedErr);
-              }
-              
-              // Also try original BetPlaced event (for backward compatibility)
-              try {
-                originalLogs = await publicClient.getLogs({
-                  address: CONTRACT_ADDRESS,
-                  event: parseAbiItem("event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"),
-                  args: { eventId },
-                  fromBlock: range.from,
-                  toBlock: range.to as any,
-                });
-                console.log(`[Event] BetPlaced: ${originalLogs.length} logs found in range ${range.name} (${range.from} to ${range.to})`);
-              } catch (originalErr) {
-                console.warn(`[Event] BetPlaced query failed for range ${range.name}:`, originalErr);
-              }
-              
-              // Merge logs, preferring enhanced over original if both exist for same transaction
-              const logMap = new Map<string, any>();
-              originalLogs.forEach(log => {
-                const key = `${log.blockNumber}-${log.logIndex}`;
-                if (!logMap.has(key)) {
-                  logMap.set(key, log);
-                }
-              });
-              enhancedLogs.forEach(log => {
-                const key = `${log.blockNumber}-${log.logIndex}`;
-                logMap.set(key, log); // Enhanced overrides original
-              });
-              
-              const attemptLogs = Array.from(logMap.values());
-              
-              if (attemptLogs.length > 0 || range.name === "10k") {
-                logs = attemptLogs;
-                lastError = null;
-                console.log(`[Event] Using ${logs.length} logs from range ${range.name}`);
-                break;
-              }
-              // If no logs and not the last range, break to try next range
-              if (rangeIdx < ranges.length - 1) break;
-            } catch (err) {
-              const isRateLimit = isRateLimited(err);
-              lastError = err instanceof Error ? err : new Error(String(err));
-              console.error(`[Event] Error in range ${range.name}, attempt ${retryCount}:`, err);
-              
-              if (isRateLimit && retryCount < maxRetries) {
-                // Exponential backoff: 2s, 4s, 8s
-                const backoffDelay = 2000 * Math.pow(2, retryCount);
-                await delay(backoffDelay);
-                retryCount++;
-                continue;
-              }
-              
-              // If rate limited and max retries reached, or not rate limited, move to next range
-              if (range.name === "10k" || !isRateLimit) break;
-              if (rangeIdx < ranges.length - 1) {
-                // Add delay before trying next range
-                await delay(1000);
-                break;
-              }
-              break;
-            }
-          }
-          
-          if (logs.length > 0) break;
-          
-          // Add delay between range attempts (except after last range)
-          if (rangeIdx < ranges.length - 1 && !lastError) {
-            await delay(1000);
-          }
-        }
-
-        console.log(`[Event] Total logs found: ${logs.length}`);
-        if (logs.length === 0 && lastError) {
-          console.error("[Event] No logs found, last error:", lastError);
-          throw lastError;
-        }
-
+        const logs = await fetchBetLogs(publicClient, { eventId });
+        if (cancelled) return;
         const totals = new Map<string, bigint>();
-        for (const log of logs) {
-          const user = (log.args as any)?.user as `0x${string}` | undefined;
-          const amount = (log.args as any)?.amount as bigint | undefined;
-          if (!user || amount === undefined) continue;
-          totals.set(user, (totals.get(user) || 0n) + amount);
+        for (const { user, amount } of logs) {
+          totals.set(user, (totals.get(user) ?? 0n) + amount);
         }
-        
-        // Note: BetPlacedEnhanced provides timestamp, totalPool, and outcomePool
-        // which could be used for better data visualization in the future
-
         const ranked = Array.from(totals.entries())
-          .map(([address, total]) => ({ address, total }))
-          .sort((a, b) => (a.total === b.total ? 0 : a.total > b.total ? -1 : 1));
-
-        const limited = ranked.slice(0, 25);
+          .map(([addr, total]) => ({ address: addr, total }))
+          .sort((a, b) => (a.total === b.total ? 0 : a.total > b.total ? -1 : 1))
+          .slice(0, 25);
         const balances = await Promise.all(
-          limited.map(async (entry) => {
+          ranked.map(async (e) => {
             try {
-              const balance = await publicClient.getBalance({ address: entry.address as `0x${string}` });
-              return [entry.address, balance] as const;
+              const b = await publicClient.getBalance({ address: e.address as `0x${string}` });
+              return [e.address, b] as const;
             } catch {
-              return [entry.address, 0n] as const;
+              return [e.address, 0n] as const;
             }
           })
         );
-
         if (!cancelled) {
-          setStakers(limited);
+          setStakers(ranked);
           setStakerBalances(Object.fromEntries(balances));
         }
-      } catch (error) {
+      } catch (err) {
         if (!cancelled) {
-          console.error("Failed to fetch stakers", error);
-          const errorMessage = error instanceof Error ? error.message : String(error);
-          if (errorMessage.includes("query returned more than") || errorMessage.includes("block range")) {
-            setStakersError("Block range too large. Please set NEXT_PUBLIC_EVENT_LOG_START_BLOCK in Vercel.");
-          } else if (errorMessage.includes("rate limit") || errorMessage.includes("429")) {
-            setStakersError("Rate limited. Please try again in a moment.");
-          } else {
-            setStakersError("Could not fetch activity. Please try again later.");
-          }
+          const msg = err instanceof Error ? err.message : String(err);
+          setStakersError(/rate limit|429/i.test(msg) ? "Rate limited. Try again." : "Could not load activity.");
         }
       } finally {
         if (!cancelled) setIsLoadingStakers(false);
       }
-    };
+    })();
 
-    fetchStakers();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [publicClient, eventId]);
 
   if (!event) {
     return (
-      <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+      <div className="min-h-screen bg-black text-white">
         <Navbar />
-        <main className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
-          <div className="text-center py-12">
-            <p className="text-gray-400 dark:text-gray-500">Event not found</p>
-          </div>
+        <main className="max-w-7xl mx-auto px-4 lg:px-6 py-8">
+          <p className="py-12 text-center text-neutral-400">Event not found</p>
         </main>
       </div>
     );
@@ -469,7 +292,7 @@ export default function EventPage() {
   const winningOutcomeLabel = event.outcomes[winningOutcomeIndex] ?? "Pending";
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+      <div className="min-h-screen bg-black text-white">
       <Navbar />
       <main className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <div className="flex items-center justify-between mb-6">
@@ -613,59 +436,43 @@ export default function EventPage() {
               </div>
             )}
 
-            <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 shadow-sm">
+            <div className="rounded-xl border border-white/10 bg-white/5 p-5">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Stakers Activity</h3>
+                <h3 className="text-base font-semibold text-white">Stakers</h3>
                 {stakers.length > 0 && (
-                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2.5 py-1 rounded-full">
-                    Top {stakers.length}
-                  </span>
+                  <span className="text-xs text-neutral-400 bg-white/5 px-2.5 py-1 rounded-full">Top {stakers.length}</span>
                 )}
               </div>
               {isLoadingStakers ? (
-                <div className="flex items-center justify-center py-8">
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="animate-spin rounded-full h-8 w-8 border-2 border-orange-600 border-t-transparent"></div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">Loading stakers...</p>
-                  </div>
+                <div className="flex flex-col items-center justify-center py-8 gap-3">
+                  <div className="h-8 w-8 rounded-full border-2 border-orange-500 border-t-transparent animate-spin" />
+                  <p className="text-sm text-neutral-400">Loading…</p>
                 </div>
               ) : stakersError ? (
-                <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-                  <p className="text-sm text-red-600 dark:text-red-400 font-medium">{stakersError}</p>
-                  <button
-                    onClick={() => {
-                      // Trigger refetch by updating a dependency
-                      window.location.reload();
-                    }}
-                    className="mt-2 text-xs text-red-600 dark:text-red-400 underline hover:no-underline"
-                  >
+                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4">
+                  <p className="text-sm text-red-300">{stakersError}</p>
+                  <button type="button" onClick={() => window.location.reload()} className="mt-2 text-xs text-red-400 hover:text-red-300 underline">
                     Retry
                   </button>
                 </div>
               ) : stakers.length === 0 ? (
-                <div className="text-center py-8">
-                  <p className="text-sm text-gray-500 dark:text-gray-400">No stakes yet. Be the first to stake!</p>
-                </div>
+                <p className="py-8 text-center text-sm text-neutral-400">No stakes yet.</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {stakers.map((staker, idx) => (
-                    <div key={staker.address} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-900/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
-                      <div className="flex items-center gap-3 flex-1 min-w-0">
-                        <div className="flex-shrink-0 w-6 h-6 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white text-xs font-bold">
-                          {idx + 1}
-                        </div>
-                        <span className="font-mono text-sm text-gray-900 dark:text-gray-100 truncate" title={staker.address}>
-                          {formatAddress(staker.address)}
-                        </span>
+                    <div key={staker.address} className="flex items-center justify-between p-3 rounded-lg bg-white/5 hover:bg-white/10 transition-colors">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-500/20 text-orange-400 text-xs font-semibold">{idx + 1}</span>
+                        <span className="font-mono text-sm text-white truncate" title={staker.address}>{formatAddress(staker.address)}</span>
                       </div>
-                      <div className="flex items-center gap-4 flex-shrink-0">
-                        <div className="text-right">
-                          <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{formatEther(staker.total)} POL</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">Staked</p>
+                      <div className="flex gap-4 shrink-0 text-right">
+                        <div>
+                          <p className="text-sm font-semibold text-white">{formatEther(staker.total)} POL</p>
+                          <p className="text-xs text-neutral-500">Staked</p>
                         </div>
-                        <div className="text-right border-l border-gray-200 dark:border-gray-700 pl-4">
-                          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{formatEther(stakerBalances[staker.address] ?? 0n)} POL</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">Balance</p>
+                        <div className="border-l border-white/10 pl-4">
+                          <p className="text-sm text-neutral-300">{formatEther(stakerBalances[staker.address] ?? 0n)} POL</p>
+                          <p className="text-xs text-neutral-500">Balance</p>
                         </div>
                       </div>
                     </div>
@@ -673,9 +480,7 @@ export default function EventPage() {
                 </div>
               )}
               {stakers.length > 0 && (
-                <p className="text-xs text-gray-400 dark:text-gray-500 mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-                  Balances are fetched on-chain and may take a moment to update.
-                </p>
+                <p className="mt-4 pt-4 border-t border-white/10 text-xs text-neutral-500">On-chain balances; may update with a delay.</p>
               )}
             </div>
           </div>

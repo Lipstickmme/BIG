@@ -3,44 +3,31 @@
 import { useEffect, useState } from "react";
 
 export function DarkModeToggle() {
-  const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState(true);
 
   useEffect(() => {
-    // Check for saved theme preference or default to light mode
-    const savedTheme = localStorage.getItem("theme");
+    const saved = localStorage.getItem("theme");
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const shouldBeDark = savedTheme === "dark" || (!savedTheme && prefersDark);
-    
-    setIsDark(shouldBeDark);
-    if (shouldBeDark) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    const dark = saved === "dark" || (saved !== "light" && prefersDark);
+    setIsDark(dark);
+    document.documentElement.classList.toggle("dark", dark);
   }, []);
 
-  const toggleDarkMode = () => {
-    const newIsDark = !isDark;
-    setIsDark(newIsDark);
-    
-    if (newIsDark) {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("theme", "light");
-    }
+  const toggle = () => {
+    const next = !isDark;
+    setIsDark(next);
+    document.documentElement.classList.toggle("dark", next);
+    localStorage.setItem("theme", next ? "dark" : "light");
   };
 
   return (
     <button
-      onClick={toggleDarkMode}
-      className="px-3 py-1.5 rounded-lg text-sm font-medium transition-all text-gray-700 hover:text-orange-600 hover:bg-orange-50 dark:text-gray-300 dark:hover:text-orange-400 dark:hover:bg-orange-900/20"
-      aria-label="Toggle dark mode"
+      type="button"
+      onClick={toggle}
+      className="p-2 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-white/5 transition-colors"
+      aria-label="Toggle theme"
     >
       {isDark ? "☀️" : "🌙"}
     </button>
   );
 }
-
-

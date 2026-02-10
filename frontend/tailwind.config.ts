@@ -10,25 +10,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        background: "var(--bg)",
+        foreground: "var(--fg)",
+        muted: "var(--muted)",
+        border: "var(--border)",
+        accent: {
+          DEFAULT: "var(--orange)",
+          hover: "var(--orange-hover)",
+        },
+        highlight: {
+          DEFAULT: "var(--yellow)",
+          muted: "var(--yellow-muted)",
+        },
       },
       fontFamily: {
-        sans: ['IBM Plex Mono', 'monospace'],
-        heading: ['Space Grotesk', 'sans-serif'],
-        mono: ['IBM Plex Mono', 'monospace'],
-      },
-      fontWeight: {
-        light: '300',
-        normal: '400',
-        medium: '500',
-        semibold: '600',
-        bold: '700',
-        extrabold: '800',
+        sans: ["system-ui", "-apple-system", "sans-serif"],
+        heading: ["system-ui", "-apple-system", "sans-serif"],
       },
     },
   },
   plugins: [],
 };
 export default config;
-
