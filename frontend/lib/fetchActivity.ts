@@ -1,10 +1,11 @@
 import type { PublicClient } from "viem";
 import { parseAbiItem } from "viem";
 import { CONTRACT_ADDRESS } from "@/lib/contract";
+import { BIG_MARKET_ABI } from "@/lib/abi";
 
 // Keep chunks small to avoid RPC "block range too large" / "too many logs" limits
-const MAX_BLOCK_RANGE = 500n;
-// Max blocks to scan backwards (e.g. 20 chunks of 500 = 10k blocks)
+const MAX_BLOCK_RANGE = 50n;
+// Max blocks to scan backwards (e.g. 200 chunks of 50 = 10k blocks)
 const MAX_LOOKBACK_BLOCKS = 10000n;
 // Stop fetching once we have this many unique log entries (limits response size and RPC load)
 const MAX_LOGS_CAP = 500;
@@ -113,4 +114,47 @@ export async function fetchBetLogs(
   }
 
   return Array.from(byKey.values());
+}
+
+export type BetLogEntry = { eventId: number; user: `0x${string}`; outcome: number; amount: bigint };
+
+/**
+ * Fallback: derive user bets from contract state (eventCount + getEvent + bets) when getLogs fails or returns empty.
+ */
+export async function fetchUserBetsFromContract(
+  publicClient: PublicClient,
+  user: `0x${string}`
+): Promise<BetLogEntry[]> {
+  const count = await publicClient.readContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "eventCount",
+    args: [],
+  });
+  const totalEvents = Number(count);
+  const entries: BetLogEntry[] = [];
+
+  for (let eventId = 0; eventId < totalEvents; eventId++) {
+    const event = await publicClient.readContract({
+      address: CONTRACT_ADDRESS,
+      abi: BIG_MARKET_ABI,
+      functionName: "getEvent",
+      args: [BigInt(eventId)],
+    }).catch(() => null);
+    if (!event) continue;
+    const outcomes = (Array.isArray(event) ? event[5] : (event as { outcomes?: string[] }).outcomes) as readonly string[] | undefined;
+    if (!outcomes?.length) continue;
+
+    for (let outcome = 0; outcome < outcomes.length; outcome++) {
+      const amount = await publicClient.readContract({
+        address: CONTRACT_ADDRESS,
+        abi: BIG_MARKET_ABI,
+        functionName: "bets",
+        args: [BigInt(eventId), user, BigInt(outcome)],
+      }).catch(() => 0n);
+      if (amount > 0n) entries.push({ eventId, user, outcome, amount: amount as bigint });
+    }
+  }
+
+  return entries;
 }
