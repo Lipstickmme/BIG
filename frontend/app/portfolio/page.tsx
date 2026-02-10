@@ -39,7 +39,8 @@ function normalizeEvent(data: unknown): EventData {
 function toErrorMessage(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (/rate limit|429|too many requests/i.test(msg)) return "Rate limited. Try again in a moment.";
-  if (/block range|query returned more than/i.test(msg)) return "Block range too large. Set NEXT_PUBLIC_EVENT_LOG_START_BLOCK.";
+  if (/block range|query returned more than|too many logs/i.test(msg) && msg.includes("NEXT_PUBLIC")) return msg;
+  if (/block range|query returned more than|too many logs/i.test(msg)) return "Block range too large. Set NEXT_PUBLIC_EVENT_LOG_START_BLOCK in Vercel to the block number when your contract was first used (e.g. first event creation).";
   return "Could not load activity. Try again.";
 }
 

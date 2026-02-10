@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -115,40 +116,53 @@ export function Navbar() {
         </div>
       </div>
 
-      {isMobileMenuOpen && (
-        <>
-          <div className="fixed inset-0 bg-black/60 z-[9998] md:hidden" onClick={() => setIsMobileMenuOpen(false)} />
-          <div className="fixed top-0 right-0 h-full w-72 bg-black border-l border-white/10 z-[9999] md:hidden flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b border-white/10">
-              <span className="font-semibold text-white">Menu</span>
-              <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="p-2 rounded-lg text-neutral-400 hover:text-white" aria-label="Close">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 space-y-1">
-              {visible.map((item) => {
-                const active = pathname === item.href;
-                const linkClass = `block px-4 py-3 rounded-lg text-sm font-medium ${active ? "bg-white/10 text-white" : "text-neutral-400 hover:text-orange-400 hover:bg-white/5"}`;
-                if (item.external) {
+      {typeof document !== "undefined" &&
+        isMobileMenuOpen &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 bg-black/70 z-[10002] md:hidden"
+              style={{ top: 0, left: 0, right: 0, bottom: 0 }}
+              onClick={() => setIsMobileMenuOpen(false)}
+              aria-hidden
+            />
+            <div
+              className="fixed top-0 right-0 h-full w-72 max-w-[85vw] bg-black border-l border-white/10 z-[10003] md:hidden flex flex-col shadow-2xl"
+              style={{ transform: "translateX(0)" }}
+              role="dialog"
+              aria-label="Menu"
+            >
+              <div className="flex items-center justify-between p-4 border-b border-white/10">
+                <span className="font-semibold text-white">Menu</span>
+                <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="p-2 rounded-lg text-neutral-400 hover:text-white" aria-label="Close">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-1">
+                {visible.map((item) => {
+                  const active = pathname === item.href;
+                  const linkClass = `block px-4 py-3 rounded-lg text-sm font-medium ${active ? "bg-white/10 text-white" : "text-neutral-400 hover:text-orange-400 hover:bg-white/5"}`;
+                  if (item.external) {
+                    return (
+                      <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={linkClass} onClick={() => setIsMobileMenuOpen(false)}>
+                        {item.label} {item.tag && <span className="text-amber-400 text-xs">({item.tag})</span>}
+                      </a>
+                    );
+                  }
                   return (
-                    <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={linkClass} onClick={() => setIsMobileMenuOpen(false)}>
-                      {item.label} {item.tag && <span className="text-amber-400 text-xs">({item.tag})</span>}
-                    </a>
+                    <Link key={item.href} href={item.href} className={linkClass} onClick={() => setIsMobileMenuOpen(false)}>
+                      {item.label}
+                    </Link>
                   );
-                }
-                return (
-                  <Link key={item.href} href={item.href} className={linkClass} onClick={() => setIsMobileMenuOpen(false)}>
-                    {item.label}
-                  </Link>
-                );
-              })}
+                })}
+              </div>
+              <div className="p-4 border-t border-white/10">
+                <ConnectButton />
+              </div>
             </div>
-            <div className="p-4 border-t border-white/10">
-              <ConnectButton />
-            </div>
-          </div>
-        </>
-      )}
+          </>,
+          document.body
+        )}
     </nav>
   );
 }

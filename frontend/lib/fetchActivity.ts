@@ -2,8 +2,10 @@ import type { PublicClient } from "viem";
 import { parseAbiItem } from "viem";
 import { CONTRACT_ADDRESS } from "@/lib/contract";
 
-const LOOKBACK = BigInt(process.env.NEXT_PUBLIC_EVENT_LOG_LOOKBACK || "50000");
-const START_BLOCK_RAW = process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK?.trim();
+// RPCs often reject getLogs with range > 2000. We chunk into small requests.
+const MAX_BLOCK_RANGE = 2000n;
+// Max blocks to scan backwards (20 chunks of 2000)
+const MAX_LOOKBACK_BLOCKS = 40000n;
 
 const BET_PLACED = parseAbiItem(
   "event BetPlaced(uint256 indexed eventId, address indexed user, uint256 outcome, uint256 amount)"
@@ -22,23 +24,22 @@ function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** Earliest block to query: from env NEXT_PUBLIC_EVENT_LOG_START_BLOCK, or latest - MAX_LOOKBACK_BLOCKS */
 function getEarliestBlock(latestBlock: bigint): bigint {
-  let from = 0n;
-  if (START_BLOCK_RAW) {
+  const raw = typeof process !== "undefined" ? process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK?.trim() : "";
+  if (raw) {
     try {
-      from = BigInt(START_BLOCK_RAW);
+      const from = BigInt(raw);
+      if (from >= 0n && from <= latestBlock) return from;
     } catch {
-      from = latestBlock > LOOKBACK ? latestBlock - LOOKBACK : 0n;
+      // ignore invalid env
     }
-  } else {
-    from = latestBlock > LOOKBACK ? latestBlock - LOOKBACK : 0n;
   }
-  return from < 0n ? 0n : from;
+  return latestBlock > MAX_LOOKBACK_BLOCKS ? latestBlock - MAX_LOOKBACK_BLOCKS : 0n;
 }
 
 /**
- * Fetch BetPlaced / BetPlacedEnhanced logs for a user (portfolio) or event (stakers).
- * Uses small block ranges and retries to avoid RPC limits.
+ * Fetch BetPlaced / BetPlacedEnhanced in small block chunks to avoid "block range too large" RPC errors.
  */
 export async function fetchBetLogs(
   publicClient: PublicClient,
@@ -47,16 +48,15 @@ export async function fetchBetLogs(
   const latestBlock = await publicClient.getBlockNumber();
   const earliest = getEarliestBlock(latestBlock);
 
-  const ranges: { from: bigint; to: bigint }[] = [
-    { from: latestBlock > 5000n ? latestBlock - 5000n : earliest, to: latestBlock },
-    { from: latestBlock > 15000n ? latestBlock - 15000n : earliest, to: latestBlock },
-    { from: earliest, to: latestBlock },
-  ].map((r) => ({ from: r.from < earliest ? earliest : r.from, to: r.to }));
-
   const args = "user" in filter ? { user: filter.user } : { eventId: filter.eventId };
-  let lastError: Error | null = null;
+  const byKey = new Map<string, { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }>();
 
-  for (const range of ranges) {
+  // Request in chunks of MAX_BLOCK_RANGE from latest backwards
+  let toBlock = latestBlock;
+  let fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
+  if (fromBlock < earliest) fromBlock = earliest;
+
+  while (toBlock >= earliest) {
     for (let retry = 0; retry <= 3; retry++) {
       try {
         const [enhancedLogs, originalLogs] = await Promise.all([
@@ -64,19 +64,18 @@ export async function fetchBetLogs(
             address: CONTRACT_ADDRESS,
             event: BET_PLACED_ENHANCED,
             args,
-            fromBlock: range.from,
-            toBlock: range.to,
+            fromBlock,
+            toBlock,
           }),
           publicClient.getLogs({
             address: CONTRACT_ADDRESS,
             event: BET_PLACED,
             args,
-            fromBlock: range.from,
-            toBlock: range.to,
+            fromBlock,
+            toBlock,
           }),
         ]);
 
-        const byKey = new Map<string, { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }>();
         for (const log of [...originalLogs, ...enhancedLogs]) {
           const a = log.args as { eventId?: bigint; user?: `0x${string}`; outcome?: bigint; amount?: bigint };
           const key = `${log.blockNumber}-${log.logIndex}`;
@@ -89,25 +88,26 @@ export async function fetchBetLogs(
             });
           }
         }
-        const result = Array.from(byKey.values());
-        if (result.length > 0 || range.from === earliest) {
-          return result;
-        }
         break;
       } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
-        if (isRateLimited(err) && retry < 3) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (retry < 3 && isRateLimited(err)) {
           await delay(2000 * Math.pow(2, retry));
         } else {
-          break;
+          if (/block range|query returned more than|too many logs/i.test(msg)) {
+            throw new Error("Block range too large. Set NEXT_PUBLIC_EVENT_LOG_START_BLOCK to a block number closer to when the contract was used (e.g. first event creation block).");
+          }
+          throw err;
         }
       }
     }
-    if (ranges.indexOf(range) < ranges.length - 1) {
-      await delay(800);
-    }
+
+    if (toBlock <= earliest) break;
+    toBlock = fromBlock - 1n;
+    fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
+    if (fromBlock < earliest) fromBlock = earliest;
+    await delay(300);
   }
 
-  if (lastError) throw lastError;
-  return [];
+  return Array.from(byKey.values());
 }

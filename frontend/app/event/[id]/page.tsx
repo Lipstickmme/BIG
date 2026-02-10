@@ -191,7 +191,10 @@ export default function EventPage() {
       } catch (err) {
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : String(err);
-          setStakersError(/rate limit|429/i.test(msg) ? "Rate limited. Try again." : "Could not load activity.");
+          if (/rate limit|429/i.test(msg)) setStakersError("Rate limited. Try again.");
+          else if (/block range|query returned more|too many logs/i.test(msg) && msg.includes("NEXT_PUBLIC")) setStakersError(msg);
+          else if (/block range|query returned more|too many logs/i.test(msg)) setStakersError("Block range too large. Set NEXT_PUBLIC_EVENT_LOG_START_BLOCK in Vercel.");
+          else setStakersError("Could not load activity.");
         }
       } finally {
         if (!cancelled) setIsLoadingStakers(false);

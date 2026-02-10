@@ -22,19 +22,7 @@ export default function WhitelistPage() {
     },
   });
 
-  const isOwner = !!(owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase());
-  
-  // Debug info
-  useEffect(() => {
-    if (isConnected && owner && address && typeof owner === 'string') {
-      console.log("Owner check:", {
-        owner: owner,
-        address: address,
-        isOwner: isOwner,
-        match: owner.toLowerCase() === address.toLowerCase()
-      });
-    }
-  }, [owner, address, isOwner, isConnected]);
+  const isOwner = !!(owner && address && typeof owner === "string" && address.toLowerCase() === owner.toLowerCase());
 
   const { data: isAuthorized } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -60,12 +48,35 @@ export default function WhitelistPage() {
   const { data: withdrawHash, writeContract: withdrawFees, isPending: isWithdrawing } = useWriteContract();
   const { isLoading: isWithdrawConfirming, isSuccess: withdrawSuccess } = useWaitForTransactionReceipt({ hash: withdrawHash });
 
+  const { data: isPaused, refetch: refetchPaused } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "paused",
+    query: { enabled: isOwner, retry: false },
+  });
+  const supportsEmergency = isPaused !== undefined;
+  const { data: setPausedHash, writeContract: setPaused, isPending: isSettingPaused } = useWriteContract();
+  const { isLoading: isSetPausedConfirming, isSuccess: setPausedSuccess } = useWaitForTransactionReceipt({ hash: setPausedHash });
+  const { data: emergencyHash, writeContract: emergencyWithdrawAll, isPending: isEmergencyWithdrawing } = useWriteContract();
+  const { isLoading: isEmergencyConfirming, isSuccess: emergencySuccess } = useWaitForTransactionReceipt({ hash: emergencyHash });
+
   useEffect(() => {
     if (withdrawSuccess) {
       refetchFees?.();
       alert("Fees withdrawn to owner wallet");
     }
   }, [withdrawSuccess, refetchFees]);
+
+  useEffect(() => {
+    if (setPausedSuccess) refetchPaused?.();
+  }, [setPausedSuccess, refetchPaused]);
+
+  useEffect(() => {
+    if (emergencySuccess) {
+      refetchFees?.();
+      alert("Emergency withdraw completed.");
+    }
+  }, [emergencySuccess, refetchFees]);
 
   const handleAuthorize = () => {
     if (!isAddress(newAddress)) {
@@ -104,11 +115,28 @@ export default function WhitelistPage() {
       alert("Only the owner can withdraw fees");
       return;
     }
-
     withdrawFees({
       address: CONTRACT_ADDRESS,
       abi: BIG_MARKET_ABI,
       functionName: "withdrawPlatformFees",
+    });
+  };
+
+  const handleSetPaused = (paused: boolean) => {
+    setPaused({
+      address: CONTRACT_ADDRESS,
+      abi: BIG_MARKET_ABI,
+      functionName: "setPaused",
+      args: [paused],
+    });
+  };
+
+  const handleEmergencyWithdrawAll = () => {
+    if (!confirm("Emergency: This will withdraw the full contract balance to your wallet. Only use when the contract is paused. Unclaimed user funds may be included. Continue?")) return;
+    emergencyWithdrawAll({
+      address: CONTRACT_ADDRESS,
+      abi: BIG_MARKET_ABI,
+      functionName: "emergencyWithdrawAll",
     });
   };
 
@@ -226,6 +254,33 @@ export default function WhitelistPage() {
             )}
           </div>
         </div>
+
+        {supportsEmergency && (
+          <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-6 mb-6">
+            <h2 className="text-lg font-semibold text-white mb-2">Emergency</h2>
+            <p className="text-sm text-neutral-300 mb-4">
+              Pause the contract to block new events and bets. When paused, you can withdraw the full contract balance (use only in emergency).
+            </p>
+            <div className="flex flex-wrap items-center gap-3 mb-4">
+              <span className="text-sm text-neutral-400">Status: {isPaused === true ? "Paused" : "Active"}</span>
+              <button
+                onClick={() => handleSetPaused(!isPaused)}
+                disabled={isSettingPaused || isSetPausedConfirming}
+                className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium border border-white/20 disabled:opacity-50"
+              >
+                {isSettingPaused || isSetPausedConfirming ? "…" : isPaused ? "Unpause" : "Pause"}
+              </button>
+              <button
+                onClick={handleEmergencyWithdrawAll}
+                disabled={!isPaused || isEmergencyWithdrawing || isEmergencyConfirming}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isEmergencyWithdrawing || isEmergencyConfirming ? "…" : "Emergency withdraw all"}
+              </button>
+            </div>
+            <p className="text-xs text-red-300">Emergency withdraw is only available when the contract is paused.</p>
+          </div>
+        )}
 
         <div className="bg-white border border-gray-200 rounded-lg p-6 shadow-sm">
           <h2 className="text-xl font-semibold mb-4 text-gray-900">Owner Address</h2>
