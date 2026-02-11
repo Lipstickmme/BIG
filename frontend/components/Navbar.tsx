@@ -47,14 +47,14 @@ export function Navbar() {
   }, [isMobileMenuOpen]);
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-white/10 bg-black/95 backdrop-blur">
-      <div className="max-w-7xl mx-auto px-4 lg:px-6">
+    <nav className="sticky top-0 z-50 border-b border-gray-200 dark:border-white/10 bg-[var(--bg)]/95 backdrop-blur">
+      <div className="max-w-7xl mx-auto px-4 lg:px-6 overflow-visible">
         <div className="flex items-center justify-between h-16">
-          <div className="flex items-center gap-8">
-            <Link href="/" className="flex items-center gap-2">
-              <div className="relative h-9 w-auto">
-                <Image src="/logo.png" alt="BIG Market" width={140} height={36} className="h-9 w-auto object-contain" priority />
-                <span className="absolute -top-1 -right-1 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-orange-500 text-white">
+          <div className="flex items-center gap-8 overflow-visible">
+            <Link href="/" className="flex items-center gap-2 overflow-visible">
+              <div className="relative h-16 flex items-center overflow-visible min-w-[120px]">
+                <Image src="/logo.png" alt="BIG Market" width={700} height={180} className="absolute left-0 h-[180px] w-auto max-w-[700px] object-contain object-left" priority />
+                <span className="absolute top-0 right-0 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-orange-500 text-white z-10">
                   Beta
                 </span>
               </div>
@@ -64,8 +64,8 @@ export function Navbar() {
                 const active = pathname === item.href;
                 const linkClass = `px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                   active
-                    ? "bg-white/10 text-white"
-                    : "text-neutral-400 hover:text-orange-400 hover:bg-white/5"
+                    ? "bg-orange-500/20 dark:bg-white/10 text-orange-700 dark:text-white"
+                    : "text-gray-600 dark:text-neutral-400 hover:text-orange-500 dark:hover:text-orange-400 hover:bg-gray-100 dark:hover:bg-white/5"
                 }`;
                 if (item.external) {
                   return (
@@ -101,7 +101,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen((o) => !o)}
-              className="md:hidden p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10"
+              className="md:hidden p-2 rounded-lg text-gray-600 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10"
               aria-label="Menu"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -121,27 +121,27 @@ export function Navbar() {
         createPortal(
           <>
             <div
-              className="fixed inset-0 bg-black/70 z-[10002] md:hidden"
+              className="fixed inset-0 bg-black/50 z-[10002] md:hidden"
               style={{ top: 0, left: 0, right: 0, bottom: 0 }}
               onClick={() => setIsMobileMenuOpen(false)}
               aria-hidden
             />
             <div
-              className="fixed top-0 right-0 h-full w-72 max-w-[85vw] bg-black border-l border-white/10 z-[10003] md:hidden flex flex-col shadow-2xl"
+              className="fixed top-0 right-0 h-full w-72 max-w-[85vw] bg-[var(--bg)] border-l border-gray-200 dark:border-white/10 z-[10003] md:hidden flex flex-col shadow-2xl"
               style={{ transform: "translateX(0)" }}
               role="dialog"
               aria-label="Menu"
             >
-              <div className="flex items-center justify-between p-4 border-b border-white/10">
-                <span className="font-semibold text-white">Menu</span>
-                <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="p-2 rounded-lg text-neutral-400 hover:text-white" aria-label="Close">
+              <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-white/10">
+                <span className="font-semibold text-[var(--fg)]">Menu</span>
+                <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="p-2 rounded-lg text-gray-500 dark:text-neutral-400 hover:text-[var(--fg)]" aria-label="Close">
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto p-4 space-y-1">
                 {visible.map((item) => {
                   const active = pathname === item.href;
-                  const linkClass = `block px-4 py-3 rounded-lg text-sm font-medium ${active ? "bg-white/10 text-white" : "text-neutral-400 hover:text-orange-400 hover:bg-white/5"}`;
+                  const linkClass = `block px-4 py-3 rounded-lg text-sm font-medium ${active ? "bg-orange-500/20 dark:bg-white/10 text-orange-700 dark:text-white" : "text-gray-600 dark:text-neutral-400 hover:text-orange-500 dark:hover:text-orange-400 hover:bg-gray-100 dark:hover:bg-white/5"}`;
                   if (item.external) {
                     return (
                       <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={linkClass} onClick={() => setIsMobileMenuOpen(false)}>
@@ -156,7 +156,7 @@ export function Navbar() {
                   );
                 })}
               </div>
-              <div className="p-4 border-t border-white/10">
+              <div className="p-4 border-t border-gray-200 dark:border-white/10">
                 <ConnectButton />
               </div>
             </div>

@@ -27,6 +27,7 @@ export default function EventPage() {
   const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
   const [stakers, setStakers] = useState<{ address: string; total: bigint }[]>([]);
   const [stakerBalances, setStakerBalances] = useState<Record<string, bigint>>({});
+  const [activityLogs, setActivityLogs] = useState<{ user: `0x${string}`; outcome: number; amount: bigint }[]>([]);
   const [isLoadingStakers, setIsLoadingStakers] = useState(false);
   const [stakersError, setStakersError] = useState<string | null>(null);
 
@@ -187,6 +188,7 @@ export default function EventPage() {
         if (!cancelled) {
           setStakers(ranked);
           setStakerBalances(Object.fromEntries(balances));
+          setActivityLogs([...logs].reverse());
         }
       } catch (err) {
         if (!cancelled) {
@@ -206,10 +208,10 @@ export default function EventPage() {
 
   if (!event) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
         <Navbar />
         <main className="max-w-7xl mx-auto px-4 lg:px-6 py-8">
-          <p className="py-12 text-center text-neutral-400">Event not found</p>
+          <p className="py-12 text-center text-gray-500 dark:text-neutral-400">Event not found</p>
         </main>
       </div>
     );
@@ -219,12 +221,6 @@ export default function EventPage() {
     event.imageData && event.imageData !== "0x"
       ? bytesToDataUrl(hexToBytes(event.imageData))
       : null;
-
-  const chartData = event.outcomes.map((outcome, idx) => ({
-    name: outcome,
-    value: Number(event.pools[idx]),
-    percentage: event.totalPool > 0n ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 : 0,
-  }));
 
   const handlePlaceBet = () => {
     if (!isConnected) {
@@ -295,7 +291,7 @@ export default function EventPage() {
   const winningOutcomeLabel = event.outcomes[winningOutcomeIndex] ?? "Pending";
 
   return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <Navbar />
       <main className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <div className="flex items-center justify-between mb-6">
@@ -355,38 +351,6 @@ export default function EventPage() {
               </div>
             )}
 
-            {/* Polymarket-style stacked probability chart */}
-            {event.totalPool > 0n && (
-              <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-                <h3 className="text-sm font-semibold text-white mb-3">Market probability</h3>
-                <div className="w-full h-6 rounded-full overflow-hidden flex bg-white/10 mb-2">
-                  {event.outcomes.map((_, idx) => {
-                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
-                    if (pct <= 0) return null;
-                    return (
-                      <div
-                        key={idx}
-                        className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
-                        style={{ width: `${pct}%`, backgroundColor: COLORS[idx % COLORS.length] }}
-                        title={`${event.outcomes[idx]} ${pct.toFixed(1)}%`}
-                      />
-                    );
-                  })}
-                </div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400">
-                  {event.outcomes.map((outcome, idx) => {
-                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
-                    return (
-                      <span key={idx} className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
-                        {outcome} {pct.toFixed(1)}%
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {/* Predicted Outcome */}
             {event.totalPool > 0n && (
               <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
@@ -401,6 +365,42 @@ export default function EventPage() {
                     </div>
                   );
                 })()}
+              </div>
+            )}
+
+            {/* Polymarket-style probability chart */}
+            {event.totalPool > 0n && (
+              <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 p-4">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Market probability</h3>
+                <div className="w-full h-6 rounded-full overflow-hidden flex bg-gray-200 dark:bg-white/10 mb-3">
+                  {event.outcomes.map((_, idx) => {
+                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
+                    if (pct <= 0) return null;
+                    return (
+                      <div
+                        key={idx}
+                        className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
+                        style={{ width: `${pct}%`, backgroundColor: COLORS[idx % COLORS.length] }}
+                        title={`${event.outcomes[idx]} ${pct.toFixed(1)}%`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  {event.outcomes.map((outcome, idx) => {
+                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
+                    return (
+                      <span key={idx} className="flex items-center gap-1.5 text-gray-700 dark:text-neutral-400">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                        {outcome} <span className="font-semibold text-gray-900 dark:text-white">{pct.toFixed(1)}%</span>
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 pt-3 border-t border-gray-200 dark:border-white/10 flex justify-between text-xs text-gray-500 dark:text-neutral-500">
+                  <span>Total volume</span>
+                  <span className="font-semibold text-gray-700 dark:text-neutral-300">{formatEther(event.totalPool)} POL</span>
+                </div>
               </div>
             )}
 
@@ -423,47 +423,6 @@ export default function EventPage() {
               })}
             </div>
 
-            {/* Probability Chart - Polymarket Style */}
-            {chartData.some((d) => d.value > 0) && (
-              <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-4">Market Probability</h3>
-                <div className="space-y-3">
-                  {event.outcomes.map((outcome, idx) => {
-                    const percentage = event.totalPool > 0n 
-                      ? (Number(event.pools[idx]) / Number(event.totalPool)) * 100 
-                      : 0;
-                    const price = (100 - percentage).toFixed(1);
-                    return (
-                      <div key={idx} className="space-y-2">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="text-gray-700 dark:text-gray-300 font-medium">{outcome}</span>
-                          <div className="flex items-center gap-3">
-                            <span className="text-gray-900 dark:text-gray-100 font-semibold">{percentage.toFixed(1)}%</span>
-                            <span className="text-xs text-gray-500 dark:text-gray-400">¢{price}</span>
-                          </div>
-                        </div>
-                        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-500"
-                            style={{
-                              width: `${percentage}%`,
-                              backgroundColor: COLORS[idx % COLORS.length],
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-                  <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                    <span>Total Volume</span>
-                    <span className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(event.totalPool)} POL</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* Context */}
             {event.context && (
               <div className="text-gray-700 dark:text-gray-300 text-sm whitespace-pre-wrap leading-relaxed">
@@ -471,9 +430,44 @@ export default function EventPage() {
               </div>
             )}
 
-            <div className="rounded-xl border border-white/10 bg-white/5 p-5">
+            {/* Activity: who staked what (from contract logs, same as portfolio) */}
+            <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 p-5">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-semibold text-white">Stakers</h3>
+                <h3 className="text-base font-semibold text-gray-900 dark:text-white">Activity</h3>
+                {activityLogs.length > 0 && (
+                  <span className="text-xs text-gray-500 dark:text-neutral-400 bg-gray-200 dark:bg-white/5 px-2.5 py-1 rounded-full">{activityLogs.length} stakes</span>
+                )}
+              </div>
+              {isLoadingStakers ? (
+                <div className="flex flex-col items-center justify-center py-8 gap-3">
+                  <div className="h-8 w-8 rounded-full border-2 border-orange-500 border-t-transparent animate-spin" />
+                  <p className="text-sm text-gray-500 dark:text-neutral-400">Loading…</p>
+                </div>
+              ) : stakersError ? (
+                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4">
+                  <p className="text-sm text-red-600 dark:text-red-300">{stakersError}</p>
+                  <button type="button" onClick={() => window.location.reload()} className="mt-2 text-xs text-red-500 dark:text-red-400 hover:underline">
+                    Retry
+                  </button>
+                </div>
+              ) : activityLogs.length === 0 ? (
+                <p className="py-8 text-center text-sm text-gray-500 dark:text-neutral-400">No activity yet.</p>
+              ) : (
+                <ul className="space-y-2 max-h-80 overflow-y-auto">
+                  {activityLogs.map((entry, idx) => (
+                    <li key={idx} className="flex items-center justify-between gap-3 py-2 px-3 rounded-lg bg-white dark:bg-white/5 border border-gray-100 dark:border-white/5">
+                      <span className="font-mono text-sm text-gray-800 dark:text-gray-200 truncate" title={entry.user}>{formatAddress(entry.user)}</span>
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300 shrink-0">{event.outcomes[entry.outcome] ?? `#${entry.outcome}`}</span>
+                      <span className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">{formatEther(entry.amount)} POL</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-semibold text-gray-900 dark:text-white">Stakers</h3>
                 {stakers.length > 0 && (
                   <span className="text-xs text-neutral-400 bg-white/5 px-2.5 py-1 rounded-full">Top {stakers.length}</span>
                 )}
@@ -495,19 +489,19 @@ export default function EventPage() {
               ) : (
                 <div className="space-y-2">
                   {stakers.map((staker, idx) => (
-                    <div key={staker.address} className="flex items-center justify-between p-3 rounded-lg bg-white/5 hover:bg-white/10 transition-colors">
+                    <div key={staker.address} className="flex items-center justify-between p-3 rounded-lg bg-white dark:bg-white/5 hover:bg-gray-50 dark:hover:bg-white/10 transition-colors border border-gray-100 dark:border-transparent">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-500/20 text-orange-400 text-xs font-semibold">{idx + 1}</span>
-                        <span className="font-mono text-sm text-white truncate" title={staker.address}>{formatAddress(staker.address)}</span>
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-500/20 text-orange-600 dark:text-orange-400 text-xs font-semibold">{idx + 1}</span>
+                        <span className="font-mono text-sm text-gray-900 dark:text-white truncate" title={staker.address}>{formatAddress(staker.address)}</span>
                       </div>
                       <div className="flex gap-4 shrink-0 text-right">
                         <div>
-                          <p className="text-sm font-semibold text-white">{formatEther(staker.total)} POL</p>
-                          <p className="text-xs text-neutral-500">Staked</p>
+                          <p className="text-sm font-semibold text-gray-900 dark:text-white">{formatEther(staker.total)} POL</p>
+                          <p className="text-xs text-gray-500 dark:text-neutral-500">Staked</p>
                         </div>
-                        <div className="border-l border-white/10 pl-4">
-                          <p className="text-sm text-neutral-300">{formatEther(stakerBalances[staker.address] ?? 0n)} POL</p>
-                          <p className="text-xs text-neutral-500">Balance</p>
+                        <div className="border-l border-gray-200 dark:border-white/10 pl-4">
+                          <p className="text-sm text-gray-700 dark:text-neutral-300">{formatEther(stakerBalances[staker.address] ?? 0n)} POL</p>
+                          <p className="text-xs text-gray-500 dark:text-neutral-500">Balance</p>
                         </div>
                       </div>
                     </div>
@@ -515,7 +509,7 @@ export default function EventPage() {
                 </div>
               )}
               {stakers.length > 0 && (
-                <p className="mt-4 pt-4 border-t border-white/10 text-xs text-neutral-500">On-chain balances; may update with a delay.</p>
+                <p className="mt-4 pt-4 border-t border-gray-200 dark:border-white/10 text-xs text-gray-500 dark:text-neutral-500">On-chain balances; may update with a delay.</p>
               )}
             </div>
           </div>

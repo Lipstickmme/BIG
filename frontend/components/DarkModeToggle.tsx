@@ -24,7 +24,7 @@ export function DarkModeToggle() {
     <button
       type="button"
       onClick={toggle}
-      className="p-2 rounded-lg text-neutral-400 hover:text-amber-400 hover:bg-white/5 transition-colors"
+      className="p-2 rounded-lg text-gray-600 dark:text-neutral-400 hover:text-amber-500 dark:hover:text-amber-400 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors"
       aria-label="Toggle theme"
     >
       {isDark ? "☀️" : "🌙"}

@@ -314,7 +314,7 @@ export default function HomePage() {
 
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <Navbar />
       <main className="max-w-7xl mx-auto px-4 lg:px-6 py-8">
         <ContractWarning />
