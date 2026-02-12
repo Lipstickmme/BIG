@@ -8,9 +8,10 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { SuccessToast } from "@/components/SuccessToast";
 import { CONTRACT_ADDRESS, formatEther, parseEther, formatAddress, isValidContractAddress, type EventData, sanitizeErrorMessage } from "@/lib/contract";
-import { fetchBetLogs } from "@/lib/fetchActivity";
+import { fetchBetLogs, type BetLogEntryWithBlock } from "@/lib/fetchActivity";
 import { bytesToDataUrl, hexToBytes } from "@/lib/imageCompression";
 import { format } from "date-fns";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
 const COLORS = ["#ea580c", "#f97316", "#fbbf24", "#f59e0b", "#d97706", "#b45309"];
@@ -27,15 +28,18 @@ export default function EventPage() {
   const [successToast, setSuccessToast] = useState<{ message: string; txHash?: string } | null>(null);
   const [stakers, setStakers] = useState<{ address: string; total: bigint }[]>([]);
   const [stakerBalances, setStakerBalances] = useState<Record<string, bigint>>({});
-  const [activityLogs, setActivityLogs] = useState<{ user: `0x${string}`; outcome: number; amount: bigint }[]>([]);
+  const [activityLogs, setActivityLogs] = useState<{ user: `0x${string}`; outcome: number; amount: bigint; blockNumber?: bigint; timestamp?: bigint }[]>([]);
+  const [chartData, setChartData] = useState<{ time: number; [key: string]: number }[]>([]);
   const [isLoadingStakers, setIsLoadingStakers] = useState(false);
   const [stakersError, setStakersError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const { data: eventData } = useReadContract({
     address: CONTRACT_ADDRESS,
     abi: BIG_MARKET_ABI,
     functionName: "getEvent",
     args: [eventId],
+    query: { refetchInterval: 10000 },
   });
 
   const { data: owner } = useReadContract({
@@ -60,6 +64,7 @@ export default function EventPage() {
 
   const { data: userBetsData } = useReadContracts({
     contracts: userBetContracts as any,
+    query: { refetchInterval: 10000 },
   });
 
   const userBets = userBetsData?.map((r) => (r.status === 'success' ? (r.result as bigint) : 0n)) || [];
@@ -69,7 +74,7 @@ export default function EventPage() {
     abi: BIG_MARKET_ABI,
     functionName: "claimed",
     args: [eventId, address || "0x"],
-    query: { enabled: !!address },
+    query: { enabled: !!address, refetchInterval: 10000 },
   });
 
   const { data: betHash, writeContract: placeBet, isPending: isBetting, error: betError } = useWriteContract();
@@ -154,7 +159,7 @@ export default function EventPage() {
   }, [resolveSuccess, resolveHash]);
 
   useEffect(() => {
-    if (!publicClient || !isValidContractAddress()) {
+    if (!publicClient || !isValidContractAddress() || !event?.outcomes?.length) {
       if (!isValidContractAddress()) setStakersError("Invalid contract configuration");
       setIsLoadingStakers(false);
       return;
@@ -165,7 +170,16 @@ export default function EventPage() {
 
     (async () => {
       try {
-        const logs = await fetchBetLogs(publicClient, { eventId });
+        let logs: { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }[];
+        try {
+          logs = await fetchBetLogs(publicClient, { eventId });
+        } catch (rangeErr) {
+          if (/block range|too many logs/i.test(String(rangeErr))) {
+            logs = await fetchBetLogs(publicClient, { eventId }, { maxBlockRange: 10n, maxLookback: 500n });
+          } else {
+            throw rangeErr;
+          }
+        }
         if (cancelled) return;
         const totals = new Map<string, bigint>();
         for (const { user, amount } of logs) {
@@ -188,7 +202,49 @@ export default function EventPage() {
         if (!cancelled) {
           setStakers(ranked);
           setStakerBalances(Object.fromEntries(balances));
-          setActivityLogs([...logs].reverse());
+          const withBlock = logs as BetLogEntryWithBlock[];
+          setActivityLogs(withBlock.map(({ eventId, user, outcome, amount }) => ({ eventId, user, outcome, amount })));
+          // Build Polymarket-style chart: sort logs by time, simulate pools, plot probability over time
+          const sorted = [...withBlock].sort((a, b) =>
+            a.blockNumber !== b.blockNumber ? Number(a.blockNumber - b.blockNumber) : a.logIndex - b.logIndex
+          );
+          const outcomeCount = event?.outcomes?.length ?? 0;
+          const blocksNeedingTime = [...new Set(sorted.filter((l) => !l.timestamp).map((l) => l.blockNumber))];
+          const blockTimes = new Map<string, number>();
+          await Promise.all(
+            blocksNeedingTime.map(async (bn) => {
+              try {
+                const bl = await publicClient.getBlock({ blockNumber: bn });
+                blockTimes.set(String(bn), Number(bl.timestamp));
+              } catch {
+                blockTimes.set(String(bn), 0);
+              }
+            })
+          );
+          const pools = new Array(outcomeCount).fill(0n);
+          let total = 0n;
+          const pts: { time: number; [k: string]: number }[] = [];
+          for (const log of sorted) {
+            const outIdx = log.outcome;
+            if (outIdx >= 0 && outIdx < pools.length) {
+              pools[outIdx] += log.amount;
+              total += log.amount;
+            }
+            const t = log.timestamp ? Number(log.timestamp) : blockTimes.get(String(log.blockNumber)) ?? 0;
+            const pcts: Record<string, number> = { time: t };
+            event?.outcomes?.forEach((_, i) => {
+              pcts[`outcome${i}`] = total > 0n ? Number((pools[i] * 10000n) / total) / 100 : 0;
+            });
+            pts.push(pcts);
+          }
+          // Add current state as latest point so chart ends at "now"
+          const now = Math.floor(Date.now() / 1000);
+          const nowPcts: Record<string, number> = { time: now };
+          event.outcomes.forEach((_, i) => {
+            nowPcts[`outcome${i}`] = event.totalPool > 0n ? Number((event.pools[i] * 10000n) / event.totalPool) / 100 : 0;
+          });
+          pts.push(nowPcts);
+          if (!cancelled) setChartData(pts);
         }
       } catch (err) {
         if (!cancelled) {
@@ -204,7 +260,12 @@ export default function EventPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [publicClient, eventId]);
+  }, [publicClient, eventId, event?.outcomes?.length, refreshKey]);
+
+  useEffect(() => {
+    const interval = setInterval(() => setRefreshKey((k) => k + 1), 15000);
+    return () => clearInterval(interval);
+  }, []);
 
   if (!event) {
     return (
@@ -368,35 +429,61 @@ export default function EventPage() {
               </div>
             )}
 
-            {/* Polymarket-style probability chart */}
+            {/* Polymarket-style probability chart (multi-line over time) */}
             {event.totalPool > 0n && (
               <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 p-4">
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Market probability</h3>
-                <div className="w-full h-6 rounded-full overflow-hidden flex bg-gray-200 dark:bg-white/10 mb-3">
-                  {event.outcomes.map((_, idx) => {
-                    const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
-                    if (pct <= 0) return null;
-                    return (
-                      <div
-                        key={idx}
-                        className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
-                        style={{ width: `${pct}%`, backgroundColor: COLORS[idx % COLORS.length] }}
-                        title={`${event.outcomes[idx]} ${pct.toFixed(1)}%`}
-                      />
-                    );
-                  })}
-                </div>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mb-3">
                   {event.outcomes.map((outcome, idx) => {
                     const pct = Number(event.pools[idx]) / Number(event.totalPool) * 100;
                     return (
                       <span key={idx} className="flex items-center gap-1.5 text-gray-700 dark:text-neutral-400">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
                         {outcome} <span className="font-semibold text-gray-900 dark:text-white">{pct.toFixed(1)}%</span>
                       </span>
                     );
                   })}
                 </div>
+                {chartData.length > 0 ? (
+                  <div className="h-56 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
+                        <XAxis
+                          dataKey="time"
+                          type="number"
+                          domain={["dataMin", "dataMax"]}
+                          tickFormatter={(ts) => format(new Date(ts * 1000), "MMM d")}
+                          stroke="#9ca3af"
+                          fontSize={11}
+                        />
+                        <YAxis domain={[0, 100]} unit="%" stroke="#9ca3af" fontSize={11} tickFormatter={(v) => `${v}%`} />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: "rgba(0,0,0,0.8)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px" }}
+                          labelFormatter={(ts) => format(new Date(ts * 1000), "PPpp")}
+                          formatter={(value: number) => [`${value.toFixed(1)}%`, ""]}
+                        />
+                        <Legend />
+                        {event.outcomes.map((outcome, idx) => (
+                          <Line
+                            key={idx}
+                            type="monotone"
+                            dataKey={`outcome${idx}`}
+                            name={outcome}
+                            stroke={COLORS[idx % COLORS.length]}
+                            strokeWidth={2}
+                            dot={false}
+                            isAnimationActive={false}
+                          />
+                        ))}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="h-32 flex items-center justify-center text-gray-500 dark:text-neutral-400 text-sm">
+                    {isLoadingStakers ? "Loading chart…" : "No history yet"}
+                  </div>
+                )}
                 <div className="mt-3 pt-3 border-t border-gray-200 dark:border-white/10 flex justify-between text-xs text-gray-500 dark:text-neutral-500">
                   <span>Total volume</span>
                   <span className="font-semibold text-gray-700 dark:text-neutral-300">{formatEther(event.totalPool)} POL</span>

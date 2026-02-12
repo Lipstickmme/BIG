@@ -4,9 +4,11 @@ import { CONTRACT_ADDRESS } from "@/lib/contract";
 import { BIG_MARKET_ABI } from "@/lib/abi";
 
 // Keep chunks small to avoid RPC "block range too large" / "too many logs" limits
-const MAX_BLOCK_RANGE = 50n;
-// Max blocks to scan backwards (e.g. 200 chunks of 50 = 10k blocks)
+const MAX_BLOCK_RANGE = 20n;
+// Max blocks to scan backwards (e.g. 200 chunks of 20 = 4k blocks)
 const MAX_LOOKBACK_BLOCKS = 10000n;
+// Shorter lookback when querying single event (avoids RPC limits)
+const EVENT_LOOKBACK_BLOCKS = 2000n;
 // Stop fetching once we have this many unique log entries (limits response size and RPC load)
 const MAX_LOGS_CAP = 500;
 
@@ -27,8 +29,8 @@ function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** Earliest block to query: from env NEXT_PUBLIC_EVENT_LOG_START_BLOCK, or latest - MAX_LOOKBACK_BLOCKS */
-function getEarliestBlock(latestBlock: bigint): bigint {
+/** Earliest block to query: from env NEXT_PUBLIC_EVENT_LOG_START_BLOCK, or latest - lookback */
+function getEarliestBlock(latestBlock: bigint, lookback?: bigint): bigint {
   const raw = typeof process !== "undefined" ? process.env.NEXT_PUBLIC_EVENT_LOG_START_BLOCK?.trim() : "";
   if (raw) {
     try {
@@ -38,25 +40,30 @@ function getEarliestBlock(latestBlock: bigint): bigint {
       // ignore invalid env
     }
   }
-  return latestBlock > MAX_LOOKBACK_BLOCKS ? latestBlock - MAX_LOOKBACK_BLOCKS : 0n;
+  const lb = lookback ?? MAX_LOOKBACK_BLOCKS;
+  return latestBlock > lb ? latestBlock - lb : 0n;
 }
 
 /**
  * Fetch BetPlaced / BetPlacedEnhanced in small block chunks to avoid "block range too large" RPC errors.
+ * When filtering by eventId, uses shorter lookback (EVENT_LOOKBACK_BLOCKS) to avoid RPC limits.
  */
 export async function fetchBetLogs(
   publicClient: PublicClient,
-  filter: { user: `0x${string}` } | { eventId: bigint }
-): Promise<{ eventId: number; user: `0x${string}`; outcome: number; amount: bigint }[]> {
+  filter: { user: `0x${string}` } | { eventId: bigint },
+  options?: { maxBlockRange?: bigint; maxLookback?: bigint }
+): Promise<BetLogEntryWithBlock[]> {
   const latestBlock = await publicClient.getBlockNumber();
-  const earliest = getEarliestBlock(latestBlock);
+  const maxRange = options?.maxBlockRange ?? MAX_BLOCK_RANGE;
+  const lookback = options?.maxLookback ?? ("eventId" in filter ? EVENT_LOOKBACK_BLOCKS : MAX_LOOKBACK_BLOCKS);
+  const earliest = getEarliestBlock(latestBlock, lookback);
 
   const args = "user" in filter ? { user: filter.user } : { eventId: filter.eventId };
-  const byKey = new Map<string, { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }>();
+  const byKey = new Map<string, BetLogEntryWithBlock>();
 
-  // Request in chunks of MAX_BLOCK_RANGE from latest backwards
+  // Request in chunks from latest backwards
   let toBlock = latestBlock;
-  let fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
+  let fromBlock = toBlock > maxRange ? toBlock - maxRange + 1n : 0n;
   if (fromBlock < earliest) fromBlock = earliest;
 
   while (toBlock >= earliest) {
@@ -81,7 +88,7 @@ export async function fetchBetLogs(
 
         for (const log of [...originalLogs, ...enhancedLogs]) {
           if (byKey.size >= MAX_LOGS_CAP) break;
-          const a = log.args as { eventId?: bigint; user?: `0x${string}`; outcome?: bigint; amount?: bigint };
+          const a = log.args as { eventId?: bigint; user?: `0x${string}`; outcome?: bigint; amount?: bigint; timestamp?: bigint };
           const key = `${log.blockNumber}-${log.logIndex}`;
           if (a.eventId !== undefined && a.user && a.amount !== undefined) {
             byKey.set(key, {
@@ -89,6 +96,9 @@ export async function fetchBetLogs(
               user: a.user,
               outcome: Number(a.outcome ?? 0n),
               amount: a.amount,
+              blockNumber: log.blockNumber,
+              logIndex: log.logIndex,
+              timestamp: a.timestamp,
             });
           }
         }
@@ -108,7 +118,7 @@ export async function fetchBetLogs(
 
     if (toBlock <= earliest || byKey.size >= MAX_LOGS_CAP) break;
     toBlock = fromBlock - 1n;
-    fromBlock = toBlock > MAX_BLOCK_RANGE ? toBlock - MAX_BLOCK_RANGE + 1n : 0n;
+    fromBlock = toBlock > maxRange ? toBlock - maxRange + 1n : 0n;
     if (fromBlock < earliest) fromBlock = earliest;
     await delay(400);
   }
@@ -117,6 +127,7 @@ export async function fetchBetLogs(
 }
 
 export type BetLogEntry = { eventId: number; user: `0x${string}`; outcome: number; amount: bigint };
+export type BetLogEntryWithBlock = BetLogEntry & { blockNumber: bigint; logIndex: number; timestamp?: bigint };
 
 /** Fetch recent bet logs across all events (no user/eventId filter). Used for dashboard "recent activity". */
 export async function fetchRecentBetLogs(
