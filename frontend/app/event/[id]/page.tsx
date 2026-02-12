@@ -165,8 +165,8 @@ export default function EventPage() {
     const endTime = Number(event.endTime);
     // Create two points: market open (endTime minus some duration) and now
     const startTime = endTime > now ? now - 3600 : endTime - 86400;
-    const point = (time: number): Record<string, number> => {
-      const p: Record<string, number> = { time };
+    const point = (time: number): { time: number; [key: string]: number } => {
+      const p: { time: number; [key: string]: number } = { time };
       event.outcomes.forEach((_, i) => {
         p[`outcome${i}`] = event.totalPool > 0n ? Number((event.pools[i] * 10000n) / event.totalPool) / 100 : 0;
       });
