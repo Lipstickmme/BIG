@@ -259,7 +259,7 @@ export default function EventPage() {
               }
               const t = log.timestamp ? Number(log.timestamp) : blockTimes.get(String(log.blockNumber)) ?? 0;
               if (t > 0) {
-                const pcts: Record<string, number> = { time: t };
+                const pcts: { time: number; [k: string]: number } = { time: t };
                 event.outcomes.forEach((_, i) => {
                   pcts[`outcome${i}`] = total > 0n ? Number((pools[i] * 10000n) / total) / 100 : 0;
                 });
@@ -267,7 +267,7 @@ export default function EventPage() {
               }
             }
             const now = Math.floor(Date.now() / 1000);
-            const nowPcts: Record<string, number> = { time: now };
+            const nowPcts: { time: number; [k: string]: number } = { time: now };
             event.outcomes.forEach((_, i) => {
               nowPcts[`outcome${i}`] = event.totalPool > 0n ? Number((event.pools[i] * 10000n) / event.totalPool) / 100 : 0;
             });
