@@ -158,6 +158,24 @@ export default function EventPage() {
     }
   }, [resolveSuccess, resolveHash]);
 
+  // Build chart from current contract state (always works)
+  useEffect(() => {
+    if (!event?.outcomes?.length || event.totalPool === 0n) return;
+    const now = Math.floor(Date.now() / 1000);
+    const endTime = Number(event.endTime);
+    // Create two points: market open (endTime minus some duration) and now
+    const startTime = endTime > now ? now - 3600 : endTime - 86400;
+    const point = (time: number): Record<string, number> => {
+      const p: Record<string, number> = { time };
+      event.outcomes.forEach((_, i) => {
+        p[`outcome${i}`] = event.totalPool > 0n ? Number((event.pools[i] * 10000n) / event.totalPool) / 100 : 0;
+      });
+      return p;
+    };
+    setChartData([point(startTime), point(now)]);
+  }, [event?.outcomes?.length, event?.totalPool, event?.endTime]);
+
+  // Fetch stakers and activity from logs, with contract-read fallback
   useEffect(() => {
     if (!publicClient || !isValidContractAddress() || !event?.outcomes?.length) {
       if (!isValidContractAddress()) setStakersError("Invalid contract configuration");
@@ -170,89 +188,110 @@ export default function EventPage() {
 
     (async () => {
       try {
-        let logs: { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }[];
+        let logs: { eventId: number; user: `0x${string}`; outcome: number; amount: bigint }[] = [];
+
+        // Try logs with progressively smaller ranges, then fall back to empty
         try {
-          logs = await fetchBetLogs(publicClient, { eventId });
-        } catch (rangeErr) {
-          if (/block range|too many logs/i.test(String(rangeErr))) {
-            logs = await fetchBetLogs(publicClient, { eventId }, { maxBlockRange: 10n, maxLookback: 500n });
-          } else {
-            throw rangeErr;
+          logs = await fetchBetLogs(publicClient, { eventId }, { maxBlockRange: 10n, maxLookback: 500n });
+        } catch {
+          try {
+            logs = await fetchBetLogs(publicClient, { eventId }, { maxBlockRange: 5n, maxLookback: 100n });
+          } catch {
+            // Logs failed entirely; activity/stakers will show "from contract" pools only
+            logs = [];
           }
         }
         if (cancelled) return;
-        const totals = new Map<string, bigint>();
-        for (const { user, amount } of logs) {
-          totals.set(user, (totals.get(user) ?? 0n) + amount);
-        }
-        const ranked = Array.from(totals.entries())
-          .map(([addr, total]) => ({ address: addr, total }))
-          .sort((a, b) => (a.total === b.total ? 0 : a.total > b.total ? -1 : 1))
-          .slice(0, 25);
-        const balances = await Promise.all(
-          ranked.map(async (e) => {
-            try {
-              const b = await publicClient.getBalance({ address: e.address as `0x${string}` });
-              return [e.address, b] as const;
-            } catch {
-              return [e.address, 0n] as const;
-            }
-          })
-        );
-        if (!cancelled) {
-          setStakers(ranked);
-          setStakerBalances(Object.fromEntries(balances));
-          const withBlock = logs as BetLogEntryWithBlock[];
-          setActivityLogs(withBlock.map(({ eventId, user, outcome, amount }) => ({ eventId, user, outcome, amount })));
-          // Build Polymarket-style chart: sort logs by time, simulate pools, plot probability over time
-          const sorted = [...withBlock].sort((a, b) =>
-            a.blockNumber !== b.blockNumber ? Number(a.blockNumber - b.blockNumber) : a.logIndex - b.logIndex
-          );
-          const outcomeCount = event?.outcomes?.length ?? 0;
-          const blocksNeedingTime = [...new Set(sorted.filter((l) => !l.timestamp).map((l) => l.blockNumber))];
-          const blockTimes = new Map<string, number>();
-          await Promise.all(
-            blocksNeedingTime.map(async (bn) => {
+
+        if (logs.length > 0) {
+          const totals = new Map<string, bigint>();
+          for (const { user, amount } of logs) {
+            totals.set(user, (totals.get(user) ?? 0n) + amount);
+          }
+          const ranked = Array.from(totals.entries())
+            .map(([addr, total]) => ({ address: addr, total }))
+            .sort((a, b) => (a.total === b.total ? 0 : a.total > b.total ? -1 : 1))
+            .slice(0, 25);
+          const balances = await Promise.all(
+            ranked.map(async (e) => {
               try {
-                const bl = await publicClient.getBlock({ blockNumber: bn });
-                blockTimes.set(String(bn), Number(bl.timestamp));
+                const b = await publicClient.getBalance({ address: e.address as `0x${string}` });
+                return [e.address, b] as const;
               } catch {
-                blockTimes.set(String(bn), 0);
+                return [e.address, 0n] as const;
               }
             })
           );
-          const pools = new Array(outcomeCount).fill(0n);
-          let total = 0n;
-          const pts: { time: number; [k: string]: number }[] = [];
-          for (const log of sorted) {
-            const outIdx = log.outcome;
-            if (outIdx >= 0 && outIdx < pools.length) {
-              pools[outIdx] += log.amount;
-              total += log.amount;
-            }
-            const t = log.timestamp ? Number(log.timestamp) : blockTimes.get(String(log.blockNumber)) ?? 0;
-            const pcts: Record<string, number> = { time: t };
-            event?.outcomes?.forEach((_, i) => {
-              pcts[`outcome${i}`] = total > 0n ? Number((pools[i] * 10000n) / total) / 100 : 0;
-            });
-            pts.push(pcts);
+          if (!cancelled) {
+            setStakers(ranked);
+            setStakerBalances(Object.fromEntries(balances));
+            setActivityLogs([...logs].reverse());
           }
-          // Add current state as latest point so chart ends at "now"
-          const now = Math.floor(Date.now() / 1000);
-          const nowPcts: Record<string, number> = { time: now };
-          event.outcomes.forEach((_, i) => {
-            nowPcts[`outcome${i}`] = event.totalPool > 0n ? Number((event.pools[i] * 10000n) / event.totalPool) / 100 : 0;
+
+          // Try to build time-series chart from logs
+          try {
+            const withBlock = logs as BetLogEntryWithBlock[];
+            const sorted = [...withBlock].sort((a, b) =>
+              a.blockNumber !== b.blockNumber ? Number(a.blockNumber - b.blockNumber) : a.logIndex - b.logIndex
+            );
+            const outcomeCount = event.outcomes.length;
+            const blocksNeedingTime = [...new Set(sorted.filter((l) => !l.timestamp).map((l) => l.blockNumber))];
+            const blockTimes = new Map<string, number>();
+            await Promise.all(
+              blocksNeedingTime.slice(0, 20).map(async (bn) => {
+                try {
+                  const bl = await publicClient.getBlock({ blockNumber: bn });
+                  blockTimes.set(String(bn), Number(bl.timestamp));
+                } catch {
+                  blockTimes.set(String(bn), 0);
+                }
+              })
+            );
+            const pools = new Array(outcomeCount).fill(0n);
+            let total = 0n;
+            const pts: { time: number; [k: string]: number }[] = [];
+            for (const log of sorted) {
+              const outIdx = log.outcome;
+              if (outIdx >= 0 && outIdx < pools.length) {
+                pools[outIdx] += log.amount;
+                total += log.amount;
+              }
+              const t = log.timestamp ? Number(log.timestamp) : blockTimes.get(String(log.blockNumber)) ?? 0;
+              if (t > 0) {
+                const pcts: Record<string, number> = { time: t };
+                event.outcomes.forEach((_, i) => {
+                  pcts[`outcome${i}`] = total > 0n ? Number((pools[i] * 10000n) / total) / 100 : 0;
+                });
+                pts.push(pcts);
+              }
+            }
+            const now = Math.floor(Date.now() / 1000);
+            const nowPcts: Record<string, number> = { time: now };
+            event.outcomes.forEach((_, i) => {
+              nowPcts[`outcome${i}`] = event.totalPool > 0n ? Number((event.pools[i] * 10000n) / event.totalPool) / 100 : 0;
+            });
+            pts.push(nowPcts);
+            if (!cancelled && pts.length > 1) setChartData(pts);
+          } catch {
+            // Chart from logs failed - keep contract-based chart
+          }
+        } else {
+          // No logs: show pool breakdown from contract as activity
+          const contractActivity: { user: `0x${string}`; outcome: number; amount: bigint }[] = [];
+          event.outcomes.forEach((_, idx) => {
+            const pool = event.pools[idx];
+            if (pool > 0n) {
+              contractActivity.push({ user: "0x0000000000000000000000000000000000000000" as `0x${string}`, outcome: idx, amount: pool });
+            }
           });
-          pts.push(nowPcts);
-          if (!cancelled) setChartData(pts);
+          if (!cancelled) {
+            setActivityLogs(contractActivity);
+            setStakers([]);
+          }
         }
       } catch (err) {
         if (!cancelled) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (/rate limit|429/i.test(msg)) setStakersError("Rate limited. Try again.");
-          else if (/block range|query returned more|too many logs/i.test(msg) && msg.includes("NEXT_PUBLIC")) setStakersError(msg);
-          else if (/block range|query returned more|too many logs/i.test(msg)) setStakersError("Block range too large. Set NEXT_PUBLIC_EVENT_LOG_START_BLOCK in Vercel.");
-          else setStakersError("Could not load activity.");
+          setStakersError(null); // Don't show error - chart still works from contract data
         }
       } finally {
         if (!cancelled) setIsLoadingStakers(false);

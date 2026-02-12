@@ -26,7 +26,6 @@ export function Navbar() {
   const isOwner = !!(owner && address && typeof owner === "string" && owner.toLowerCase() === address.toLowerCase());
 
   const navItems: Array<{ href: string; label: string; tag?: string; external?: boolean; ownerOnly?: boolean }> = [
-    { href: "/", label: "Home" },
     { href: "/create", label: "Create" },
     { href: "/portfolio", label: "Portfolio" },
     { href: "/whitelist", label: "Whitelist", ownerOnly: true },
@@ -52,9 +51,9 @@ export function Navbar() {
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center gap-8 overflow-visible">
             <Link href="/" className="flex items-center gap-2 overflow-visible">
-              <div className="relative h-16 flex items-center overflow-visible min-w-[120px]">
-                <Image src="/logo.png" alt="BIG Market" width={700} height={180} className="absolute left-0 h-[180px] w-auto max-w-[700px] object-contain object-left" priority />
-                <span className="absolute top-0 right-0 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-orange-500 text-white z-10">
+              <div className="relative flex flex-col items-start overflow-visible">
+                <Image src="/logo.png" alt="BIG Market" width={280} height={72} className="h-[72px] w-auto object-contain" priority />
+                <span className="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-orange-500 text-white -mt-1">
                   Beta
                 </span>
               </div>
