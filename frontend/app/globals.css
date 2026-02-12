@@ -4,7 +4,7 @@
 
 :root {
   --bg: #fafafa;
-  --fg: #171717;
+  --fg: #000000;
   --muted: #525252;
   --border: rgba(0, 0, 0, 0.08);
   --orange: #ea580c;
@@ -14,10 +14,16 @@
 }
 
 .dark {
-  --bg: #0a0a0a;
-  --fg: #fafafa;
+  --bg: #081a38;
+  --fg: #f2f6ff;
   --muted: #a3a3a3;
   --border: rgba(255, 255, 255, 0.08);
+}
+
+/* Force readable black text in light mode across gray/neutral utility classes */
+html:not(.dark) [class*="text-gray"],
+html:not(.dark) [class*="text-neutral"] {
+  color: #000 !important;
 }
 
 * {

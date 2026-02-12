@@ -561,24 +561,22 @@ export default function EventPage() {
             <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 p-5">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-base font-semibold text-gray-900 dark:text-white">Activity</h3>
-                {activityLogs.length > 0 && (
-                  <span className="text-xs text-gray-500 dark:text-neutral-400 bg-gray-200 dark:bg-white/5 px-2.5 py-1 rounded-full">{activityLogs.length} stakes</span>
-                )}
+                <div className="flex items-center gap-2">
+                  {isLoadingStakers && (
+                    <span className="inline-flex h-4 w-4 rounded-full border-2 border-orange-500 border-t-transparent animate-spin" />
+                  )}
+                  {activityLogs.length > 0 && (
+                    <span className="text-xs text-gray-500 dark:text-neutral-400 bg-gray-200 dark:bg-white/5 px-2.5 py-1 rounded-full">{activityLogs.length} stakes</span>
+                  )}
+                </div>
               </div>
-              {isLoadingStakers ? (
+              {activityLogs.length === 0 && isLoadingStakers ? (
                 <div className="flex flex-col items-center justify-center py-8 gap-3">
                   <div className="h-8 w-8 rounded-full border-2 border-orange-500 border-t-transparent animate-spin" />
-                  <p className="text-sm text-gray-500 dark:text-neutral-400">Loading…</p>
-                </div>
-              ) : stakersError ? (
-                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4">
-                  <p className="text-sm text-red-600 dark:text-red-300">{stakersError}</p>
-                  <button type="button" onClick={() => window.location.reload()} className="mt-2 text-xs text-red-500 dark:text-red-400 hover:underline">
-                    Retry
-                  </button>
+                  <p className="text-sm text-gray-500 dark:text-neutral-400">Syncing activity…</p>
                 </div>
               ) : activityLogs.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-500 dark:text-neutral-400">No activity yet.</p>
+                <p className="py-8 text-center text-sm text-gray-500 dark:text-neutral-400">No activity yet. Refreshing automatically…</p>
               ) : (
                 <ul className="space-y-2 max-h-80 overflow-y-auto">
                   {activityLogs.map((entry, idx) => (
@@ -595,24 +593,22 @@ export default function EventPage() {
             <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 p-5">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-base font-semibold text-gray-900 dark:text-white">Stakers</h3>
-                {stakers.length > 0 && (
-                  <span className="text-xs text-neutral-400 bg-white/5 px-2.5 py-1 rounded-full">Top {stakers.length}</span>
-                )}
+                <div className="flex items-center gap-2">
+                  {isLoadingStakers && (
+                    <span className="inline-flex h-4 w-4 rounded-full border-2 border-orange-500 border-t-transparent animate-spin" />
+                  )}
+                  {stakers.length > 0 && (
+                    <span className="text-xs text-neutral-400 bg-white/5 px-2.5 py-1 rounded-full">Top {stakers.length}</span>
+                  )}
+                </div>
               </div>
-              {isLoadingStakers ? (
+              {stakers.length === 0 && isLoadingStakers ? (
                 <div className="flex flex-col items-center justify-center py-8 gap-3">
                   <div className="h-8 w-8 rounded-full border-2 border-orange-500 border-t-transparent animate-spin" />
-                  <p className="text-sm text-neutral-400">Loading…</p>
-                </div>
-              ) : stakersError ? (
-                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4">
-                  <p className="text-sm text-red-300">{stakersError}</p>
-                  <button type="button" onClick={() => window.location.reload()} className="mt-2 text-xs text-red-400 hover:text-red-300 underline">
-                    Retry
-                  </button>
+                  <p className="text-sm text-neutral-400">Syncing stakers…</p>
                 </div>
               ) : stakers.length === 0 ? (
-                <p className="py-8 text-center text-sm text-neutral-400">No stakes yet.</p>
+                <p className="py-8 text-center text-sm text-neutral-400">No stakes yet. Refreshing automatically…</p>
               ) : (
                 <div className="space-y-2">
                   {stakers.map((staker, idx) => (

@@ -48,12 +48,12 @@ export function Navbar() {
   return (
     <nav className="sticky top-0 z-50 border-b border-gray-200 dark:border-white/10 bg-[var(--bg)]/95 backdrop-blur">
       <div className="max-w-7xl mx-auto px-4 lg:px-6 overflow-visible">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between h-20">
           <div className="flex items-center gap-8 overflow-visible">
             <Link href="/" className="flex items-center gap-2 overflow-visible">
-              <div className="relative flex flex-col items-start overflow-visible">
-                <Image src="/logo.png" alt="BIG Market" width={280} height={72} className="h-[72px] w-auto object-contain" priority />
-                <span className="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-orange-500 text-white -mt-1">
+              <div className="relative flex flex-col items-start overflow-visible -mt-2">
+                <Image src="/logo.png" alt="BIG Market" width={420} height={108} className="h-[108px] w-auto object-contain" priority />
+                <span className="px-3 py-1 text-[18px] leading-none font-semibold rounded bg-orange-500 text-white -mt-2">
                   Beta
                 </span>
               </div>
