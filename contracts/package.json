@@ -8,6 +8,7 @@
     "deploy": "hardhat run scripts/deploy.ts",
     "upgrade": "hardhat run scripts/upgrade.ts",
     "upgrade-v3": "hardhat run scripts/upgrade-v3.ts",
+    "upgrade-v4": "hardhat run scripts/upgrade-v4.ts",
     "authorize": "hardhat run scripts/authorize.ts",
     "test": "hardhat test"
   },

@@ -321,7 +321,7 @@ export default function HomePage() {
 
         {events.length > 0 && (
           <div className="mb-8">
-            <div className="relative overflow-hidden rounded-xl border border-white/10 bg-white/5 p-6 min-h-[14rem]">
+            <div className="relative overflow-hidden rounded-xl border border-white/10 bg-white/5 p-6 min-h-[22rem]">
               <div className="absolute right-0 top-0 w-40 h-40 bg-orange-500/20 blur-3xl rounded-full pointer-events-none" />
               <div className="absolute left-0 bottom-0 w-32 h-32 bg-amber-500/10 blur-3xl rounded-full pointer-events-none" />
               {events[currentSlide % events.length] && (() => {

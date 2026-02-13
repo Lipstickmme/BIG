@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt, useReadContracts, usePublicClient } from "wagmi";
 import { Navbar } from "@/components/Navbar";
@@ -19,6 +19,7 @@ const COLORS = ["#ea580c", "#f97316", "#fbbf24", "#f59e0b", "#d97706", "#b45309"
 export default function EventPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const eventId = BigInt(Number(params.id));
   const { address, isConnected } = useAccount();
   const publicClient = usePublicClient();
@@ -49,6 +50,8 @@ export default function EventPage() {
   });
 
   const isOwner = owner && address && typeof owner === 'string' && address.toLowerCase() === owner.toLowerCase();
+  const referralFromUrl = searchParams.get("ref");
+  const validReferral = referralFromUrl && /^0x[a-fA-F0-9]{40}$/.test(referralFromUrl) ? (referralFromUrl as `0x${string}`) : undefined;
 
   const event = eventData as unknown as EventData | undefined;
 
@@ -75,6 +78,22 @@ export default function EventPage() {
     functionName: "claimed",
     args: [eventId, address || "0x"],
     query: { enabled: !!address, refetchInterval: 10000 },
+  });
+
+  const { data: userStats } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "getUserStats",
+    args: [address || "0x0000000000000000000000000000000000000000"],
+    query: { enabled: !!address, refetchInterval: 15000 },
+  });
+
+  const { data: referralStats } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "getReferralStats",
+    args: [address || "0x0000000000000000000000000000000000000000"],
+    query: { enabled: !!address, refetchInterval: 15000 },
   });
 
   const { data: betHash, writeContract: placeBet, isPending: isBetting, error: betError } = useWriteContract();
@@ -347,8 +366,11 @@ export default function EventPage() {
     placeBet({
       address: CONTRACT_ADDRESS,
       abi: BIG_MARKET_ABI,
-      functionName: "placeBet",
-      args: [eventId, BigInt(selectedOutcome)],
+      functionName: validReferral && (!address || validReferral.toLowerCase() !== address.toLowerCase()) ? "placeBetWithReferrer" : "placeBet",
+      args:
+        validReferral && (!address || validReferral.toLowerCase() !== address.toLowerCase())
+          ? [eventId, BigInt(selectedOutcome), validReferral]
+          : [eventId, BigInt(selectedOutcome)],
       value: parseEther(betAmount),
     });
   };
@@ -390,6 +412,16 @@ export default function EventPage() {
       ? (event.totalPool * userWinningBet) / winningPool
       : 0n;
   const winningOutcomeLabel = event.outcomes[winningOutcomeIndex] ?? "Pending";
+  const referralLink =
+    address && typeof window !== "undefined"
+      ? `${window.location.origin}/event/${params.id}?ref=${address}`
+      : "";
+  const userVolume = Array.isArray(userStats) ? (userStats[0] as bigint) : 0n;
+  const userPoints = Array.isArray(userStats) ? (userStats[1] as bigint) : 0n;
+  const userReferrer = Array.isArray(userStats) ? (userStats[2] as `0x${string}`) : undefined;
+  const refVolume = Array.isArray(referralStats) ? (referralStats[0] as bigint) : 0n;
+  const refPoints = Array.isArray(referralStats) ? (referralStats[1] as bigint) : 0n;
+  const refUsers = Array.isArray(referralStats) ? Number(referralStats[2] as bigint) : 0;
 
   return (
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
@@ -738,6 +770,60 @@ export default function EventPage() {
                   <p className="text-sm text-gray-600 dark:text-gray-400">Connect wallet to place bets</p>
                 </div>
               ) : null}
+
+              {/* Referral + points */}
+              {isConnected && (
+                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm space-y-3">
+                  <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Referral & Points</h3>
+                  {validReferral && (
+                    <p className="text-xs text-green-700 dark:text-green-300">
+                      Referral detected: {formatAddress(validReferral)}
+                    </p>
+                  )}
+                  {userReferrer && userReferrer !== "0x0000000000000000000000000000000000000000" && (
+                    <p className="text-xs text-gray-600 dark:text-gray-400">
+                      Your referrer: <span className="font-mono">{formatAddress(userReferrer)}</span>
+                    </p>
+                  )}
+                  {referralLink && (
+                    <div className="space-y-2">
+                      <label className="text-xs text-gray-600 dark:text-gray-400">Your on-chain referral link</label>
+                      <div className="flex gap-2">
+                        <input
+                          readOnly
+                          value={referralLink}
+                          className="flex-1 px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                        />
+                        <button
+                          onClick={() => navigator.clipboard.writeText(referralLink)}
+                          className="px-2 py-1 text-xs rounded bg-orange-600 hover:bg-orange-700 text-white"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded border border-gray-200 dark:border-gray-700 p-2">
+                      <p className="text-gray-500 dark:text-gray-400">Your volume</p>
+                      <p className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(userVolume)} POL</p>
+                    </div>
+                    <div className="rounded border border-gray-200 dark:border-gray-700 p-2">
+                      <p className="text-gray-500 dark:text-gray-400">Your points</p>
+                      <p className="font-semibold text-gray-900 dark:text-gray-100">{userPoints.toString()}</p>
+                    </div>
+                    <div className="rounded border border-gray-200 dark:border-gray-700 p-2">
+                      <p className="text-gray-500 dark:text-gray-400">Referral volume</p>
+                      <p className="font-semibold text-gray-900 dark:text-gray-100">{formatEther(refVolume)} POL</p>
+                    </div>
+                    <div className="rounded border border-gray-200 dark:border-gray-700 p-2">
+                      <p className="text-gray-500 dark:text-gray-400">Referral points</p>
+                      <p className="font-semibold text-gray-900 dark:text-gray-100">{refPoints.toString()}</p>
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400">{refUsers} users referred</p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Your Bets */}
               {isConnected && (

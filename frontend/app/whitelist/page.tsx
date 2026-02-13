@@ -12,6 +12,7 @@ export default function WhitelistPage() {
   const { address, isConnected } = useAccount();
   const [newAddress, setNewAddress] = useState("");
   const [checkAddress, setCheckAddress] = useState("");
+  const [adminAddress, setAdminAddress] = useState("");
 
   const { data: owner } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -23,6 +24,24 @@ export default function WhitelistPage() {
   });
 
   const isOwner = !!(owner && address && typeof owner === "string" && address.toLowerCase() === owner.toLowerCase());
+
+  const { data: selfAuthorized } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "authorizedCreators",
+    args: [((address || "0x0000000000000000000000000000000000000000") as `0x${string}`)],
+    query: { enabled: isValidContractAddress() && !!address },
+  });
+
+  const { data: selfAdmin } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "admins",
+    args: [((address || "0x0000000000000000000000000000000000000000") as `0x${string}`)],
+    query: { enabled: isValidContractAddress() && !!address },
+  });
+
+  const canManageCreators = isOwner || selfAuthorized === true || selfAdmin === true;
 
   const { data: isAuthorized } = useReadContract({
     address: CONTRACT_ADDRESS,
@@ -38,11 +57,18 @@ export default function WhitelistPage() {
   const { data: revokeHash, writeContract: revokeCreator, isPending: isRevoking } = useWriteContract();
   const { isLoading: isRevokeConfirming, isSuccess: revokeSuccess } = useWaitForTransactionReceipt({ hash: revokeHash });
 
+  const { data: grantAdminHash, writeContract: grantAdmin, isPending: isGrantingAdmin } = useWriteContract();
+  const { isLoading: isGrantAdminConfirming, isSuccess: grantAdminSuccess } = useWaitForTransactionReceipt({ hash: grantAdminHash });
+  const { data: revokeAdminHash, writeContract: revokeAdmin, isPending: isRevokingAdmin } = useWriteContract();
+  const { isLoading: isRevokeAdminConfirming, isSuccess: revokeAdminSuccess } = useWaitForTransactionReceipt({ hash: revokeAdminHash });
+
+  const canRunAdminOps = isOwner || selfAdmin === true;
+
   const { data: totalFees, refetch: refetchFees } = useReadContract({
     address: CONTRACT_ADDRESS,
     abi: BIG_MARKET_ABI,
     functionName: "totalPlatformFees",
-    query: { enabled: isOwner },
+    query: { enabled: canRunAdminOps },
   });
 
   const { data: withdrawHash, writeContract: withdrawFees, isPending: isWithdrawing } = useWriteContract();
@@ -52,7 +78,7 @@ export default function WhitelistPage() {
     address: CONTRACT_ADDRESS,
     abi: BIG_MARKET_ABI,
     functionName: "paused",
-    query: { enabled: isOwner, retry: false },
+    query: { enabled: canRunAdminOps, retry: false },
   });
   const supportsEmergency = isPaused !== undefined;
   const { data: setPausedHash, writeContract: setPaused, isPending: isSettingPaused } = useWriteContract();
@@ -111,8 +137,8 @@ export default function WhitelistPage() {
   };
 
   const handleWithdrawFees = () => {
-    if (!isOwner) {
-      alert("Only the owner can withdraw fees");
+    if (!canRunAdminOps) {
+      alert("Only owner/admin can withdraw fees");
       return;
     }
     withdrawFees({
@@ -154,13 +180,13 @@ export default function WhitelistPage() {
     );
   }
 
-  if (!isOwner) {
+  if (!canManageCreators) {
     return (
       <div className="min-h-screen bg-black text-white">
         <Navbar />
         <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
-            <p className="text-gray-400 dark:text-gray-500">Only the owner can manage authorized creators</p>
+            <p className="text-gray-400 dark:text-gray-500">Only owner/admin/authorized creators can manage creator whitelists</p>
           </div>
         </main>
         <Footer />
@@ -169,6 +195,9 @@ export default function WhitelistPage() {
   }
 
   if (authorizeSuccess || revokeSuccess) {
+    window.location.reload();
+  }
+  if (grantAdminSuccess || revokeAdminSuccess) {
     window.location.reload();
   }
 
@@ -222,6 +251,54 @@ export default function WhitelistPage() {
           </div>
         </div>
 
+        {isOwner && (
+          <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6 mb-6 shadow-sm">
+            <h2 className="text-xl font-semibold mb-4 font-heading text-gray-900 dark:text-gray-100">Admin Privileges</h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+              Owner can grant or revoke admin privileges. Admins can resolve, pause, withdraw fees, and manage creator whitelists.
+            </p>
+            <div className="space-y-4">
+              <input
+                type="text"
+                value={adminAddress}
+                onChange={(e) => setAdminAddress(e.target.value)}
+                placeholder="0x..."
+                className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm text-gray-900 dark:text-gray-100"
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  onClick={() =>
+                    grantAdmin({
+                      address: CONTRACT_ADDRESS,
+                      abi: BIG_MARKET_ABI,
+                      functionName: "grantAdmin",
+                      args: [adminAddress as `0x${string}`],
+                    })
+                  }
+                  disabled={!isAddress(adminAddress) || isGrantingAdmin || isGrantAdminConfirming}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isGrantingAdmin || isGrantAdminConfirming ? "Granting..." : "Grant Admin"}
+                </button>
+                <button
+                  onClick={() =>
+                    revokeAdmin({
+                      address: CONTRACT_ADDRESS,
+                      abi: BIG_MARKET_ABI,
+                      functionName: "revokeAdmin",
+                      args: [adminAddress as `0x${string}`],
+                    })
+                  }
+                  disabled={!isAddress(adminAddress) || isRevokingAdmin || isRevokeAdminConfirming}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isRevokingAdmin || isRevokeAdminConfirming ? "Revoking..." : "Revoke Admin"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6 mb-6 shadow-sm">
           <h2 className="text-xl font-semibold mb-4 font-heading text-gray-900 dark:text-gray-100">Check Authorization Status</h2>
           <div className="space-y-4">
@@ -255,7 +332,7 @@ export default function WhitelistPage() {
           </div>
         </div>
 
-        {supportsEmergency && (
+        {canRunAdminOps && supportsEmergency && (
           <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-6 mb-6">
             <h2 className="text-lg font-semibold text-white mb-2">Emergency</h2>
             <p className="text-sm text-neutral-300 mb-4">
@@ -285,7 +362,7 @@ export default function WhitelistPage() {
         <div className="bg-white border border-gray-200 rounded-lg p-6 shadow-sm">
           <h2 className="text-xl font-semibold mb-4 text-gray-900">Owner Address</h2>
           <p className="text-sm text-gray-600 mb-1">Current owner:</p>
-          <p className="font-mono text-sm mb-2 text-gray-900">{owner || "Loading..."}</p>
+          <p className="font-mono text-sm mb-2 text-gray-900">{typeof owner === "string" ? owner : "Loading..."}</p>
           <p className="text-sm text-gray-600 mb-1">Your address:</p>
           <p className="font-mono text-sm mb-2 text-gray-900">{address || "Not connected"}</p>
           <p className={`text-sm font-semibold ${isOwner ? "text-green-600" : "text-red-600"}`}>

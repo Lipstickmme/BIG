@@ -52,8 +52,11 @@ export function Navbar() {
           <div className="flex items-center gap-8 overflow-visible">
             <Link href="/" className="flex items-center gap-2 overflow-visible">
               <div className="relative flex flex-col items-start overflow-visible -mt-2">
-                <Image src="/logo.png" alt="BIG Market" width={420} height={108} className="h-[108px] w-auto object-contain" priority />
-                <span className="px-3 py-1 text-[18px] leading-none font-semibold rounded bg-orange-500 text-white -mt-2">
+                <div className="flex items-center gap-2">
+                  <Image src="/logo.png" alt="BIG Market" width={420} height={108} className="h-[108px] w-auto object-contain" priority />
+                  <span className="text-2xl" aria-label="Nigeria flag">🇳🇬</span>
+                </div>
+                <span className="px-2 py-0.5 text-[12px] leading-none font-semibold rounded bg-orange-500 text-white -mt-1">
                   Beta
                 </span>
               </div>
