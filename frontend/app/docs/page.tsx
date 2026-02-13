@@ -5,7 +5,7 @@ import { Footer } from "@/components/Footer";
 
 export default function DocsPage() {
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <Navbar />
       <main className="max-w-4xl mx-auto px-3 sm:px-4 lg:px-6 py-12">
         <article className="prose prose-lg max-w-none dark:prose-invert">

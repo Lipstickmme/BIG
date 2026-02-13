@@ -185,7 +185,7 @@ export default function CreatePage() {
 
   if (!isConnected) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
         <Navbar />
         <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
           <div className="text-center py-12">
@@ -197,7 +197,7 @@ export default function CreatePage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <Navbar />
       <main className="max-w-2xl mx-auto px-3 sm:px-4 lg:px-6 py-8">
         <h1 className="text-3xl font-bold mb-6 font-heading">Create Event</h1>

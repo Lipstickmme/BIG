@@ -232,21 +232,25 @@ export default function EventPage() {
             .map(([addr, total]) => ({ address: addr, total }))
             .sort((a, b) => (a.total === b.total ? 0 : a.total > b.total ? -1 : 1))
             .slice(0, 25);
-          const balances = await Promise.all(
-            ranked.map(async (e) => {
-              try {
-                const b = await publicClient.getBalance({ address: e.address as `0x${string}` });
-                return [e.address, b] as const;
-              } catch {
-                return [e.address, 0n] as const;
-              }
-            })
-          );
           if (!cancelled) {
+            // Render stakers/activity immediately for low latency.
             setStakers(ranked);
-            setStakerBalances(Object.fromEntries(balances));
             setActivityLogs([...logs].reverse());
           }
+          // Fetch balances in background for only top entries.
+          void (async () => {
+            const balances = await Promise.all(
+              ranked.slice(0, 12).map(async (e) => {
+                try {
+                  const b = await publicClient.getBalance({ address: e.address as `0x${string}` });
+                  return [e.address, b] as const;
+                } catch {
+                  return [e.address, 0n] as const;
+                }
+              })
+            );
+            if (!cancelled) setStakerBalances(Object.fromEntries(balances));
+          })();
 
           // Try to build time-series chart from logs
           try {
@@ -255,28 +259,18 @@ export default function EventPage() {
               a.blockNumber !== b.blockNumber ? Number(a.blockNumber - b.blockNumber) : a.logIndex - b.logIndex
             );
             const outcomeCount = event.outcomes.length;
-            const blocksNeedingTime = [...new Set(sorted.filter((l) => !l.timestamp).map((l) => l.blockNumber))];
-            const blockTimes = new Map<string, number>();
-            await Promise.all(
-              blocksNeedingTime.slice(0, 20).map(async (bn) => {
-                try {
-                  const bl = await publicClient.getBlock({ blockNumber: bn });
-                  blockTimes.set(String(bn), Number(bl.timestamp));
-                } catch {
-                  blockTimes.set(String(bn), 0);
-                }
-              })
-            );
             const pools = new Array(outcomeCount).fill(0n);
             let total = 0n;
             const pts: { time: number; [k: string]: number }[] = [];
-            for (const log of sorted) {
+            const fallbackStart = Math.floor(Date.now() / 1000) - Math.max(sorted.length, 2) * 30;
+            for (let idx = 0; idx < sorted.length; idx++) {
+              const log = sorted[idx];
               const outIdx = log.outcome;
               if (outIdx >= 0 && outIdx < pools.length) {
                 pools[outIdx] += log.amount;
                 total += log.amount;
               }
-              const t = log.timestamp ? Number(log.timestamp) : blockTimes.get(String(log.blockNumber)) ?? 0;
+              const t = log.timestamp ? Number(log.timestamp) : fallbackStart + idx * 30;
               if (t > 0) {
                 const pcts: { time: number; [k: string]: number } = { time: t };
                 event.outcomes.forEach((_, i) => {
@@ -307,6 +301,7 @@ export default function EventPage() {
           if (!cancelled) {
             setActivityLogs(contractActivity);
             setStakers([]);
+            setStakerBalances({});
           }
         }
       } catch (err) {

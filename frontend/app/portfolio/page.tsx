@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useAccount, useBalance, usePublicClient, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useBalance, usePublicClient, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { format } from "date-fns";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -56,6 +56,20 @@ export default function PortfolioPage() {
 
   const { data: claimHash, writeContract: claimPayout, isPending: isClaiming } = useWriteContract();
   const { isLoading: isClaimConfirming, isSuccess: claimSuccess } = useWaitForTransactionReceipt({ hash: claimHash });
+  const { data: userStats } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "getUserStats",
+    args: [address || "0x0000000000000000000000000000000000000000"],
+    query: { enabled: !!address, refetchInterval: 15000 },
+  });
+  const { data: referralStats } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "getReferralStats",
+    args: [address || "0x0000000000000000000000000000000000000000"],
+    query: { enabled: !!address, refetchInterval: 15000 },
+  });
 
   useEffect(() => {
     if (claimSuccess && claimHash) {
@@ -193,7 +207,7 @@ export default function PortfolioPage() {
 
   if (!isConnected) {
     return (
-      <div className="min-h-screen bg-black text-white">
+      <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
         <Navbar />
         <main className="max-w-4xl mx-auto px-4 py-12">
           <p className="text-center text-neutral-400">Connect your wallet to view your portfolio.</p>
@@ -203,23 +217,23 @@ export default function PortfolioPage() {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <Navbar />
       <main className="max-w-4xl mx-auto px-4 py-8">
         <ContractWarning />
         <div className="mb-8">
-          <h1 className="text-2xl font-semibold text-white font-heading">Portfolio</h1>
+          <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100 font-heading">Portfolio</h1>
           <p className="text-sm text-neutral-400 mt-1">Your stakes and results</p>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-4 mb-8">
           <div className="bg-white/5 border border-white/10 rounded-lg p-4">
             <p className="text-xs text-neutral-400 uppercase tracking-wider">Balance</p>
-            <p className="text-xl font-semibold text-white mt-1">{balance ? formatEther(balance.value) : "0"} POL</p>
+            <p className="text-xl font-semibold text-gray-900 dark:text-white mt-1">{balance ? formatEther(balance.value) : "0"} POL</p>
           </div>
           <div className="bg-white/5 border border-white/10 rounded-lg p-4">
             <p className="text-xs text-neutral-400 uppercase tracking-wider">Staked</p>
-            <p className="text-xl font-semibold text-white mt-1">{formatEther(summary.totalStaked)} POL</p>
+            <p className="text-xl font-semibold text-gray-900 dark:text-white mt-1">{formatEther(summary.totalStaked)} POL</p>
           </div>
           <div className="bg-white/5 border border-white/10 rounded-lg p-4">
             <p className="text-xs text-amber-400 uppercase tracking-wider">Claimable</p>
@@ -227,7 +241,19 @@ export default function PortfolioPage() {
           </div>
           <div className="bg-white/5 border border-white/10 rounded-lg p-4">
             <p className="text-xs text-neutral-400 uppercase tracking-wider">Open / Won / Lost</p>
-            <p className="text-xl font-semibold text-white mt-1">{summary.open} / {summary.won} / {summary.lost}</p>
+            <p className="text-xl font-semibold text-gray-900 dark:text-white mt-1">{summary.open} / {summary.won} / {summary.lost}</p>
+          </div>
+          <div className="bg-white/5 border border-white/10 rounded-lg p-4">
+            <p className="text-xs text-neutral-400 uppercase tracking-wider">My Points</p>
+            <p className="text-xl font-semibold text-gray-900 dark:text-white mt-1">
+              {Array.isArray(userStats) ? (userStats[1] as bigint).toString() : "0"}
+            </p>
+          </div>
+          <div className="bg-white/5 border border-white/10 rounded-lg p-4">
+            <p className="text-xs text-neutral-400 uppercase tracking-wider">Referral Pts / Users</p>
+            <p className="text-xl font-semibold text-gray-900 dark:text-white mt-1">
+              {Array.isArray(referralStats) ? (referralStats[1] as bigint).toString() : "0"} / {Array.isArray(referralStats) ? Number(referralStats[2] as bigint) : 0}
+            </p>
           </div>
         </div>
 
@@ -258,7 +284,7 @@ export default function PortfolioPage() {
               <div key={event.id} className="bg-white/5 border border-white/10 rounded-xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <Link href={`/event/${event.id}`} className="text-white font-semibold hover:text-orange-400 transition-colors">
+                    <Link href={`/event/${event.id}`} className="text-gray-900 dark:text-white font-semibold hover:text-orange-400 transition-colors">
                       {event.title}
                     </Link>
                     <p className="text-xs text-neutral-500 mt-1">Ends {format(Number(event.endTime) * 1000, "PPp")}</p>
@@ -285,7 +311,7 @@ export default function PortfolioPage() {
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
                   <div>
                     <p className="text-neutral-500 text-xs">Staked</p>
-                    <p className="text-white font-medium">{formatEther(event.totalStaked)} POL</p>
+                    <p className="text-gray-900 dark:text-white font-medium">{formatEther(event.totalStaked)} POL</p>
                   </div>
                   <div>
                     <p className="text-neutral-500 text-xs">Outcomes</p>
