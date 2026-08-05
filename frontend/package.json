@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "gen:sports": "node scripts/generate-sports.mjs"
   },
   "dependencies": {
     "next": "14.2.0",
@@ -32,4 +33,3 @@
     "eslint-config-next": "14.2.0"
   }
 }
-

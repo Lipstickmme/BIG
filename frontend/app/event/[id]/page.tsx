@@ -105,6 +105,16 @@ export default function EventPage() {
   const { data: resolveHash, writeContract: resolveEvent, isPending: isResolving, error: resolveError } = useWriteContract();
   const { isLoading: isResolveConfirming, isSuccess: resolveSuccess, error: resolveTxError } = useWaitForTransactionReceipt({ hash: resolveHash });
 
+  // V5 settles in two steps: a resolver proposes, a dispute window runs, then anyone can
+  // finalise. `resolutions` carries that state.
+  const { data: resolution, refetch: refetchResolution } = useReadContract({
+    address: CONTRACT_ADDRESS,
+    abi: BIG_MARKET_ABI,
+    functionName: "getResolution",
+    args: [eventId],
+    query: { enabled: isValidContractAddress() },
+  });
+
   useEffect(() => {
     if (betError) {
       alert(sanitizeErrorMessage(betError));
@@ -167,15 +177,16 @@ export default function EventPage() {
 
   useEffect(() => {
     if (resolveSuccess && resolveHash) {
-      setSuccessToast({ 
-        message: "✅ Event resolved! Winners can now claim their payouts!", 
-        txHash: resolveHash 
+      setSuccessToast({
+        message: "✅ Result submitted! Payouts open once the dispute window closes.",
+        txHash: resolveHash,
       });
+      refetchResolution();
       setTimeout(() => {
         window.location.reload();
       }, 3000);
     }
-  }, [resolveSuccess, resolveHash]);
+  }, [resolveSuccess, resolveHash, refetchResolution]);
 
   // Build chart from current contract state (always works)
   useEffect(() => {
@@ -384,19 +395,44 @@ export default function EventPage() {
     });
   };
 
-  const handleResolve = () => {
+  const handlePropose = () => {
     if (!isOwner) {
-      alert("Only owner can resolve events");
+      alert("Only a resolver can propose a result");
       return;
     }
 
     resolveEvent({
       address: CONTRACT_ADDRESS,
       abi: BIG_MARKET_ABI,
-      functionName: "resolveEvent",
+      functionName: "proposeResolution",
       args: [eventId, BigInt(winningOutcome)],
     });
   };
+
+  // Finalising is permissionless once the dispute window has passed — anyone can push a
+  // settled market over the line, so payouts do not depend on the operator coming back.
+  const handleFinalize = () => {
+    resolveEvent({
+      address: CONTRACT_ADDRESS,
+      abi: BIG_MARKET_ABI,
+      functionName: "finalizeResolution",
+      args: [eventId],
+    });
+  };
+
+  // 0 None, 1 Proposed, 2 Disputed, 3 Final — mirrors BigMarketV5.ResolutionState.
+  const resolutionData = resolution as
+    | {
+        winningOutcome: bigint;
+        finalizeAfter: bigint;
+        state: number;
+      }
+    | undefined;
+  const resolutionState = Number(resolutionData?.state ?? 0);
+  const proposedOutcome = Number(resolutionData?.winningOutcome ?? 0n);
+  const disputeSecondsLeft = resolutionData
+    ? Math.max(0, Number(resolutionData.finalizeAfter) - Math.floor(Date.now() / 1000))
+    : 0;
 
   const totalUserBet = userBets.reduce((sum, bet) => sum + bet, 0n);
   const winningOutcomeIndex = Number(event.winningOutcome);
@@ -865,10 +901,44 @@ export default function EventPage() {
                 </div>
               )}
 
-              {/* Resolve Event - Owner Only */}
-              {isOwner === true && !event.resolved && (
+              {/* Pending resolution — visible to everyone, since anyone can finalize. */}
+              {!event.resolved && resolutionState === 1 && (
                 <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
-                  <h3 className="text-sm font-semibold mb-3 text-gray-900 dark:text-gray-100">Resolve Event</h3>
+                  <h3 className="text-sm font-semibold mb-2 text-gray-900 dark:text-gray-100">Result proposed</h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">
+                    <span className="font-medium">{event.outcomes[proposedOutcome] ?? "—"}</span> has been
+                    proposed as the winner. Payouts open once the dispute window closes.
+                  </p>
+                  {disputeSecondsLeft > 0 ? (
+                    <p className="text-xs text-yellow-700 dark:text-yellow-300">
+                      Dispute window closes in {Math.ceil(disputeSecondsLeft / 60)} minutes.
+                    </p>
+                  ) : (
+                    <button
+                      onClick={handleFinalize}
+                      disabled={isResolving || isResolveConfirming}
+                      className="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+                    >
+                      {isResolving || isResolveConfirming ? "Finalizing..." : "Finalize result"}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!event.resolved && resolutionState === 2 && (
+                <div className="bg-white dark:bg-gray-800 border border-red-300 dark:border-red-800 rounded-lg p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold mb-2 text-red-600 dark:text-red-400">Result disputed</h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-400">
+                    A challenge was bonded against the proposed result. An admin has to settle it
+                    before payouts open.
+                  </p>
+                </div>
+              )}
+
+              {/* Propose a result - resolvers only */}
+              {isOwner === true && !event.resolved && resolutionState === 0 && (
+                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
+                  <h3 className="text-sm font-semibold mb-3 text-gray-900 dark:text-gray-100">Propose result</h3>
                   {Date.now() / 1000 < Number(event.endTime) ? (
                     <div className="mb-3 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
                       <p className="text-xs text-yellow-800 dark:text-yellow-200 font-medium mb-1">⚠️ Event has not ended yet</p>
@@ -893,11 +963,11 @@ export default function EventPage() {
                     ))}
                   </select>
                   <button
-                    onClick={handleResolve}
+                    onClick={handlePropose}
                     disabled={isResolving || isResolveConfirming || Date.now() / 1000 < Number(event.endTime)}
                     className="w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                   >
-                    {isResolving || isResolveConfirming ? "Resolving..." : Date.now() / 1000 < Number(event.endTime) ? "Wait for end time" : "Resolve Event"}
+                    {isResolving || isResolveConfirming ? "Proposing..." : Date.now() / 1000 < Number(event.endTime) ? "Wait for end time" : "Propose result"}
                   </button>
                   {Date.now() / 1000 >= Number(event.endTime) && (
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-2 text-center">

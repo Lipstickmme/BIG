@@ -26,10 +26,13 @@ export function Navbar() {
   const isOwner = !!(owner && address && typeof owner === "string" && owner.toLowerCase() === address.toLowerCase());
 
   const navItems: Array<{ href: string; label: string; tag?: string; external?: boolean; ownerOnly?: boolean }> = [
-    { href: "/create", label: "Create" },
+    { href: "/sports", label: "Sports" },
+    { href: "/casino/crash", label: "RugRush" },
+    { href: "/", label: "Predictions" },
+    { href: "/wallet", label: "Wallet" },
     { href: "/portfolio", label: "Portfolio" },
+    { href: "/create", label: "Create" },
     { href: "/whitelist", label: "Whitelist", ownerOnly: true },
-    { href: "https://www.gib.casino", label: "GIB Sports", tag: "Use VPN", external: true },
   ];
 
   const visible = navItems.filter((item) => !item.ownerOnly || isOwner);

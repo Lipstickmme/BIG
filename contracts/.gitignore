@@ -10,3 +10,6 @@ typechain-types/
 
 # Hardhat files
 .hardhat/
+
+# RugRush operator seed store — plaintext server seeds for unrevealed rounds.
+deployments/rugrush-seeds.json

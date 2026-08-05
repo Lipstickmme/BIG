@@ -1,5 +1,9 @@
 # Pre-Deployment Checklist
 
+> **Historical.** This describes BIG at the V1 prediction-market stage. The platform has
+> since gained an Azuro sportsbook, a crash game, fiat rails, and `BigMarketV5`. See
+> [`README.md`](./README.md) and [`GAP_ANALYSIS.md`](./GAP_ANALYSIS.md) for current state.
+
 Use this checklist to ensure everything is set up correctly before deploying.
 
 ## Smart Contract Setup

@@ -3,7 +3,7 @@ const path = require('path');
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  webpack: (config, { isServer }) => {
+  webpack: (config, { isServer, webpack }) => {
     config.resolve.fallback = { 
       fs: false, 
       net: false, 
@@ -18,7 +18,13 @@ const nextConfig = {
       '@react-native-async-storage/async-storage': path.resolve(__dirname, 'webpack/async-storage-stub.js'),
       'pino-pretty': path.resolve(__dirname, 'webpack/pino-pretty-stub.js'),
     };
-    
+
+    // RainbowKit's Base Account connector reaches @coinbase/cdp-sdk, which imports the
+    // x402 payment packages across several subpaths. They ship as optional peers and we
+    // do not use x402, but webpack treats a missing optional import as a hard error — so
+    // ignore the whole scope rather than chasing subpaths one at a time.
+    config.plugins.push(new webpack.IgnorePlugin({ resourceRegExp: /^@x402\// }));
+
     return config;
   },
   // Handle external resources

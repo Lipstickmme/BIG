@@ -6,10 +6,25 @@ export function Footer() {
   return (
     <footer className="mt-auto border-t border-white/10 bg-black py-6">
       <div className="max-w-7xl mx-auto px-4 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-6 text-sm text-neutral-400">
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-neutral-400">
           <Link href="/docs" className="hover:text-orange-400 transition-colors">
             Docs
           </Link>
+          <Link href="/fairness" className="hover:text-orange-400 transition-colors">
+            Provably fair
+          </Link>
+          <Link href="/account/vip" className="hover:text-orange-400 transition-colors">
+            VIP
+          </Link>
+          <Link
+            href="/account/responsible"
+            className="hover:text-orange-400 transition-colors"
+          >
+            Responsible gambling
+          </Link>
+          <span className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] font-semibold">
+            18+
+          </span>
         </div>
         <div className="flex items-center gap-5">
           <a
