@@ -5,9 +5,10 @@ import { useParams, useSearchParams } from "next/navigation";
 
 import { Betslip } from "@/components/betslip/Betslip";
 import { GameRow } from "@/components/sports/GameRow";
+import { FeedUnavailable } from "@/components/sports/FeedUnavailable";
 import { SportsSidebar } from "@/components/sports/SportsSidebar";
-import { useGames } from "@/hooks/useAzuro";
-import { type GameData, GameState, SPORT_BY_SLUG } from "@/lib/azuro";
+import { useAzuroChainId, useGames } from "@/hooks/useAzuro";
+import { type GameData, GameState, isFeedLive, SPORT_BY_SLUG } from "@/lib/azuro";
 import { getSportIcon } from "@/lib/sportIcons";
 
 export default function SportPage() {
@@ -17,6 +18,8 @@ export default function SportPage() {
   const leagueSlug = searchParams.get("league") ?? undefined;
   const [tab, setTab] = useState<GameState.Live | GameState.Prematch>(GameState.Prematch);
 
+  const chainId = useAzuroChainId();
+  const feedLive = isFeedLive(chainId);
   const sport = SPORT_BY_SLUG.get(sportSlug);
   const { data, isLoading } = useGames({
     state: tab,
@@ -84,7 +87,9 @@ export default function SportPage() {
             ))}
           </div>
 
-          {isLoading && (
+          {!feedLive && <FeedUnavailable chainId={chainId} />}
+
+          {feedLive && isLoading && (
             <div className="space-y-2" aria-busy>
               {Array.from({ length: 8 }).map((_, index) => (
                 <div
@@ -95,7 +100,7 @@ export default function SportPage() {
             </div>
           )}
 
-          {!isLoading && !byLeague.length && (
+          {feedLive && !isLoading && !byLeague.length && (
             <p className="rounded-xl border border-gray-200 p-8 text-center text-sm text-gray-500 dark:border-white/10 dark:text-neutral-400">
               No {tab === GameState.Live ? "in-play" : "upcoming"} events for this sport.
             </p>

@@ -80,13 +80,21 @@ On Chiliz, where bets settle in WCHZ but wallets hold native CHZ, wrapping is do
 
 ## Networks
 
-| Network | Chain ID | Gas | Bet token | Status |
-| --- | --- | --- | --- | --- |
-| Polygon | 137 | POL | USDT | mainnet |
-| Chiliz | 88 | CHZ | WCHZ | mainnet |
-| Base | 8453 | ETH | WETH | mainnet |
-| Polygon Amoy | 80002 | POL | USDT | testnet |
-| Chiliz Spicy | 88882 | CHZ | WCHZ | testnet |
+| Network | Chain ID | Gas | Bet token | Sportsbook | Markets + RugRush |
+| --- | --- | --- | --- | --- | --- |
+| **Polygon** | 137 | POL | USDT | ✅ live | ✅ |
+| Base | 8453 | ETH | WETH | ✅ live | ✅ |
+| Chiliz | 88 | CHZ | WCHZ | ❌ Azuro discontinued | ✅ |
+| Polygon Amoy | 80002 | POL | USDT | ✅ live | ✅ |
+| Chiliz Spicy | 88882 | CHZ | WCHZ | ❌ Azuro discontinued | ✅ |
+
+Azuro only still runs a feed on Polygon and Base — Gnosis, Chiliz and BSC are all tagged
+discontinued in their own toolkit. On a chain without a feed the book says so and offers to
+switch, rather than showing an empty fixture list.
+
+**Polygon is the recommended launch network**, because it is the only live chain that
+settles bets in a stablecoin: on Base the bet token is WETH, so an open bet is also an ETH
+position. Full reasoning in [`CHAIN_STRATEGY.md`](./CHAIN_STRATEGY.md).
 
 Testnets appear only when `NEXT_PUBLIC_SHOW_TESTNETS=true`.
 

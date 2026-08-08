@@ -220,7 +220,23 @@ the operator could withdraw everyone's money. The bankroll is now a shared pool 
 share-based deposits and withdrawals, exposure locked against unsettled rounds, and no
 owner drain.
 
-## 6. Chiliz
+## 6. Chains, and which one to launch on
+
+Only **Polygon** and **Base** still carry a live Azuro feed; Gnosis, Chiliz and BSC are all
+tagged `@deprecated ... is discontinued` in Azuro's own toolkit. The contracts stay
+deployed everywhere, which is the trap — a dead chain looks identical to a live one until
+the feed answers with nothing.
+
+That is now in the data: every chain carries a `feedStatus`, and the book renders an
+explicit notice with a switch-network prompt on a discontinued chain instead of an empty
+list. Before this, a bettor on Chiliz saw a blank board with no explanation.
+
+Recommendation is Polygon, because it is the only live chain settling bets in a stablecoin
+— on Base the bet token is WETH, so an open bet is also an ETH position, and a
+"share of house edge" is incoherent when the unit of account moves. See
+[`CHAIN_STRATEGY.md`](./CHAIN_STRATEGY.md).
+
+## 6a. Chiliz
 
 Azuro's own toolkit marks Chiliz deprecated. The contracts are deployed and the feed still
 answers for `ChilizWCHZ`, so it is kept as a first-class network here rather than dropped:

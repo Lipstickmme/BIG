@@ -4,13 +4,16 @@ import { useMemo, useState } from "react";
 
 import { Betslip } from "@/components/betslip/Betslip";
 import { GameRow } from "@/components/sports/GameRow";
+import { FeedUnavailable } from "@/components/sports/FeedUnavailable";
 import { SportsSidebar } from "@/components/sports/SportsSidebar";
-import { useGameSearch, useGames, useTopGames } from "@/hooks/useAzuro";
-import { GameState } from "@/lib/azuro";
+import { useAzuroChainId, useGameSearch, useGames, useTopGames } from "@/hooks/useAzuro";
+import { GameState, isFeedLive } from "@/lib/azuro";
 
 type Tab = "live" | "upcoming";
 
 export default function SportsbookPage() {
+  const chainId = useAzuroChainId();
+  const feedLive = isFeedLive(chainId);
   const [tab, setTab] = useState<Tab>("upcoming");
   const [search, setSearch] = useState("");
 
@@ -69,7 +72,9 @@ export default function SportsbookPage() {
             />
           </div>
 
-          {isLoading && (
+          {!feedLive && <FeedUnavailable chainId={chainId} />}
+
+          {feedLive && isLoading && (
             <div className="space-y-2" aria-busy>
               {Array.from({ length: 10 }).map((_, index) => (
                 <div
@@ -80,7 +85,7 @@ export default function SportsbookPage() {
             </div>
           )}
 
-          {!isLoading && !games.length && (
+          {feedLive && !isLoading && !games.length && (
             <p className="rounded-xl border border-gray-200 p-8 text-center text-sm text-gray-500 dark:border-white/10 dark:text-neutral-400">
               {search.trim().length >= 3
                 ? `Nothing matched "${search}".`
@@ -90,11 +95,13 @@ export default function SportsbookPage() {
             </p>
           )}
 
-          <div className="space-y-2">
-            {games.map((game) => (
-              <GameRow key={game.gameId} game={game} />
-            ))}
-          </div>
+          {feedLive && (
+            <div className="space-y-2">
+              {games.map((game) => (
+                <GameRow key={game.gameId} game={game} />
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="w-full shrink-0 lg:w-80">

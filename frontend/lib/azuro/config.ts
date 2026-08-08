@@ -4,10 +4,11 @@
 // carry the deployment addresses, the bet token, and the four service endpoints together.
 // Addresses are the protocol's own v3 deployments.
 //
-// Chiliz is included deliberately. Azuro's own toolkit marks it deprecated, but the
-// contracts are deployed and the feed still answers for `ChilizWCHZ`, and a fan-token chain
-// is the natural home for a sportsbook — so we keep it as a first-class network here and
-// gate it behind a flag rather than dropping it.
+// Only Polygon and Base still carry a live Azuro feed — Gnosis, Chiliz and BSC are all
+// tagged discontinued in Azuro's own toolkit. Chiliz is kept here anyway because the
+// prediction market and RugRush are ours and run on any chain; `feedStatus` marks where
+// the sportsbook half will not work, so the UI can say so instead of showing an empty
+// board. See CHAIN_STRATEGY.md for which chain to launch on and why.
 
 import { base, baseSepolia, chiliz, polygon, polygonAmoy, spicy } from "viem/chains";
 import type { Address, Chain } from "viem";
@@ -35,6 +36,22 @@ export type BetToken = {
   decimals: number;
 };
 
+/**
+ * Whether Azuro still runs a sportsbook feed on this chain.
+ *
+ * Azuro has deployed to more chains than it maintains: their own toolkit tags Gnosis,
+ * Chiliz and BSC `@deprecated ... is discontinued`, leaving Polygon and Base as the only
+ * live deployments. The contracts stay on-chain either way, so a discontinued chain looks
+ * identical to a working one right up until the feed answers with nothing.
+ *
+ * That has to live in the data. Without it the book renders an empty list on a dead chain
+ * and the bettor is left guessing whether there is genuinely nothing on tonight.
+ *
+ * Our own contracts — the prediction market and RugRush — do not touch Azuro, so they
+ * work on every chain here regardless of this flag.
+ */
+export type AzuroFeedStatus = "live" | "discontinued";
+
 export type ChainData = {
   chain: Chain;
   environment: Environment;
@@ -45,6 +62,8 @@ export type ChainData = {
   graphql: { bets: string };
   /** Testnets get the dev feed and are hidden from the default network picker. */
   isTestnet: boolean;
+  /** Whether Azuro still serves a sportsbook feed here. */
+  feedStatus: AzuroFeedStatus;
 };
 
 const PROD_API = "https://api.onchainfeed.org/api/v1/public";
@@ -81,6 +100,7 @@ export const polygonData: ChainData = {
   socket: PROD_SOCKET,
   graphql: { bets: betsSubgraph(polygon.id) },
   isTestnet: false,
+  feedStatus: "live",
 };
 
 export const polygonAmoyData: ChainData = {
@@ -100,6 +120,7 @@ export const polygonAmoyData: ChainData = {
   socket: DEV_SOCKET,
   graphql: { bets: betsSubgraph(polygonAmoy.id) },
   isTestnet: true,
+  feedStatus: "live",
 };
 
 export const baseData: ChainData = {
@@ -119,6 +140,7 @@ export const baseData: ChainData = {
   socket: PROD_SOCKET,
   graphql: { bets: betsSubgraph(base.id) },
   isTestnet: false,
+  feedStatus: "live",
 };
 
 export const baseSepoliaData: ChainData = {
@@ -138,6 +160,7 @@ export const baseSepoliaData: ChainData = {
   socket: DEV_SOCKET,
   graphql: { bets: betsSubgraph(baseSepolia.id) },
   isTestnet: true,
+  feedStatus: "live",
 };
 
 /** Chiliz Chain mainnet — bets settle in WCHZ. */
@@ -158,6 +181,7 @@ export const chilizData: ChainData = {
   socket: PROD_SOCKET,
   graphql: { bets: betsSubgraph(chiliz.id) },
   isTestnet: false,
+  feedStatus: "discontinued",
 };
 
 /** Chiliz Spicy testnet. */
@@ -178,6 +202,7 @@ export const spicyData: ChainData = {
   socket: DEV_SOCKET,
   graphql: { bets: betsSubgraph(spicy.id) },
   isTestnet: true,
+  feedStatus: "discontinued",
 };
 
 export const CHAINS_DATA = {
@@ -208,9 +233,25 @@ export const getChainData = (chainId: number): ChainData => {
   return data;
 };
 
+/** Does Azuro still serve a sportsbook feed on this chain? */
+export const isFeedLive = (chainId: number): boolean =>
+  CHAINS_DATA[chainId as AzuroChainId]?.feedStatus === "live";
+
+/** Chains with a working book, for "switch to a live network" prompts. */
+export const LIVE_FEED_CHAINS = AZURO_CHAIN_IDS.filter(
+  (id) => CHAINS_DATA[id].feedStatus === "live",
+);
+
 /**
- * Default network. Chiliz first when the operator opts in — the fan-token chain is the
- * differentiator for a sports product — otherwise Polygon, which has the deepest liquidity.
+ * Default network.
+ *
+ * Polygon unless the operator says otherwise: it is one of only two chains where Azuro
+ * still runs a feed, and the only one of those that settles bets in a stablecoin. On Base
+ * the bet token is WETH, so an open position moves with the price of ETH on top of the bet
+ * itself — see CHAIN_STRATEGY.md.
+ *
+ * Chiliz stays selectable, but only the prediction market and RugRush work there; Azuro's
+ * feed is discontinued. The UI says so rather than showing an empty book.
  */
 export const DEFAULT_CHAIN_ID: AzuroChainId =
   process.env.NEXT_PUBLIC_DEFAULT_CHAIN === "chiliz"

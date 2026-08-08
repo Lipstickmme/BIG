@@ -4,9 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { useNavigation } from "@/hooks/useAzuro";
+import { useAzuroChainId, useNavigation } from "@/hooks/useAzuro";
 import { SPORT_ICONS } from "@/lib/sportIcons";
-import type { SportHubSlug } from "@/lib/azuro";
+import { isFeedLive, type SportHubSlug } from "@/lib/azuro";
 
 /**
  * Sport navigation, built entirely from the protocol feed.
@@ -19,6 +19,7 @@ export function SportsSidebar() {
   const pathname = usePathname();
   const [hub, setHub] = useState<SportHubSlug>("sports");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const feedLive = isFeedLive(useAzuroChainId());
   const { data: sports, isLoading } = useNavigation(hub);
 
   const sorted = useMemo(
@@ -66,7 +67,10 @@ export function SportsSidebar() {
 
       {!isLoading && !sorted.length && (
         <p className="rounded-lg border border-gray-200 p-4 text-sm text-gray-500 dark:border-white/10 dark:text-neutral-400">
-          No open markets on this network right now.
+          {/* Don't blame an empty night when the feed is simply gone. */}
+          {feedLive
+            ? "No open markets on this network right now."
+            : "No feed on this network."}
         </p>
       )}
 

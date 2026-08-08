@@ -4,8 +4,14 @@ Everything below has been rehearsed end-to-end against a local chain — the dep
 the V4→V5 upgrade, and the RugRush round loop all run clean. What has **not** happened is
 a real deploy: that needs a funded key, which only you can hold.
 
-Spicy is the right first target. It is Chiliz's testnet, so the gas is free, the chain is
-the one the product is actually aimed at, and Azuro's `ChilizSpicyWCHZ` environment exists.
+Spicy is a good target for **the prediction market and RugRush** — free gas, and those are
+our own contracts, so they behave identically anywhere.
+
+> **The sportsbook will not work here.** Azuro tags Chiliz and Spicy discontinued in their
+> own toolkit; only Polygon and Base still carry a live feed. The app now says so on a dead
+> chain instead of showing an empty board. To exercise the Azuro half, use Polygon Amoy
+> (`--network amoy`, `NEXT_PUBLIC_DEFAULT_CHAIN=polygon`). See
+> [`CHAIN_STRATEGY.md`](./CHAIN_STRATEGY.md).
 
 ---
 
@@ -150,12 +156,14 @@ NEXT_PUBLIC_AFFILIATE_ADDRESS=<your wallet>
 npm run dev
 ```
 
-Wallets hold native CHZ but Azuro settles bets in WCHZ, so wrap on `/wallet` before the
-betslip will let you stake.
+Wallets hold native CHZ but the Azuro bet token is WCHZ, so `/wallet` wraps 1:1 — relevant
+only if you later point at a chain with a live feed.
 
 ---
 
 ## What will break first, and why
+
+_(Applies when you point at Polygon; on Spicy the book is off by design.)_
 
 **The sportsbook, on its first real request.** This is the honest weak point. The Azuro
 client was written from `Azuro-protocol/toolkit@6.4.0` source — endpoint paths, request
@@ -166,7 +174,8 @@ observed.** Field-level mismatches are likely, not hypothetical.
 Work through it in this order, because each step tells you something different:
 
 1. `/sports` empty → the feed request. Open the network tab; check the request against
-   `lib/azuro/feed.ts` and confirm `environment=ChilizSpicyWCHZ` is going up.
+   `lib/azuro/feed.ts` and confirm the right `environment` is going up (`PolygonUSDT`, or
+   `PolygonAmoyUSDT` on the testnet).
 2. Games listed but no prices → `getConditionsByGameIds`, or the grouping in
    `groupConditionsByMarket`. The API returns market and outcome titles directly, so if
    titles render and odds do not, it is the `outcome.odds` field name.
@@ -176,10 +185,8 @@ Work through it in this order, because each step tells you something different:
 4. Signature rejected → the EIP-712 payload. Compare `getBetTypedData` against
    `CLIENT_DATA_TYPES` field order; typed-data hashing is order-sensitive.
 
-Azuro also marks Chiliz deprecated in their toolkit. The contracts are deployed and the
-feed answers for `ChilizSpicyWCHZ`, but if the feed is simply empty for Spicy, that is
-worth checking before debugging your own code — try `NEXT_PUBLIC_DEFAULT_CHAIN=polygon`
-against Polygon mainnet to isolate whether the client works at all.
+None of that applies on Spicy, where the feed is discontinued outright — debug the Azuro
+client against Polygon Amoy or Polygon mainnet, not here.
 
 **RugRush should work immediately** — it depends on nothing external.
 
