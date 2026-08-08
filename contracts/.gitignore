@@ -13,3 +13,6 @@ typechain-types/
 
 # RugRush operator seed store — plaintext server seeds for unrevealed rounds.
 deployments/rugrush-seeds.json
+
+# Local scratch scripts, never part of the project.
+scripts/.scratch/
