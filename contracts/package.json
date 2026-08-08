@@ -13,7 +13,9 @@
     "test": "hardhat test",
     "upgrade-v5": "hardhat run scripts/upgrade-v5.ts",
     "deploy:rugrush": "hardhat run scripts/deploy-rugrush.ts",
-    "rugrush:operate": "hardhat run scripts/rugrush-operator.ts"
+    "rugrush:operate": "hardhat run scripts/rugrush-operator.ts",
+    "deploy:market": "hardhat run scripts/deploy-market.ts",
+    "rugrush:tune": "hardhat run scripts/rugrush-tune.ts"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^4.0.0",

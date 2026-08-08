@@ -221,9 +221,27 @@ answers for `ChilizWCHZ`, so it is kept as a first-class network here rather tha
 
 **Verified here:**
 
-- 25 contract tests pass (`npm test` in `contracts/`), including Solidity↔TypeScript
-  parity for the crash curve and rug derivation, and each stranded-funds fix.
+- 33 contract tests pass (`npm test` in `contracts/`), covering Solidity↔TypeScript parity
+  for the crash curve and rug derivation, each stranded-funds fix, and the V4→V5 upgrade
+  against a proxy holding live state.
+- The upgrade path is exercised on a populated V4 proxy — markets, bets across outcomes,
+  referrals, points, admins, a resolved event — and every slot is asserted to survive. A
+  deliberately layout-breaking contract is asserted to be *rejected*, so the check is
+  proven live rather than vacuous.
+- The full deploy path runs against a local node: market deploy, RugRush deploy, and the
+  operator driving real rounds with players buying in, selling, and settling on both the
+  won and rugged paths. Operator crash-recovery (revealing an orphaned round on restart)
+  is exercised too.
 - `tsc --noEmit` clean; `next build` succeeds across all 15 routes.
+
+**Found by that rehearsal, and fixed:** the shipped RugRush defaults seated exactly one
+player per round. A manual-sell player's worst case is the full table ceiling, which the
+contract reserves as exposure at buy-in — so a `maxPayout` at or above a round's exposure
+budget meant the first such player consumed all of it and everyone else got
+`Round is full`. The game would have looked deployed and been silently single-player.
+`deploy:rugrush` now derives the limits from the funded bankroll (10 players seated on the
+same 1 CHZ bankroll that previously seated 1), `rugrush:tune` re-sizes after any bankroll
+change, and both the degenerate case and the fix are pinned by tests.
 
 **Not verified here — and worth saying plainly:** `api.onchainfeed.org`,
 `thegraph.onchainfeed.org` and `gem.azuro.org` are all blocked by this environment's egress

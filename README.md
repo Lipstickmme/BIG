@@ -100,12 +100,21 @@ cp env.template .env          # PRIVATE_KEY, RPCs, explorer keys
 npm run compile
 npm test                      # 25 tests
 
-npm run deploy                # prediction market (first deploy)
-npm run upgrade-v5            # or upgrade an existing V4 proxy
-npm run deploy:rugrush        # crash game + seeds the bankroll
+npm run deploy:market         # prediction market, fresh chain (deploys V5 directly)
+npm run upgrade-v5            # or upgrade an existing V4 proxy in place
+npm run deploy:rugrush        # crash game, bankroll, and table limits
+npm run rugrush:tune          # re-size the table after a bankroll change
 ```
 
+`deploy:rugrush` sizes `maxPayout` from the bankroll it funds and `RUGRUSH_TARGET_SEATS`.
+That is load-bearing: a ceiling larger than a round's exposure budget lets the first
+player who skips auto-sell consume the whole budget, and everyone after them is turned
+away with `Round is full`.
+
 Deploy to a specific network with `--network polygon|chiliz|spicy|base|amoy`.
+
+> Deploying to Chiliz Spicy for the first time? [`DEPLOY_SPICY.md`](./DEPLOY_SPICY.md)
+> walks the whole path, including the table-sizing step that is easy to get wrong.
 
 The crash game needs a round operator running — the contract cannot drive itself:
 
@@ -144,7 +153,7 @@ contracts/
     BigMarketV5.sol           current — refunds, disputes, early exit, creator fees
     RugRush.sol               provably-fair crash
   scripts/                    deploy, upgrade, ABI copy, round operator
-  test/                       25 tests, incl. Solidity <-> TS fairness parity
+  test/                       33 tests: fairness parity, V4->V5 upgrade safety, table sizing
 
 frontend/
   lib/azuro/                  protocol client: config, feed, odds, bet, cashout, freebet, socket

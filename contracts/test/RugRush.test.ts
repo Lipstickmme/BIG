@@ -2,6 +2,8 @@ import { expect } from "chai";
 import { ethers, upgrades } from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 
+import { deriveLimits } from "../scripts/table-limits";
+
 const ONE = 10n ** 18n;
 const GROWTH_PER_TICK = 1011619440000000000n;
 const TICK_MS = 100n;
@@ -270,6 +272,91 @@ describe("RugRush", () => {
           value: ethers.parseEther("1"),
         }),
       ).to.be.revertedWith("Stake exceeds table limit");
+    });
+  });
+  describe("table sizing", () => {
+    /**
+     * Regression guard for a defect the unit tests could not see.
+     *
+     * The contract reserves a manual-sell player's worst case — the full table ceiling —
+     * as exposure the moment they buy in. With the contract's own default `maxPayout`
+     * against a modest bankroll, the first such player consumes the entire round budget
+     * and everyone after them is turned away with "Round is full". The game looks
+     * deployed and is silently single-player.
+     *
+     * `deriveLimits` is what the deploy script uses to size the table instead. These
+     * assert it actually seats the number of players it claims to.
+     */
+    const seatPlayers = async (rugRush: any, signers: any[], stake: bigint) => {
+      await rugRush.commitRound(ethers.keccak256(ethers.zeroPadValue("0x77", 32)), "seats");
+      const roundId = (await rugRush.roundCount()) - 1n;
+      let seated = 0;
+
+      for (const signer of signers) {
+        try {
+          // No auto-sell target: the worst case for exposure.
+          await rugRush.connect(signer).buyIn(roundId, 0, { value: stake });
+          seated++;
+        } catch {
+          break;
+        }
+      }
+
+      return seated;
+    };
+
+    it("seats only one player when the ceiling exceeds the round's exposure budget", async () => {
+      // The failure needs maxPayout >= 20% of bankroll, which is the shape the deploy
+      // script produced: a 1 ETH bankroll against the contract's 10 ETH default ceiling.
+      const [owner] = await ethers.getSigners();
+      const RugRush = await ethers.getContractFactory("RugRush");
+      const rugRush = await upgrades.deployProxy(RugRush, [owner.address], {
+        kind: "uups",
+        initializer: "initialize",
+      });
+      await rugRush.waitForDeployment();
+      await rugRush.fundBankroll({ value: ethers.parseEther("1") });
+
+      // tableMaxPayout collapses onto the exposure cap, so one player consumes all of it.
+      expect(await rugRush.tableMaxPayout()).to.equal(ethers.parseEther("0.2"));
+
+      const signers = (await ethers.getSigners()).slice(1, 12);
+      const seated = await seatPlayers(rugRush, signers, ethers.parseEther("0.01"));
+
+      expect(seated).to.equal(1, "this is the degenerate case the deploy script must avoid");
+    });
+
+    it("seats many players on the same bankroll once limits are derived", async () => {
+      const [owner] = await ethers.getSigners();
+      const RugRush = await ethers.getContractFactory("RugRush");
+      const rugRush = await upgrades.deployProxy(RugRush, [owner.address], {
+        kind: "uups",
+        initializer: "initialize",
+      });
+      await rugRush.waitForDeployment();
+      await rugRush.fundBankroll({ value: ethers.parseEther("1") });
+
+      // Same 1 ETH bankroll as above — only the limits differ.
+      const limits = deriveLimits(await rugRush.bankroll(), 8);
+      await rugRush.setLimits(limits.minStake, limits.maxStake, limits.maxPayout);
+
+      const signers = (await ethers.getSigners()).slice(1, 12);
+      const seated = await seatPlayers(rugRush, signers, limits.maxStake);
+
+      expect(seated).to.be.gte(8, `expected at least 8 seats, got ${seated}`);
+    });
+
+    it("keeps the derived limits internally consistent", () => {
+      for (const bankroll of [1n, 10n, 500n].map((n) => n * 10n ** 18n)) {
+        for (const seats of [1, 4, 8, 25]) {
+          const limits = deriveLimits(bankroll, seats);
+
+          // setLimits enforces exactly these invariants.
+          expect(limits.minStake).to.be.gt(0n);
+          expect(limits.maxStake).to.be.gte(limits.minStake);
+          expect(limits.maxPayout).to.be.gte(limits.maxStake);
+        }
+      }
     });
   });
 });

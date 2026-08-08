@@ -3,9 +3,23 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { deploymentDir, nativeSymbol, networkName } from "./networks";
+import { deriveLimits } from "./table-limits";
 
 /** Bankroll to seed the table with, in native units. Override with RUGRUSH_BANKROLL. */
 const DEFAULT_BANKROLL = "1.0";
+
+/**
+ * How many players the table should seat per round. Override with RUGRUSH_TARGET_SEATS.
+ *
+ * This is what sizes `maxPayout`, and it is not cosmetic. A player who sets no auto-sell
+ * target could ride the curve to the table ceiling, so the contract reserves that whole
+ * amount as exposure the moment they buy in. Leave `maxPayout` at the contract default
+ * against a small bankroll and the first such player consumes the entire round budget:
+ * every later buy-in reverts with "Round is full" and the game is quietly single-player.
+ *
+ * So pick the seat count, then derive the ceiling from the bankroll.
+ */
+const DEFAULT_TARGET_SEATS = 8;
 
 async function main() {
   const [deployer] = await ethers.getSigners();
@@ -47,6 +61,25 @@ async function main() {
   } else {
     console.log("\nSkipping bankroll funding — deployer balance is too low.");
     console.log("Fund it later with fundBankroll(), or no stake will be accepted.");
+  }
+
+  // Size the table to the bankroll actually funded. Run scripts/rugrush-tune.ts again
+  // after topping the bankroll up, or the table stays as small as it was on day one.
+  const funded = await rugRush.bankroll();
+
+  if (funded > 0n) {
+    const seats = Number(process.env.RUGRUSH_TARGET_SEATS ?? DEFAULT_TARGET_SEATS);
+    const limits = deriveLimits(funded, seats);
+
+    console.log(`\nSizing the table for ~${seats} players per round...`);
+    await (
+      await rugRush.setLimits(limits.minStake, limits.maxStake, limits.maxPayout)
+    ).wait();
+
+    console.log("  round exposure cap", ethers.formatEther(limits.exposureCap), symbol);
+    console.log("  max win           ", ethers.formatEther(limits.maxPayout), symbol);
+    console.log("  max stake         ", ethers.formatEther(limits.maxStake), symbol);
+    console.log("  min stake         ", ethers.formatEther(limits.minStake), symbol);
   }
 
   const dir = deploymentDir();
