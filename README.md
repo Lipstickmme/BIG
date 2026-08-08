@@ -54,6 +54,12 @@ The token's name, ticker and badges come from the round's **public commit hash**
 from the secret seed — so none of the flavour leaks where the rug lands, and the UI says
 so.
 
+The bankroll is a **shared liquidity pool**, not the operator's float: anyone can
+`deposit()` for shares and earn the house edge in proportion, exposure is locked while a
+round is live, and there is no owner drain. Modelled on Azuro's LP — see
+[`AZURO_LIQUIDITY.md`](./AZURO_LIQUIDITY.md) for why we could not use Azuro's actual
+liquidity for a custom game.
+
 ### Wallet — fiat in and out
 
 Provider-agnostic on-ramp and off-ramp (Transak, MoonPay, Mercuryo). Money arrives as the
@@ -103,7 +109,7 @@ npm test                      # 25 tests
 npm run deploy:market         # prediction market, fresh chain (deploys V5 directly)
 npm run upgrade-v5            # or upgrade an existing V4 proxy in place
 npm run deploy:rugrush        # crash game, bankroll, and table limits
-npm run rugrush:tune          # re-size the table after a bankroll change
+npm run rugrush:tune          # re-size the table after a liquidity change
 ```
 
 `deploy:rugrush` sizes `maxPayout` from the bankroll it funds and `RUGRUSH_TARGET_SEATS`.
@@ -153,7 +159,7 @@ contracts/
     BigMarketV5.sol           current — refunds, disputes, early exit, creator fees
     RugRush.sol               provably-fair crash
   scripts/                    deploy, upgrade, ABI copy, round operator
-  test/                       33 tests: fairness parity, V4->V5 upgrade safety, table sizing
+  test/                       40 tests: fairness parity, upgrade safety, table sizing, LP
 
 frontend/
   lib/azuro/                  protocol client: config, feed, odds, bet, cashout, freebet, socket

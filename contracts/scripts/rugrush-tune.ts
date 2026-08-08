@@ -31,7 +31,7 @@ async function main() {
   const bankroll = await rugRush.bankroll();
 
   if (bankroll === 0n) {
-    throw new Error("Bankroll is empty. Fund it with fundBankroll() before tuning.");
+    throw new Error("Bankroll is empty. Fund it with deposit() before tuning.");
   }
 
   const seats = Number(process.env.RUGRUSH_TARGET_SEATS ?? 8);

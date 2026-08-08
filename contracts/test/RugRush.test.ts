@@ -66,7 +66,7 @@ const deploy = async () => {
     initializer: "initialize",
   });
   await rugRush.waitForDeployment();
-  await rugRush.fundBankroll({ value: ethers.parseEther("500") });
+  await rugRush.deposit({ value: ethers.parseEther("500") });
 
   return { rugRush, owner, alice, bob };
 };
@@ -261,7 +261,7 @@ describe("RugRush", () => {
         initializer: "initialize",
       });
       await rugRush.waitForDeployment();
-      await rugRush.fundBankroll({ value: ethers.parseEther("1") });
+      await rugRush.deposit({ value: ethers.parseEther("1") });
 
       await rugRush.commitRound(ethers.keccak256(ethers.zeroPadValue("0x05", 32)), "c");
 
@@ -315,7 +315,7 @@ describe("RugRush", () => {
         initializer: "initialize",
       });
       await rugRush.waitForDeployment();
-      await rugRush.fundBankroll({ value: ethers.parseEther("1") });
+      await rugRush.deposit({ value: ethers.parseEther("1") });
 
       // tableMaxPayout collapses onto the exposure cap, so one player consumes all of it.
       expect(await rugRush.tableMaxPayout()).to.equal(ethers.parseEther("0.2"));
@@ -334,7 +334,7 @@ describe("RugRush", () => {
         initializer: "initialize",
       });
       await rugRush.waitForDeployment();
-      await rugRush.fundBankroll({ value: ethers.parseEther("1") });
+      await rugRush.deposit({ value: ethers.parseEther("1") });
 
       // Same 1 ETH bankroll as above — only the limits differ.
       const limits = deriveLimits(await rugRush.bankroll(), 8);
@@ -357,6 +357,165 @@ describe("RugRush", () => {
           expect(limits.maxPayout).to.be.gte(limits.maxStake);
         }
       }
+    });
+  });
+  describe("liquidity pool", () => {
+    /**
+     * The bankroll is a shared pool, not the operator's float. These pin the properties
+     * that makes true — including two the previous owner-only bankroll got wrong: money
+     * put in was unrecoverable, and the owner could take all of it.
+     */
+    const freshTable = async () => {
+      const [owner, alice, bob] = await ethers.getSigners();
+      const RugRush = await ethers.getContractFactory("RugRush");
+      const rugRush = await upgrades.deployProxy(RugRush, [owner.address], {
+        kind: "uups",
+        initializer: "initialize",
+      });
+      await rugRush.waitForDeployment();
+
+      return { rugRush, owner, alice, bob };
+    };
+
+    it("returns a provider's deposit when nothing has been played", async () => {
+      const { rugRush, alice } = await freshTable();
+      const amount = ethers.parseEther("10");
+
+      await rugRush.connect(alice).deposit({ value: amount });
+      const minted = await rugRush.shares(alice.address);
+      expect(minted).to.be.gt(0n);
+
+      const before = await ethers.provider.getBalance(alice.address);
+      const tx = await rugRush.connect(alice).withdraw(minted);
+      const receipt = await tx.wait();
+      const after = await ethers.provider.getBalance(alice.address);
+
+      // Rounding from the virtual share/wei offset costs at most a wei.
+      const returned = after - before + receipt!.gasUsed * receipt!.gasPrice;
+      expect(amount - returned).to.be.lte(1n);
+    });
+
+    it("splits winnings and losses between providers in proportion", async () => {
+      const { rugRush, alice, bob } = await freshTable();
+
+      await rugRush.connect(alice).deposit({ value: ethers.parseEther("30") });
+      await rugRush.connect(bob).deposit({ value: ethers.parseEther("10") });
+
+      // The house wins: a player buys in and rides past the rug.
+      const clientSeed = "lp";
+      const roundId = 0n;
+      const serverSeed = seedRuggingAbove(clientSeed, roundId, 1.0);
+      const [, , , player] = await ethers.getSigners();
+
+      await rugRush.commitRound(ethers.keccak256(serverSeed), clientSeed);
+      await rugRush
+        .connect(player)
+        .buyIn(roundId, ethers.parseEther("1000000"), { value: ethers.parseEther("1") });
+      await rugRush.startRound(roundId);
+      await rugRush.revealRound(roundId, serverSeed);
+      await rugRush.connect(player).settle(roundId);
+
+      // The lost stake is now pool profit, split 3:1.
+      expect(await rugRush.bankroll()).to.equal(ethers.parseEther("41"));
+
+      const aliceShares = await rugRush.shares(alice.address);
+      const bobShares = await rugRush.shares(bob.address);
+
+      const aliceValue = (aliceShares * (await rugRush.bankroll())) / (await rugRush.totalShares());
+      const bobValue = (bobShares * (await rugRush.bankroll())) / (await rugRush.totalShares());
+
+      // Alice put in 3x what Bob did, so she takes 3x the profit.
+      expect(aliceValue - ethers.parseEther("30")).to.be.closeTo(
+        ethers.parseEther("0.75"),
+        ethers.parseEther("0.01"),
+      );
+      expect(bobValue - ethers.parseEther("10")).to.be.closeTo(
+        ethers.parseEther("0.25"),
+        ethers.parseEther("0.01"),
+      );
+    });
+
+    it("prices a later provider off the pool's current value", async () => {
+      const { rugRush, alice, bob } = await freshTable();
+
+      await rugRush.connect(alice).deposit({ value: ethers.parseEther("10") });
+      // The pool doubles through a donation.
+      await rugRush.connect(alice).donate({ value: ethers.parseEther("10") });
+
+      await rugRush.connect(bob).deposit({ value: ethers.parseEther("10") });
+
+      // Bob paid double the price per share, so he owns a third of the pool, not half.
+      const total = await rugRush.totalShares();
+      const bobShares = await rugRush.shares(bob.address);
+
+      expect(Number(bobShares) / Number(total)).to.be.closeTo(1 / 3, 0.01);
+    });
+
+    it("refuses to withdraw liquidity locked by an open round", async () => {
+      const { rugRush, alice } = await freshTable();
+      await rugRush.connect(alice).deposit({ value: ethers.parseEther("1") });
+
+      const limits = deriveLimits(await rugRush.bankroll(), 8);
+      await rugRush.setLimits(limits.minStake, limits.maxStake, limits.maxPayout);
+
+      const [, , , player] = await ethers.getSigners();
+      await rugRush.commitRound(ethers.keccak256(ethers.zeroPadValue("0x99", 32)), "lock");
+      await rugRush.connect(player).buyIn(0, 0, { value: limits.maxStake });
+
+      expect(await rugRush.totalLocked()).to.be.gt(0n);
+      expect(await rugRush.availableLiquidity()).to.be.lt(await rugRush.bankroll());
+
+      // The whole stake is no longer free, so a full exit must fail.
+      await expect(
+        rugRush.connect(alice).withdraw(await rugRush.shares(alice.address)),
+      ).to.be.revertedWith("Liquidity is locked by open rounds");
+    });
+
+    it("frees the locked liquidity once the round is settled", async () => {
+      const { rugRush, alice } = await freshTable();
+      await rugRush.connect(alice).deposit({ value: ethers.parseEther("1") });
+
+      const limits = deriveLimits(await rugRush.bankroll(), 8);
+      await rugRush.setLimits(limits.minStake, limits.maxStake, limits.maxPayout);
+
+      const [, , , player] = await ethers.getSigners();
+      const serverSeed = seedRuggingAbove("free", 0n, 1.0);
+      await rugRush.commitRound(ethers.keccak256(serverSeed), "free");
+      await rugRush.connect(player).buyIn(0, 0, { value: limits.maxStake });
+      await rugRush.startRound(0);
+      await rugRush.revealRound(0, serverSeed);
+
+      // Reveal alone must not free it — the pool may still owe a winner.
+      expect(await rugRush.totalLocked()).to.be.gt(0n);
+
+      await rugRush.connect(player).settle(0);
+
+      expect(await rugRush.totalLocked()).to.equal(0n);
+      expect(await rugRush.availableLiquidity()).to.equal(await rugRush.bankroll());
+      await expect(rugRush.connect(alice).withdraw(await rugRush.shares(alice.address))).to.not
+        .be.reverted;
+    });
+
+    it("gives the owner no way to take the pool", async () => {
+      const { rugRush, owner, alice } = await freshTable();
+      await rugRush.connect(alice).deposit({ value: ethers.parseEther("5") });
+
+      // The owner holds no shares, so there is nothing for them to redeem.
+      expect(await rugRush.shares(owner.address)).to.equal(0n);
+      await expect(rugRush.connect(owner).withdraw(1n)).to.be.revertedWith(
+        "Insufficient shares",
+      );
+
+      // And no owner-only drain exists any more.
+      expect((rugRush as any).withdrawBankroll).to.equal(undefined);
+    });
+
+    it("rejects a bare transfer rather than silently swallowing it", async () => {
+      const { rugRush, alice } = await freshTable();
+
+      await expect(
+        alice.sendTransaction({ to: await rugRush.getAddress(), value: 1n }),
+      ).to.be.revertedWith("Use deposit or donate");
     });
   });
 });

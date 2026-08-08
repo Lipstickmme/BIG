@@ -55,12 +55,12 @@ async function main() {
 
   if (balance > bankroll * 2n) {
     console.log(`\nFunding bankroll with ${ethers.formatEther(bankroll)} ${symbol}...`);
-    const tx = await rugRush.fundBankroll({ value: bankroll });
+    const tx = await rugRush.deposit({ value: bankroll });
     await tx.wait();
     console.log("Bankroll funded.");
   } else {
     console.log("\nSkipping bankroll funding — deployer balance is too low.");
-    console.log("Fund it later with fundBankroll(), or no stake will be accepted.");
+    console.log("Fund it later with deposit(), or no stake will be accepted.");
   }
 
   // Size the table to the bankroll actually funded. Run scripts/rugrush-tune.ts again

@@ -116,6 +116,27 @@ contract RugRush is
     /// @notice Seconds the operator has to reveal before a round can be voided.
     uint64 public revealWindow;
 
+    // -- Liquidity ------------------------------------------------------------------
+    //
+    // The bankroll is a shared pool, not the operator's float. Anyone can back the game
+    // and take a proportional cut of what it wins or loses, which is the same shape as
+    // Azuro's LP: liquidity providers earn the house edge, the operator does not have to
+    // fund the table alone, and — importantly — the operator cannot walk off with it.
+
+    /// @notice Total LP shares outstanding.
+    uint256 public totalShares;
+    /// @notice LP shares per provider.
+    mapping(address => uint256) public shares;
+    /**
+     * @notice Liquidity reserved against rounds that have not fully settled.
+     *
+     * Withdrawals cannot touch this. Without it a provider could exit mid-round and leave
+     * the pool unable to pay a win it had already accepted the exposure for.
+     */
+    uint256 public totalLocked;
+    /// @notice Positions still to settle per round; the round's exposure unlocks at zero.
+    mapping(uint256 => uint256) public unsettledPositions;
+
     event RoundCommitted(uint256 indexed roundId, bytes32 serverSeedHash, string clientSeed);
     event RoundStarted(uint256 indexed roundId, uint64 startedAt, uint64 revealDeadline);
     event BetPlaced(uint256 indexed roundId, address indexed player, uint128 stake, uint256 autoSellX18);
@@ -123,8 +144,9 @@ contract RugRush is
     event RoundRevealed(uint256 indexed roundId, bytes32 serverSeed, uint256 rugX18);
     event RoundVoided(uint256 indexed roundId);
     event Settled(uint256 indexed roundId, address indexed player, uint256 payout, bool won);
-    event BankrollFunded(address indexed from, uint256 amount);
-    event BankrollWithdrawn(address indexed to, uint256 amount);
+    event LiquidityAdded(address indexed provider, uint256 amount, uint256 sharesMinted);
+    event LiquidityRemoved(address indexed provider, uint256 amount, uint256 sharesBurned);
+    event Donated(address indexed from, uint256 amount);
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
@@ -248,7 +270,13 @@ contract RugRush is
         uint256 exposure = worstCase - msg.value;
         uint256 cap = (bankroll * MAX_ROUND_EXPOSURE_BPS) / 10000;
         require(roundExposure[roundId] + exposure <= cap, "Round is full");
+        // Solvency: the pool must be able to cover everything it has committed across all
+        // open rounds at once, not just this one.
+        require(totalLocked + exposure <= bankroll, "Insufficient free liquidity");
+
         roundExposure[roundId] += exposure;
+        totalLocked += exposure;
+        unsettledPositions[roundId] += 1;
 
         positions[roundId][msg.sender] = Position({
             stake: uint128(msg.value),
@@ -341,6 +369,7 @@ contract RugRush is
         );
 
         position.settled = true;
+        _releaseExposure(roundId);
 
         // A voided round returns every stake untouched.
         if (round.state == RoundState.Voided) {
@@ -354,7 +383,7 @@ contract RugRush is
         uint256 exitX18 = _exitMultiplier(position, round.rugX18);
 
         if (exitX18 == 0) {
-            // Rugged while still holding.
+            // Rugged while still holding — the stake becomes the pool's profit.
             bankroll += position.stake;
             emit Settled(roundId, player, 0, false);
             return;
@@ -374,6 +403,32 @@ contract RugRush is
 
         _send(player, payout);
         emit Settled(roundId, player, payout, true);
+    }
+
+    /**
+     * @dev Release a round's reserved liquidity once its last position has settled.
+     *
+     * Held until the round is fully settled rather than freed at reveal: between reveal
+     * and settlement the pool still owes the winners, and freeing early would let a
+     * provider withdraw money already promised to a player.
+     *
+     * A player who never settles keeps their round's liquidity locked, so `settleMany`
+     * is callable by anyone — the operator can always clear a round using `getPlayers`.
+     */
+    function _releaseExposure(uint256 roundId) private {
+        uint256 remaining = unsettledPositions[roundId];
+
+        if (remaining == 0) {
+            return;
+        }
+
+        unsettledPositions[roundId] = remaining - 1;
+
+        if (remaining == 1) {
+            uint256 reserved = roundExposure[roundId];
+            roundExposure[roundId] = 0;
+            totalLocked = totalLocked > reserved ? totalLocked - reserved : 0;
+        }
     }
 
     /**
@@ -412,7 +467,9 @@ contract RugRush is
      *      bankroll does.
      */
     function tableMaxPayout() public view returns (uint256) {
-        uint256 exposureCap = (bankroll * MAX_ROUND_EXPOSURE_BPS) / 10000;
+        // Measured against free liquidity, not the headline bankroll: the pool must not
+        // advertise a ceiling out of funds it has already committed to open rounds.
+        uint256 exposureCap = (availableLiquidity() * MAX_ROUND_EXPOSURE_BPS) / 10000;
 
         return maxPayout < exposureCap ? maxPayout : exposureCap;
     }
@@ -452,19 +509,72 @@ contract RugRush is
         return multiplierAt((block.timestamp - round.startedAt) * 1000);
     }
 
-    // -- Bankroll -------------------------------------------------------------------
+    // -- Liquidity ------------------------------------------------------------------
 
-    function fundBankroll() external payable {
-        require(msg.value > 0, "Nothing sent");
-        bankroll += msg.value;
-        emit BankrollFunded(msg.sender, msg.value);
+    /// @notice Bankroll not reserved against open rounds. This is what can be withdrawn.
+    function availableLiquidity() public view returns (uint256) {
+        return bankroll > totalLocked ? bankroll - totalLocked : 0;
     }
 
-    function withdrawBankroll(uint256 amount) external onlyOwner nonReentrant {
-        require(amount <= bankroll, "Exceeds bankroll");
+    /// @notice What one share is currently worth, scaled by 1e18.
+    function sharePrice() external view returns (uint256) {
+        return ((bankroll + 1) * ONE) / (totalShares + 1);
+    }
+
+    /**
+     * @notice Back the game and take a proportional cut of what it wins and loses.
+     *
+     * @dev Shares are priced off the pool's current value, so a provider joining a pool
+     *      that is up pays more per share than one who joined before the run — nobody
+     *      buys into profits they were not exposed to.
+     *
+     *      The `+ 1` on both sides is a virtual share and a virtual wei. It keeps the
+     *      first deposit well-defined, keeps the maths sane if the pool is ever wiped to
+     *      zero with shares outstanding, and blunts the classic first-depositor attack
+     *      where someone mints one share then donates a large sum to reprice it.
+     */
+    function deposit() external payable nonReentrant returns (uint256 minted) {
+        require(msg.value > 0, "Nothing sent");
+
+        minted = (msg.value * (totalShares + 1)) / (bankroll + 1);
+        require(minted > 0, "Deposit too small");
+
+        shares[msg.sender] += minted;
+        totalShares += minted;
+        bankroll += msg.value;
+
+        emit LiquidityAdded(msg.sender, msg.value, minted);
+    }
+
+    /**
+     * @notice Redeem shares for their share of the pool.
+     * @dev Blocked against liquidity locked by rounds that have not settled — a provider
+     *      cannot take back exposure the pool has already committed to a live round.
+     */
+    function withdraw(uint256 shareAmount) external nonReentrant returns (uint256 amount) {
+        require(shareAmount > 0 && shareAmount <= shares[msg.sender], "Insufficient shares");
+
+        amount = (shareAmount * (bankroll + 1)) / (totalShares + 1);
+        require(amount > 0, "Nothing to withdraw");
+        require(amount <= availableLiquidity(), "Liquidity is locked by open rounds");
+
+        shares[msg.sender] -= shareAmount;
+        totalShares -= shareAmount;
         bankroll -= amount;
-        _send(owner(), amount);
-        emit BankrollWithdrawn(owner(), amount);
+
+        _send(msg.sender, amount);
+        emit LiquidityRemoved(msg.sender, amount, shareAmount);
+    }
+
+    /**
+     * @notice Add to the bankroll without taking shares — a gift to the providers.
+     * @dev Useful for an operator seeding a table or topping it up after a bad run
+     *      without diluting anyone. It is genuinely one-way: there is no claim on it.
+     */
+    function donate() external payable {
+        require(msg.value > 0, "Nothing sent");
+        bankroll += msg.value;
+        emit Donated(msg.sender, msg.value);
     }
 
     function setLimits(
@@ -485,6 +595,6 @@ contract RugRush is
     }
 
     receive() external payable {
-        revert("Use fundBankroll");
+        revert("Use deposit or donate");
     }
 }

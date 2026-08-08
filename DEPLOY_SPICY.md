@@ -27,8 +27,10 @@ Set `PRIVATE_KEY` in `contracts/.env`. That file is gitignored — check before 
 anything: `git status --short` should never list it.
 
 > The account that deploys becomes `owner()` of both contracts, and owner can upgrade the
-> implementation and drain the RugRush bankroll. On mainnet this must be a multisig, not
-> the key you deployed with. Transfer ownership immediately after deploying.
+> implementation — which on a UUPS proxy means replacing the logic entirely. It cannot
+> touch the RugRush liquidity pool; there is no owner drain. On mainnet the owner must be
+> a multisig, not the key you deployed with. Transfer ownership immediately after
+> deploying.
 
 ## 2. Fund it
 
@@ -94,8 +96,13 @@ That is exactly what the shipped defaults used to do.
 `deploy:rugrush` now derives `maxPayout`, `maxStake` and `minStake` from the bankroll it
 actually funded and the seats you asked for. It prints all four numbers; read them.
 
-Whenever the bankroll changes, re-size the table — it does not track the bankroll on its
-own, and after a drawdown it will keep promising a ceiling the house can no longer cover:
+The bankroll is a shared pool. The deploy script's seed money is a real `deposit()`, so
+the deployer holds LP shares and can withdraw them like anyone else — and anyone else can
+`deposit()` to back the table and earn the edge. There is no owner drain. See
+[`AZURO_LIQUIDITY.md`](./AZURO_LIQUIDITY.md).
+
+Whenever liquidity changes, re-size the table — it does not track the pool on its own, and
+after a drawdown it will keep promising a ceiling the house can no longer cover:
 
 ```bash
 RUGRUSH_TARGET_SEATS=8 npm run rugrush:tune -- --network spicy

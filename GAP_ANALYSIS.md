@@ -204,6 +204,22 @@ under the chart. Getting this backwards would make the game's flavour a lie abou
 
 ---
 
+## 5a. RugRush liquidity, and what Azuro can and cannot back
+
+Researched from the protocol source: Azuro's LP only pays out to Cores registered by the
+Factory owner (`updateCoreType` is `onlyOwner`, and `_getBeacons` reverts on anything
+else). A custom `RugRushCore` needs Azuro governance to whitelist a core beacon — a
+partnership ask, not a code change — and even then their Core is condition/outcome shaped
+with pool-priced odds, which a crash curve does not map onto. Full reasoning in
+[`AZURO_LIQUIDITY.md`](./AZURO_LIQUIDITY.md).
+
+So RugRush keeps its own contract, but adopts Azuro's *liquidity design*. That fixed two
+real defects along the way: `fundBankroll()` was callable by anyone while
+`withdrawBankroll` was owner-only, so third-party liquidity was an irrevocable gift and
+the operator could withdraw everyone's money. The bankroll is now a shared pool with
+share-based deposits and withdrawals, exposure locked against unsettled rounds, and no
+owner drain.
+
 ## 6. Chiliz
 
 Azuro's own toolkit marks Chiliz deprecated. The contracts are deployed and the feed still
@@ -221,7 +237,7 @@ answers for `ChilizWCHZ`, so it is kept as a first-class network here rather tha
 
 **Verified here:**
 
-- 33 contract tests pass (`npm test` in `contracts/`), covering Solidity↔TypeScript parity
+- 40 contract tests pass (`npm test` in `contracts/`), covering Solidity↔TypeScript parity
   for the crash curve and rug derivation, each stranded-funds fix, and the V4→V5 upgrade
   against a proxy holding live state.
 - The upgrade path is exercised on a populated V4 proxy — markets, bets across outcomes,
