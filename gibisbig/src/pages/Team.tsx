@@ -6,7 +6,7 @@ import { canPush, turnOnPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
-import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
+import { Chips, Dialog, niceDate, Photo, shortState, Stars, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 import { Chat } from './Support.tsx';
 import { TeamSettings, toFix } from './TeamSettings.tsx';
@@ -46,6 +46,13 @@ export function Team() {
         <h2>ID checks</h2>
         {!d.verifications.length && <p className="empty">No one is waiting.</p>}
         {d.verifications.map((v: any) => <Check key={v.user_id} v={v} does={does} busy={busy} />)}
+
+        <h2>Reviews customers let you show</h2>
+        {!d.reviews.length && <p className="empty">None yet. Customers are asked for one when their campaign is finished.</p>}
+        <ul className="rows">{d.reviews.map((r: any) => (
+          <li key={r.order_id}>{r.photo && <span className="mini"><Photo id={r.photo} alt="First photo from this campaign" /></span>}<div><strong>GB-{r.number} · {r.title}</strong><Stars n={r.stars} /><span>{r.words || 'No words'}</span><em>{r.shown ? 'On the home page' : `From ${r.name}`}</em></div>
+            <div className="btns">{!r.shown && <button className="btn small" disabled={busy} onClick={() => does('adminShowReview', { id: r.order_id, show: true }, 'It is on the home page.')}>Show on home page</button>}<button className="text" disabled={busy} onClick={() => does('adminShowReview', { id: r.order_id, show: false }, 'Kept private.')}>{r.shown ? 'Take it down' : 'Keep private'}</button></div></li>
+        ))}</ul>
 
         <h2>Pay workers</h2>
         {!d.payouts.length && <p className="empty">No one is owed.</p>}
@@ -183,7 +190,7 @@ function Download({ what }: { what: keyof typeof SHEET }) {
 
 const DID: Record<string, string> = {
   complete: 'finished', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
-  settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:',
+  settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:', 'show-review': 'put on the home page:', 'hide-review': 'kept private the review of', 'delete-photo': 'deleted a photo from',
 };
 function Activity() {
   const { rows, foot } = useList('adminActivity', {});

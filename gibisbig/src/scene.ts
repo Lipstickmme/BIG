@@ -13,7 +13,7 @@ export const PLACES: Record<Place, { label: string; horizon: number }> = {
   junction: { label: 'Busy junction', horizon: 0.4 }, campus: { label: 'Campus gate', horizon: 0.44 },
   market: { label: 'Market', horizon: 0.36 }, rally: { label: 'Open ground', horizon: 0.4 },
 };
-export type SceneSpec = Pick<CampaignSpec, 'people' | 'banners' | 'bannerW' | 'bannerH' | 'flags' | 'flagSize' | 'posters' | 'posterSize' | 'dancers' | 'talkers' | 'mascots' | 'shirts' | 'caps' | 'bandanas'>;
+export type SceneSpec = Pick<CampaignSpec, 'people' | 'banners' | 'bannerW' | 'bannerH' | 'flags' | 'flagSize' | 'posters' | 'posterSize' | 'dancers' | 'talkers' | 'mascots' | 'shirts' | 'caps' | 'bandanas' | 'food' | 'djs' | 'cakes' | 'balloons' | 'saxes' | 'violins' | 'bands' | 'charity' | 'bouncers' | 'cars' | 'supercars' | 'trucks' | 'buses' | 'paint'>;
 
 interface Sprite {
   /** Pixels per foot in the photo. */ ppf: number;
@@ -40,6 +40,28 @@ const ROLE_SPRITES: Record<Role, string[]> = {
   banner: ['banner_f', 'banner_m'], flag: ['flag_m', 'flag_f'], poster: ['poster_f', 'poster_m'], dance: ['dance_m'],
   talk: ['talk_f'], mascot: ['mascot'], wear: ['stand_m', 'stand_f'],
 };
+/** Things that stand with the crew: how wide they are in feet, and how tall. */
+const PROPS = { dj: { w: 7.2, tall: 6 }, food: { w: 5.6, tall: 3.4 }, cake: { w: 3.4, tall: 4 }, sax: { w: 2.25, tall: 5.9 }, violin: { w: 2.7, tall: 5.8 }, band: { w: 8.8, tall: 6 }, bouncer: { w: 1.95, tall: 6.2 },
+  car: { w: 14, tall: 4.7 }, supercar: { w: 14, tall: 4 }, truck: { w: 19, tall: 9 }, bus: { w: 26, tall: 7.2 } };
+type Prop = keyof typeof PROPS;
+export type Vehicle = 'car' | 'supercar' | 'truck' | 'bus';
+/** Where the design sits on a vehicle 1000 px long, and its wheels, which keep their own colour. */
+const VEHICLES: Record<Vehicle, { box: [number, number, number, number]; wheels: [number, number, number][]; panel?: true }> = {
+  car: { box: [300, 148, 420, 112], wheels: [[190, 263, 74], [807, 263, 74]] },
+  supercar: { box: [322, 128, 320, 100], wheels: [[218, 196, 88], [838, 196, 88]] },
+  truck: { box: [364, 20, 580, 296], wheels: [[112, 407, 64], [715, 407, 64]], panel: true },
+  bus: { box: [282, 147, 400, 92], wheels: [[227, 228, 46], [738, 228, 46]] },
+};
+/** A plain white vehicle in the customer's colours, with their name on its side. */
+export async function vehicle(kind: Vehicle, design: Design, picture: HTMLImageElement | null) {
+  const im = await art(`x_${kind}`), { box, wheels, panel } = VEHICLES[kind], c = canvas(im.width, im.height), g = c.getContext('2d')!;
+  g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = design.bg; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over'; g.drawImage(paintDesign(design, picture, box[2] * 1.5, box[3] * 1.5, panel ? 'panel' : 'shirt'), ...box);
+  for (const [x, y, r] of wheels) { g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); g.drawImage(im, 0, 0); g.restore(); }
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
+  return c;
+}
+const ARCH = { tall: 9.6, room: 1.4 };
 const PAD = 60; // room above a head for a cap
 const MAX_DRAWN = 90;
 const FLAG_FRAMES = 36, FLAG_PAD = 0.1;
@@ -105,7 +127,7 @@ export function paintDesign(d: Design, image: HTMLImageElement | null, w: number
   return c;
 }
 
-interface Unit { role: Role; w: number; tall: number; members: { sprite: string; flip: boolean; dx: number }[]; hold?: 'low' | 'raised'; size?: [number, number] }
+interface Unit { role: Role; prop?: Prop; w: number; tall: number; members: { sprite: string; flip: boolean; dx: number }[]; hold?: 'low' | 'raised'; size?: [number, number] }
 interface Placed { unit: Unit; x: number; row: number }
 
 function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; tall: number; hidden: number } {
@@ -141,9 +163,15 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
       const set = role === 'poster' ? [s.posterSize === 'A1' ? 'poster_f' : 'poster_m'] : ROLE_SPRITES[role];
       units.push({ role, w: width[role], tall: tall[role] ?? 5.8, members: [{ sprite: set[i % set.length], flip: role !== 'flag' && role !== 'talk' && (set.length > 1 ? i % 4 > 1 : i % 2 > 0), dx: 0 }] });
     }
+  const props: Unit[] = ([['supercar', Math.min(3, s.supercars)], ['car', Math.min(3, s.cars)], ['bouncer', Math.min(6, s.bouncers)], ['band', Math.min(2, s.bands)], ['sax', Math.min(3, s.saxes)], ['violin', Math.min(3, s.violins)], ['cake', Math.min(2, s.cakes)], ['food', Math.min(1, s.food + s.charity)], ['dj', Math.min(2, s.djs)]] as [Prop, number][])
+    .flatMap(([prop, n]) => Array.from({ length: n }, (): Unit => ({ role: 'wear', prop, w: PROPS[prop].w + 0.4, tall: PROPS[prop].tall, members: [] })));
+  // Buses and trucks are taller than people, so the crew stands in front of them.
+  const fleet: Vehicle[] = [...Array<Vehicle>(Math.min(2, s.buses)).fill('bus'), ...Array<Vehicle>(Math.min(2, s.trucks)).fill('truck')];
+  // Performers and tables go to the front, beside the first banner. Anything behind it would be hidden.
+  units.unshift(...props);
   const ordered = raised ? [...units, ...banners] : [...banners, ...units];
   const sum = ordered.reduce((a, u) => a + u.w, 0);
-  const target = Math.max(...ordered.map((u) => u.w), Math.min(sum, Math.max(15.5, Math.sqrt(sum) * 2.9)));
+  const target = Math.max(...ordered.map((u) => u.w), ...fleet.map((v) => PROPS[v].w * 0.8), Math.min(sum, Math.max(15.5, Math.sqrt(sum) * 2.9, Math.min(s.cars + s.supercars ? 32 : 24, (raised ? 0 : (banners[0]?.w ?? 0)) + props.reduce((a, u) => a + u.w, 0.1)))));
   const rows: Unit[][] = [[]]; let used = 0;
   for (const u of ordered) {
     if (used + u.w > target + 0.01 && rows.at(-1)!.length) { rows.push([]); used = 0; }
@@ -159,14 +187,17 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
     let x = -order.reduce((a, u) => a + u.w, 0) / 2 + (r % 2 && !main.length ? 0.9 : 0);
     for (const u of order) { placed.push({ unit: u, x: x + u.w / 2, row: r }); x += u.w; }
   });
-  return { placed, rows: rows.length, width: target, tall: Math.max(...ordered.map((u) => u.tall), 5.8), hidden: total - (MAX_DRAWN - left) };
+  fleet.forEach((prop, i) => placed.push({ unit: { role: 'wear', prop, w: PROPS[prop].w, tall: PROPS[prop].tall, members: [] }, x: fleet.length < 2 ? 0 : (i % 2 ? -1 : 1) * PROPS[prop].w * 0.3, row: rows.length + i * 0.6 }));
+  return { placed, rows: rows.length, width: target, tall: Math.max(...ordered.map((u) => u.tall), ...fleet.map((v) => PROPS[v].tall), 5.8, s.balloons ? ARCH.tall : 0), hidden: total - (MAX_DRAWN - left) };
 }
 
 export class Scene {
   private people = new Map<string, HTMLCanvasElement>();
   private panels = new Map<string, HTMLCanvasElement>();
   private bg: HTMLImageElement | null = null;
-  private plan = layout({ people: 1, banners: 0, bannerW: 6, bannerH: 3, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0, shirts: false, caps: false, bandanas: false });
+  private props = new Map<Prop, HTMLImageElement | HTMLCanvasElement>();
+  private arch: HTMLCanvasElement | null = null;
+  private plan = layout({ people: 1, banners: 0, bannerW: 6, bannerH: 3, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0, shirts: false, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false });
   private spec: SceneSpec | null = null;
   private place: Place = 'junction';
   private zoom = 0;
@@ -190,6 +221,9 @@ export class Scene {
       const [body, shirtMask, board] = await Promise.all([art(name), art(`${name}_shirt`), SPRITES[name].board ? art(`${name}_board`) : null]);
       people.set(key, dress(name, flip === 'true', { body, shirtMask, board, cap, shirt, poster }, spec, design));
     }));
+    const props = new Map<Prop, HTMLImageElement | HTMLCanvasElement>();
+    await Promise.all([...new Set(plan.placed.flatMap((p) => p.unit.prop ?? []))].map(async (p) => props.set(p, p in VEHICLES ? await vehicle(p as Vehicle, design, banner) : await art(`x_${p}`))));
+    const arch = spec.balloons ? balloonArch(Math.max(9, Math.min(18, plan.width * 0.86)), design) : null;
     if (v !== this.version) return false;
     const f = FLAG_SIZES[spec.flagSize];
     this.panels = new Map([
@@ -197,7 +231,7 @@ export class Scene {
       ['poster', paintDesign(design, poster, 420, 594, 'panel')],
       ['flag', paintDesign(design, flag, 360, (360 * f.h) / f.w, 'panel')],
     ]);
-    Object.assign(this, { people, plan, spec, place, bg });
+    Object.assign(this, { props, arch, people, plan, spec, place, bg });
     return true;
   }
 
@@ -216,10 +250,18 @@ export class Scene {
     this.zoom = ease && this.zoom ? this.zoom + (want - this.zoom) * 0.14 : want;
     const ppf = this.zoom;
     const front = Math.min(H * 0.965, Math.max(horizon + ppf * 5.8 * 1.16, H * 0.74, plan.tall * ppf + H * 0.03));
+    if (this.arch) {
+      const k = 1 / (1 + (plan.rows - 0.4) * 0.13), f = ppf * k, feet = horizon + (front - horizon) * k, w = (this.arch.width / ARCH_PPF) * f, h = (this.arch.height / ARCH_PPF) * f;
+      g.drawImage(this.arch, W * this.focus.x - w / 2, feet - h, w, h);
+    }
     for (const { unit, x, row } of [...plan.placed].sort((a, b) => b.row - a.row)) {
       const k = 1 / (1 + row * 0.13);
       const f = ppf * k, feet = horizon + (front - horizon) * k, cx = W * this.focus.x + x * f;
-      if (unit.hold) this.banner(g, unit, cx, feet, f, t);
+      if (unit.prop) {
+        const im = this.props.get(unit.prop)!, w = PROPS[unit.prop].w * f, h = (w * im.height) / im.width, beat = unit.prop === 'dj' ? Math.abs(Math.sin(t * 6)) * 0.006 : 0;
+        g.fillStyle = 'rgba(20,10,0,.24)'; g.beginPath(); g.ellipse(cx, feet - f * 0.06, w * 0.5, f * 0.22, 0, 0, 7); g.fill();
+        g.drawImage(im, cx - w / 2, feet - h * (1 + beat), w, h * (1 + beat));
+      } else if (unit.hold) this.banner(g, unit, cx, feet, f, t);
       else this.person(g, unit.members[0], unit.role, cx, feet, f, t, x, spec);
     }
   }
@@ -304,6 +346,25 @@ export class Scene {
   }
 }
 
+const ARCH_PPF = 60;
+/** An arch of balloons in the design's colours, drawn once and placed behind the crew. */
+function balloonArch(feet: number, d: Design) {
+  const c = canvas(feet * ARCH_PPF, ARCH.tall * ARCH_PPF), g = c.getContext('2d')!, r = 0.5 * ARCH_PPF, W = c.width, H = c.height;
+  const colours = [d.bg, '#ffc800', '#ffffff', luma(d.ink) > 0.9 ? '#ff2e7e' : d.ink], rx = W / 2 - ARCH.room * r, ry = H - ARCH.room * r * 1.6;
+  const n = Math.round((feet + ARCH.tall * 1.6) * 1.9);
+  // A fixed sequence, so the arch does not reshuffle whenever something else changes.
+  let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i <= n; i++) for (const side of [-1, 1, 0]) {
+    const a = Math.PI * (1 + i / n), size = r * (0.72 + rand() * 0.5), off = side * r * 0.62;
+    const x = W / 2 + Math.cos(a) * (rx + off), y = H - r * 0.4 + Math.sin(a) * (ry + off), colour = colours[Math.floor(rand() * colours.length)];
+    g.fillStyle = colour; g.beginPath(); g.ellipse(x, y, size * 0.92, size, 0, 0, 7); g.fill();
+    const s = g.createRadialGradient(x - size * 0.35, y - size * 0.4, size * 0.05, x, y, size * 1.05);
+    s.addColorStop(0, 'rgba(255,255,255,.75)'); s.addColorStop(0.25, 'rgba(255,255,255,.12)'); s.addColorStop(0.7, 'rgba(0,0,0,.05)'); s.addColorStop(1, 'rgba(0,0,0,.36)');
+    g.fillStyle = s; g.fill();
+  }
+  return c;
+}
+
 /** Cloth in the wind: thin vertical strips on whole pixels, each shifted and shaded by the slope of the wave. */
 function wave(g: CanvasRenderingContext2D, im: HTMLCanvasElement, x: number, y: number, w: number, h: number, phase: number, amp: number) {
   const flag = amp > 0.05, left = Math.round(x), width = Math.max(1, Math.round(w)), step = width > 500 ? 4 : 2;
@@ -342,6 +403,14 @@ function dress(name: string, flip: boolean, k: Kit, spec: SceneSpec, d: Design) 
     const [x0, y0, x1, y1] = sp.board!;
     l.drawImage(paintDesign(d, k.poster, (x1 - x0) * 2, (y1 - y0) * 2, 'panel'), flip ? W - x1 : x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   });
+  if (sp.head && spec.paint) {
+    // Two brush strokes on each cheek.
+    const { x, top, w } = sp.head, u = Math.min(w, 92);
+    for (const side of [-1, 1]) for (const [i, colour] of [d.bg, d.ink === '#ffffff' || d.ink === d.bg ? '#ffc800' : d.ink].entries()) {
+      g.save(); g.translate(fx(x) + side * u * 0.25, top + u * (0.86 + i * 0.13)); g.rotate(side * -0.3); g.globalAlpha = 0.9;
+      g.fillStyle = colour; g.beginPath(); g.ellipse(0, 0, u * 0.13, u * 0.05, 0, 0, 7); g.fill(); g.restore();
+    }
+  }
   if (sp.head && spec.bandanas) {
     const { x, top, w } = sp.head, y = top + Math.min(w, 96) * 1.62, r = Math.min(w, 92) * 0.62;
     g.save(); g.translate(fx(x), y); g.fillStyle = d.ink === '#ffffff' ? '#ffc800' : d.ink;

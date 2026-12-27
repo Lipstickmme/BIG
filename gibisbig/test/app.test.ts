@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/config.ts';
-import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, type CampaignSpec } from '../shared/pricing.ts';
-import { handle, type Ctx } from '../server/app.ts';
+import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
+import { PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
+import { getSettings, handle, type Ctx } from '../server/app.ts';
 import { openLocal } from '../server/pglite.ts';
 import { openPostgres } from '../server/postgres.ts';
 import { openSqlite } from '../server/sqlite.ts';
@@ -10,7 +11,7 @@ import { openSqlite } from '../server/sqlite.ts';
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const spec: CampaignSpec = {
   title: 'Mama Put Kitchen', kind: 'business', people: 4, banners: 1, bannerW: 10, bannerH: 4, flags: 2, flagSize: 'small', posters: 0, posterSize: 'A2',
-  dancers: 0, talkers: 0, mascots: 0, shirts: true, caps: false, bandanas: false, flyerPacks: 0, hours: 4, date: '2027-03-02', start: '09:00',
+  dancers: 0, talkers: 0, mascots: 0, shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: '2027-03-02', start: '09:00',
   area: 'Ikeja', state: 'Lagos', lat: 6.6, lng: 3.35, meeting: 'Under the bridge',
 };
 let clock = new Date('2027-03-01T10:00:00Z');
@@ -20,7 +21,7 @@ const database = async () => {
   if (process.env.DB === 'sqlite') return openSqlite(null);
   if (!process.env.TEST_DATABASE_URL) return openLocal();
   const db = await openPostgres(process.env.TEST_DATABASE_URL);
-  await db.run('truncate users, sessions, throttle, media, verifications, orders, slots, referral_earnings, phones, alerts, audit cascade');
+  await db.run('truncate users, sessions, throttle, media, verifications, orders, slots, referral_earnings, phones, alerts, photos, reviews, audit cascade');
   await db.run(`delete from settings where key<>'schema'`);
   return db;
 };
@@ -28,6 +29,8 @@ const database = async () => {
 async function world(extra: Partial<Ctx> = {}) {
   clock = new Date('2027-03-01T10:00:00Z');
   const ctx: Ctx = { db: await database(), secret: 'test-secret', adminPhones: ['+2348000000001'], adminKey: 'team-key', now: () => clock, ...extra };
+  // Most tests book for the next day to keep them short, so the express fee has a test of its own.
+  await ctx.db.run(`insert into settings(key,value) values('settings','{"express":{"on":false}}') on conflict(key) do update set value=excluded.value`);
   const person = () => {
     let cookie = '';
     const raw = async (op: string, body: unknown = {}) => {
@@ -51,7 +54,7 @@ test('owner prices: shirt 8k, flags 13k and 14k, posters from 20k', () => {
   assert.equal(DEFAULT_SETTINGS.prices.flagBig, 14000);
   assert.equal(DEFAULT_SETTINGS.prices.posterA2, 20000);
   assert.equal(q.people, 4);
-  assert.equal(q.total, q.print + q.labour + q.fee + q.logistics + q.cover);
+  assert.equal(q.total, q.print + q.extras + q.labour + q.fee + q.logistics + q.cover);
   assert.equal(q.referral, Math.floor(q.profit * 0.4));
 });
 
@@ -382,4 +385,151 @@ test('no-show cover: its own line, a standby worker is paid the fee, and hours n
   assert.equal((await boss.ok('order', { id: two })).refund_due, 6000 * 1.2, 'the place is refunded once');
   await team.ok('adminSaveSettings', { settings: { cover: { on: false } } });
   assert.equal((await boss.ok('order', { id: (await boss.ok('createCampaign', { spec: { ...spec, date: '2027-03-09' } })).id })).quote.cover, 0);
+});
+
+test('ready-made packages can all be booked, and cost what their card says', () => {
+  const today = '2026-12-27', place = { title: 'Ada', area: 'Ikeja', state: 'Lagos', lat: 6.6, lng: 3.35 };
+  assert.equal(packagesOnSale(today, DEFAULT_SETTINGS).length, PACKAGES.length);
+  for (const p of PACKAGES) {
+    const s = { ...packageSpec(p, today, DEFAULT_SETTINGS), ...place };
+    assert.equal(checkCampaign(s, today, DEFAULT_SETTINGS), null, p.id);
+    assert.equal(quoteCampaign(s, DEFAULT_SETTINGS).total, packagePrice(p, today, DEFAULT_SETTINGS), p.id);
+  }
+  const rally = PACKAGES.find((p) => p.id === 'rally')!;
+  assert.deepEqual([packageSpec(rally, '2027-01-12', DEFAULT_SETTINGS).date, packageSpec(rally, '2027-01-20', DEFAULT_SETTINGS).election], ['2027-01-14', 'state']);
+  assert.ok(!packagesOnSale('2027-02-05', DEFAULT_SETTINGS).some((p) => p.id === 'rally'), 'gone once campaigning is over');
+  const off = structuredClone(DEFAULT_SETTINGS); off.sell.dj = false; off.sell.flagBig = false; off.packages.moment = false;
+  for (const p of packagesOnSale(today, off)) assert.equal(checkCampaign({ ...packageSpec(p, today, off), ...place }, today, off), null, `${p.id} without a DJ`);
+});
+
+test('extras: priced, part of the profit, and no feeding voters', () => {
+  const q = quoteCampaign({ ...spec, djs: 1, food: 10, cakes: 1, balloons: 1, paint: true }, DEFAULT_SETTINGS), plain = quoteCampaign(spec, DEFAULT_SETTINGS), x = DEFAULT_SETTINGS.extras;
+  assert.equal(q.extras, x.dj * 4 + x.food * 10 + x.cake + x.balloons + x.paint * 4);
+  assert.deepEqual([q.total - plain.total, q.profit - plain.profit], [q.extras, q.extras * 0.25]);
+  const p = { ...spec, kind: 'political' as const, election: 'national' as const, date: '2027-01-10' };
+  assert.equal(checkCampaign({ ...p, food: 4 }, '2026-12-27', DEFAULT_SETTINGS), null);
+  assert.match(checkCampaign({ ...p, food: 5 }, '2026-12-27', DEFAULT_SETTINGS)!, /bribery/);
+});
+
+test('settings saved before an update keep their prices and gain the new ones', async () => {
+  const { ctx } = await world();
+  await ctx.db.run(`delete from settings where key='settings'`);
+  await ctx.db.run(`insert into settings(key,value) values('settings',?)`, [JSON.stringify({ prices: { shirt: 9100 }, rates: { hold: 2500 }, company: { phone: '0801' }, sell: { mug: false }, small: { price: 28000 }, confirmed: ['rates.hold'] })]);
+  const s = await getSettings(ctx.db);
+  assert.deepEqual([s.prices.shirt, s.prices.cap, s.prices.polo, s.rates.hold, s.company.phone, s.company.whatsapp, s.sell.mug, s.sell.dj, s.small.price, s.packages.opening], [9100, 5000, 12000, 2500, '0801', '08104942902', false, true, 28000, true]);
+});
+
+test('a surprise stays secret until you join, and a painted crew has to agree', async () => {
+  const sent: string[] = [];
+  const { person, team } = await world({ push: { publicKey: async () => 'k', send: async (to, m) => { sent.push(m.title + m.body); return []; } } });
+  const boss = person(), w = person(); await boss.join('08030000080'); await w.join('08030000081');
+  await w.ok('saveAlerts', { km: 10, area: 'Ikeja', lat: 6.6, lng: 3.35 });
+  await w.ok('savePhone', { endpoint: 'https://fcm.googleapis.com/fcm/send/n', p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) });
+  // A page opened before the update sends no extras at all.
+  const { food, djs, cakes, balloons, paint, ...old } = spec;
+  assert.equal((await boss.raw('createCampaign', { spec: old })).status, 200);
+  const { id } = await boss.ok('createCampaign', { spec: { ...spec, title: 'Ada is 30', kind: 'celebration', paint: true, from: 'birthday' }, thumb: PNG });
+  await team.ok('adminConfirmPayment', { id });
+  const [job] = await w.ok('jobs');
+  assert.deepEqual([job.title, job.thumb, job.paint, job.spec], ['Surprise celebration', null, true, undefined]);
+  assert.ok(!JSON.stringify([job, await w.ok('alerts'), sent]).includes('Ada'));
+  assert.match((await w.raw('takeJob', { id, role: 'flag' })).data.error, /paint/);
+  await w.ok('takeJob', { id, role: 'flag', paint: true });
+  assert.equal((await w.ok('myWork'))[0].title, 'Ada is 30');
+});
+
+test('photos and reviews: from people who were there, public only when customer and team both agree', async () => {
+  const { person, team } = await world();
+  const [boss, w, nosy] = [person(), person(), person()];
+  await boss.join('08030000082'); await w.join('08030000083'); await nosy.join('08030000084');
+  const { id } = await boss.ok('createCampaign', { spec }); await team.ok('adminConfirmPayment', { id });
+  await w.ok('takeJob', { id, role: 'flag' });
+  clock = new Date('2027-03-02T09:00:00Z');
+  assert.equal((await w.raw('addPhoto', { id, photo: PNG })).status, 404, 'check in first');
+  await w.ok('checkIn', { slot: (await w.ok('myWork'))[0].id });
+  await w.ok('addPhoto', { id, photo: PNG, lat: 6.61, lng: 3.36 });
+  assert.equal((await nosy.raw('addPhoto', { id, photo: PNG })).status, 404);
+  assert.equal((await w.raw('addPhoto', { id, photo: 'data:text/html;base64,AAAA' })).status, 400);
+  const o = await boss.ok('order', { id }), photo = o.photos[0].id;
+  assert.equal(o.photos[0].km, 2); assert.equal(o.photos[0].data, undefined);
+  assert.equal((await boss.ok('photo', { id: photo })).data, PNG);
+  assert.equal((await nosy.raw('photo', { id: photo })).status, 404);
+  assert.equal((await boss.raw('saveReview', { id, stars: 5, words: 'x' })).status, 400, 'not finished');
+  await boss.ok('completeCampaign', { id });
+  assert.equal((await team.raw('saveReview', { id, stars: 5 })).status, 403, 'the team cannot write reviews');
+  await boss.ok('saveReview', { id, stars: 4, words: 'They showed up!' });
+  assert.equal((await team.raw('adminShowReview', { id, show: true })).status, 409, 'the customer has not agreed');
+  await boss.ok('saveReview', { id, stars: 5, words: 'They showed up!', share: true });
+  assert.equal((await team.ok('adminOverview')).reviews.length, 1);
+  assert.equal((await person().ok('showcase')).rows.length, 0);
+  assert.equal((await boss.raw('adminShowReview', { id, show: true })).status, 403);
+  await team.ok('adminShowReview', { id, show: true });
+  const s = await person().ok('showcase');
+  assert.deepEqual([s.count, s.average, s.rows[0].words, s.rows[0].photo], [1, 5, 'They showed up!', photo]);
+  assert.equal((await person().ok('photo', { id: photo })).data, PNG);
+  await team.ok('adminShowReview', { id, show: false });
+  assert.equal((await person().raw('photo', { id: photo })).status, 404, 'private again');
+  assert.equal((await nosy.raw('deletePhoto', { id: photo })).status, 403);
+  await team.ok('deletePhoto', { id: photo });
+  assert.equal((await boss.ok('order', { id })).photos.length, 0);
+});
+
+test('live music and charity food carry the owner\'s prices, and food never reaches the public at a political campaign', () => {
+  const set = DEFAULT_SETTINGS, x = set.extras, day = '2026-12-27';
+  assert.deepEqual([x.dj, x.sax, x.violin, x.band, x.charity], [50000, 20000, 20000, 50000, 5500]);
+  const plain = quoteCampaign(spec, set).extras;
+  assert.equal(quoteCampaign({ ...spec, djs: 1, saxes: 1, violins: 2, bands: 1, charity: 40 }, set).extras - plain, (50000 + 20000 + 40000 + 50000) * spec.hours + 40 * 5500);
+  const people = quoteCampaign(spec, set).people;
+  assert.equal(checkCampaign({ ...spec, kind: 'charity', charity: people * 50 }, day, set), null);
+  assert.match(checkCampaign({ ...spec, kind: 'charity', charity: people * 50 + 1 }, day, set)!, /Add more people/);
+  assert.match(checkCampaign({ ...spec, kind: 'political', election: 'state', date: '2027-01-20', charity: 1 }, day, set)!, /buying votes/);
+  const off = structuredClone(set); off.sell.band = false;
+  assert.match(checkCampaign({ ...spec, bands: 1 }, day, off)!, /Marching bands are not available/);
+});
+
+test('vehicle branding and bouncers carry the owner\'s prices, and bouncers stay away from politics', () => {
+  const set = DEFAULT_SETTINGS, day = '2026-12-27', plain = quoteCampaign(spec, set);
+  const q = quoteCampaign({ ...spec, cars: 1, supercars: 1, trucks: 1, buses: 2, bouncers: 2 }, set);
+  assert.equal(q.print - plain.print, 150000 + 400000 + 260000 + 600000);
+  assert.equal(q.extras - plain.extras, 29000 * 2 * spec.hours);
+  assert.equal(quoteCart([{ product: 'supercar', qty: 1 }], 'Lagos', set).total, 400000 + set.logistics.lagos);
+  assert.match(checkCampaign({ ...spec, kind: 'political', election: 'state', date: '2027-01-20', bouncers: 1 }, day, set)!, /Bouncers cannot be booked/);
+  assert.match(checkCampaign({ ...spec, buses: 21 }, day, set)!, /not valid/);
+});
+
+test('guessing a code is limited by the day as well as by the quarter hour, and so is guessing the setup key', async () => {
+  const { person, team } = await world(); const phone = '08030000071';
+  await person().join(phone); const thief = person(); let tries = 0;
+  for (let i = 0; i < 8; i++) { for (let k = 0; k < 5; k++) if ((await thief.raw('signIn', { phone, pin: '99999' })).status === 401) tries++; clock = new Date(clock.getTime() + 16 * 60_000); }
+  assert.equal(tries, 20);
+  assert.match((await thief.raw('signIn', { phone, pin: '48213' })).data.error, /tomorrow/);
+  clock = new Date(clock.getTime() + 86400_000); await thief.ok('signIn', { phone, pin: '48213' });
+  const sign = { phone: '08000000001', pin: '60719', name: 'Thief', adult: true };
+  for (let i = 0; i < 5; i++) assert.equal((await thief.raw('signUp', { ...sign, adminKey: `guess-${i}` })).status, 403);
+  assert.equal((await thief.raw('signUp', { ...sign, adminKey: 'team-key' })).status, 429);
+  await team.ok('adminOverview');
+});
+
+test('pay cannot be pointed at another account without the code, and impossible totals are refused', async () => {
+  const { person } = await world(); const w = person(); await w.join('08030000072');
+  const bank = { bankName: 'GTBank', accountName: 'User 72', accountNumber: '0123456789' };
+  await w.ok('saveBank', bank); await w.ok('saveBank', { ...bank, bankName: 'Access' });
+  assert.equal((await w.raw('saveBank', { ...bank, accountNumber: '9999999999' })).status, 403);
+  await w.ok('saveBank', { ...bank, accountNumber: '9999999999', pin: '48213' });
+  assert.match((await w.raw('createShopOrder', { items: [{ product: 'supercar', qty: 5000 }], address: '1 Allen Avenue', state: 'Lagos' })).data.error, /too large/);
+});
+
+test('a campaign that starts within 48 hours pays the express fee, on the server clock', async () => {
+  const set = DEFAULT_SETTINGS, starts = Date.parse('2027-03-02T09:00:00+01:00'), hour = 3600_000, normal = quoteCampaign(spec, set);
+  assert.equal(quoteCampaign(spec, set, starts - 48 * hour).total, normal.total);
+  const late = quoteCampaign(spec, set, starts - 48 * hour + 1), fee = late.lines.at(-1)!;
+  assert.equal(fee.amount, Math.round(((normal.total - normal.cover) * 0.25) / 100) * 100);
+  assert.deepEqual([late.total, late.profit, late.lines.reduce((a, l) => a + l.amount, 0)], [normal.total + fee.amount, normal.profit + fee.amount, late.total]);
+  const small = { ...spec, pack: 'small' as const, start: '07:00' };
+  assert.equal(quoteCampaign(small, set, starts - 5 * hour).total, set.small.price + Math.round(((set.small.price - set.cover.fee) * 0.25) / 100) * 100);
+  const { person, team } = await world(); await team.ok('adminSaveSettings', { settings: { express: { on: true, percent: 25, hours: 48 } } });
+  const boss = person(); await boss.join('08030000081');
+  const { id } = await boss.ok('createCampaign', { spec }), later = await boss.ok('createCampaign', { spec: { ...spec, date: '2027-03-08' } });
+  assert.equal((await boss.ok('order', { id })).total, late.total);
+  assert.equal((await boss.ok('order', { id: later.id })).total, normal.total);
 });

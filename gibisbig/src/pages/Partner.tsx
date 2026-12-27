@@ -9,7 +9,7 @@ export function Partner() {
   const [data, setData] = useState<{ people: number; earnings: { amount: number; status: string; created_at: string; title: string }[] } | null>(null);
   const [crew, setCrew] = useState(20);
   useEffect(() => { setData(null); if (user) api('partner').then(setData, (e) => app.toast(e.message, true)); }, [user?.id]);
-  const q = quoteCampaign({ title: '', kind: 'business', people: crew, banners: 1, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0, shirts: true, caps: false, bandanas: false, flyerPacks: 0, hours: 4, date: '', start: '', area: '', state: 'Lagos', lat: 0, lng: 0, meeting: '' }, settings);
+  const q = quoteCampaign({ title: '', kind: 'business', people: crew, banners: 1, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0, shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: '', start: '', area: '', state: 'Lagos', lat: 0, lng: 0, meeting: '' }, settings);
   const link = user && (DEMO ? user.ref_code : `${location.origin}/?ref=${user.ref_code}`);
   const earned = data?.earnings.reduce((a, e) => a + e.amount, 0) ?? 0;
   return (

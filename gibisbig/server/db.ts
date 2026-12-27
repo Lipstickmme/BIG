@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '2';
+export const SCHEMA_VERSION = '3';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -68,5 +68,14 @@ create table if not exists messages(
   id text primary key, ticket_id text not null references tickets(id), user_id text not null references users(id),
   from_team integer not null, body text not null, created_at text not null);
 create index if not exists messages_ticket on messages(ticket_id, created_at);
+create table if not exists photos(
+  id text primary key, order_id text not null references orders(id), user_id text not null references users(id), data text not null,
+  -- How far the phone was from the campaign, when the person shared it. The exact spot is never kept.
+  km double precision, created_at text not null);
+create index if not exists photos_order on photos(order_id, created_at);
+create table if not exists reviews(
+  order_id text primary key references orders(id), stars integer not null check(stars between 1 and 5), words text not null,
+  -- share: the customer lets us show it. shown: the team put it on the home page.
+  share integer not null default 0, shown integer not null default 0, created_at text not null);
 create table if not exists audit(id integer primary key autoincrement, at text not null, actor text not null, action text not null, target text not null);
 `;

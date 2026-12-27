@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Boot, User } from './api.ts';
+import { api, type Boot, type User } from './api.ts';
+import { Icon } from './icons.tsx';
 
 export interface AppState extends Boot {
   setUser: (u: User | null) => void;
@@ -73,7 +74,7 @@ export function Count({ value, format }: { value: number; format: (n: number) =>
 }
 
 /** Shrinks a chosen picture in the browser and returns it as a data URL. */
-export async function readPicture(file: File, max = 1400): Promise<string> {
+export async function readPicture(file: File, max = 1400, most = 650_000): Promise<string> {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Use a JPG, PNG or WebP picture.');
   const bmp = await createImageBitmap(file).catch(() => { throw new Error('We could not open that picture. Try another.'); });
   const clear = file.type !== 'image/jpeg';
@@ -82,7 +83,7 @@ export async function readPicture(file: File, max = 1400): Promise<string> {
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
     const url = clear ? c.toDataURL('image/webp', 0.88) : c.toDataURL('image/jpeg', 0.86);
-    if (url.length < 650_000 || size < 300) return url;
+    if (url.length < most || size < 300) return url;
   }
 }
 
@@ -93,3 +94,21 @@ export const stored = {
   get<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(key); return v ? { ...fallback, ...JSON.parse(v) } : fallback; } catch { return fallback; } },
   set(key: string, v: unknown) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage is optional */ } },
 };
+
+/** Opens a WhatsApp chat with the team, with the first words already typed. Null when no number is set. */
+export const whatsapp = (number: string, text = 'Hello GIBISBIG, ') => {
+  const n = number.replace(/\D/g, '').replace(/^0/, '234');
+  return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : null;
+};
+export function WhatsApp({ text, children, className = 'btn ghost' }: { text?: string; children?: ReactNode; className?: string }) {
+  const link = whatsapp(useApp().settings.company.whatsapp, text);
+  return link && <a className={className} href={link} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={26} />{children ?? 'Chat on WhatsApp'}</a>;
+}
+
+/** A campaign photo, fetched on its own so that pages stay light. */
+export function Photo({ id, alt }: { id: string; alt: string }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => { let live = true; api<{ data: string }>('photo', { id }).then((r) => live && setSrc(r.data), () => {}); return () => { live = false; }; }, [id]);
+  return src ? <img src={src} alt={alt} /> : <span className="photo-wait" />;
+}
+export const Stars = ({ n }: { n: number }) => <span className="stars" role="img" aria-label={`${n} out of 5 stars`}>{'★'.repeat(n)}<i>{'★'.repeat(5 - n)}</i></span>;

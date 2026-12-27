@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { payLink, txLink } from '../../shared/solana.ts';
 import { naira, ROLE_LABEL, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
-import { Icon } from '../icons.tsx';
+import { Icon, Logo } from '../icons.tsx';
 import { NewTicket } from './Support.tsx';
-import { Chips, copy, niceDate, shortState, useAction, useApp } from '../ui.tsx';
+import { Chips, copy, niceDate, Photo, shortState, Stars, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 export const STATUS: Record<string, string> = { awaiting_payment: 'Waiting for your transfer', payment_sent: 'Checking your transfer', funded: 'Paid', completed: 'Completed', cancelled: 'Cancelled' };
 const SLOT: Record<string, string> = { open: 'Place open', taken: 'Joined', checked_in: 'Present', approved: 'Worked', no_show: 'Did not come', paid: 'Worked and paid' };
@@ -29,7 +29,7 @@ export function Invoice({ id }: { id: string }) {
     <main className="invoice-page">
       <article className="invoice">
         <header>
-          <div className="logo"><Icon name="flag" size={44} />GIBISBIG</div>
+          <div className="logo"><Logo size={42} />GIBISBIG</div>
           <address>{[company.address, company.phone, company.email].filter(Boolean).map((l) => <span key={l}>{l}</span>)}</address>
         </header>
         <div className="invoice-title"><h1>Invoice</h1><span className={`status ${o.status}`}>{STATUS[o.status]}</span></div>
@@ -40,7 +40,7 @@ export function Invoice({ id }: { id: string }) {
         </dl>
         {o.thumb && <img src={o.thumb} alt="How the campaign will look" />}
         <table className="bill"><thead><tr><th>Item</th><th>Amount</th></tr></thead><tbody>
-          {(o.quote.lines as Line[]).map((l) => <tr key={l.label}><td>{l.label}{['print', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
+          {(o.quote.lines as Line[]).map((l) => <tr key={l.label}><td>{l.label}{['print', 'extra', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
           <tr className="total"><td>Total to pay</td><td>{naira(o.total)}</td></tr>
         </tbody></table>
         {o.status === 'cancelled' && o.cancel_reason && <p className="note">This order was cancelled: {o.cancel_reason}{o.refund_due > 0 && ` ${naira(o.refund_due)} ${o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}`}</p>}
@@ -63,7 +63,7 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : o.type === 'pass' ? 'pass starts' : 'order starts'} as soon as the team sees your payment.</p>}
         {!DEMO && <button className="btn ghost wide" onClick={() => print()}>Print or save as PDF</button>}
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
-        {o.owner_id === app.user.id && <button className="text" onClick={() => setAsk(true)}>Ask us about this order</button>}
+        {o.owner_id === app.user.id && <div className="btns"><WhatsApp className="btn small ghost" text={`Hello GIBISBIG, this is about my invoice ${ref}. `} /><button className="text" onClick={() => setAsk(true)}>Write to us here</button></div>}
       </div>
       {ask && <NewTicket order={id} about={`${ref}, ${o.title}`} onClose={() => setAsk(false)} />}
       {app.user.is_admin && o.design && <section className="crew">
@@ -72,6 +72,13 @@ export function Invoice({ id }: { id: string }) {
         <p className="inks"><i style={{ background: o.design.bg }} />Background {o.design.bg} <i style={{ background: o.design.ink }} />Letters {o.design.ink}</p>
         <div className="compare">{Object.entries(o.design.art as Record<string, string>).map(([k, src]) => <figure key={k}><img src={src} alt={`Customer artwork for ${k}`} /><figcaption>{k === 'all' ? 'For everything' : `For ${k}`} {!DEMO && <a href={src} download={`${ref}-${k}`}>Download</a>}</figcaption></figure>)}</div>
       </section>}
+      {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
+        <h2>Photos from the street</h2>
+        {!o.photos.length && <p className="empty">{o.status === 'completed' ? 'No photos were sent for this campaign.' : 'On the day, your crew sends photos here as they work.'}</p>}
+        <ul className="shots">{o.photos.map((p: any) => <li key={p.id}><Photo id={p.id} alt="Your crew at work" /><small>{new Date(p.created_at).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{p.km != null && (p.km <= 15 ? `, in or near ${o.area}` : `, about ${p.km} km from ${o.area}`)}</small>
+          {app.user!.is_admin && <button className="text" disabled={busy} onClick={() => does('deletePhoto', { id: p.id }, 'Photo deleted.')}>Delete</button>}</li>)}</ul>
+      </section>}
+      {o.status === 'completed' && o.type !== 'pass' && (o.owner_id === app.user.id ? <Review id={id} old={o.review} photos={o.photos.length > 0} onSaved={load} /> : o.review && <section className="crew"><h2>Their review</h2><Stars n={o.review.stars} /><p>{o.review.words}</p></section>)}
       {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
         <h2>Your crew: {places.filter((c: any) => c.name).length} of {places.length} joined</h2>
         {!joined.length && <p className="empty">Your campaign is on the job map now. Names appear here as workers join.</p>}
@@ -103,6 +110,22 @@ function PaySolana({ address, usdc, rate, memo }: { address: string; usdc: numbe
         {DEMO && <p className="note">This is a preview. Do not send real money.</p>}
       </div>
       {!DEMO && <img src={code} alt="Scan with a Solana wallet to pay" />}
+    </section>
+  );
+}
+
+function Review({ id, old, photos, onSaved }: { id: string; old: { stars: number; words: string; share: number; shown: number } | null; photos: boolean; onSaved: () => Promise<unknown> }) {
+  const [act, busy] = useAction();
+  const [stars, setStars] = useState(old?.stars ?? 0), [text, setText] = useState(old?.words ?? ''), [share, setShare] = useState(!!old?.share), [edit, setEdit] = useState(!old);
+  if (!edit) return <section className="crew"><h2>Your review</h2><Stars n={stars} /><p>{text}</p><p className="small">{old?.shown === 1 ? 'It is on our home page. Thank you!' : share ? 'Thank you! We may show it on our home page.' : 'Thank you! Only you and our team can see it.'} <button className="text" onClick={() => setEdit(true)}>Change it</button></p></section>;
+  return (
+    <section className="crew"><h2>How did we do?</h2>
+      <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('saveReview', { id, stars, words: text, share }); await onSaved(); setEdit(false); }, 'Thank you for your review!'); }}>
+        <div className="rate" role="group" aria-label="Stars">{[1, 2, 3, 4, 5].map((n) => <button type="button" key={n} className={n <= stars ? 'lit' : ''} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`} aria-pressed={n === stars} onClick={() => setStars(n)}>★</button>)}</div>
+        <label className="field" htmlFor="r-words">Tell others how it went<textarea id="r-words" rows={3} maxLength={400} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <label className="check"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />GIBISBIG can show this review{photos && ', a photo'} and the campaign name on its home page</label>
+        <button className="btn" disabled={busy || !stars}>Send my review</button>
+      </form>
     </section>
   );
 }

@@ -8,7 +8,7 @@ import { Icon, type IconName } from '../icons.tsx';
 import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 import { AreaSelect } from './Studio.tsx';
 
-interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; roles: { role: Role; pay: number; open: number }[] }
+interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; roles: { role: Role; pay: number; open: number }[] }
 export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt' };
 const top = (j: Job) => Math.max(...j.roles.map((r) => r.pay));
 
@@ -17,10 +17,12 @@ export function Jobs() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [open, setOpen] = useState<Job | null>(null);
+  const [ok, setOk] = useState(false);
   const [want, setWant] = useState<Role | 'all'>('all');
   const [failed, setFailed] = useState('');
   const load = () => api<Job[]>('jobs').then((j) => { setJobs(j); setFailed(''); }, (e) => setFailed(e.message));
   useEffect(() => { void load(); }, []);
+  useEffect(() => setOk(false), [open?.id]);
   const list = useMemo(() => {
     const l = (jobs ?? []).filter((j) => want === 'all' || j.roles.some((r) => r.role === want));
     return me ? [...l].sort((a, b) => kmBetween(me, a) - kmBetween(me, b)) : l;
@@ -32,7 +34,7 @@ export function Jobs() {
     navigator.geolocation.getCurrentPosition((p) => setMe({ lat: p.coords.latitude, lng: p.coords.longitude }), () => app.toast('We could not get your location. Move the map to your area instead.', true), { timeout: 10000 });
   };
   const take = (job: Job, role: Role) => app.signedIn((u) => void act(async () => {
-    await api('takeJob', { id: job.id, role });
+    await api('takeJob', { id: job.id, role, paint: ok });
     setOpen(null); await load();
     app.toast(u.verification?.status === 'approved' ? 'You are in! See the meeting point under Me.' : 'You are in! Verify your ID under Me so we can pay you.');
     app.go('account');
@@ -64,9 +66,13 @@ export function Jobs() {
         {open.thumb && <img className="job-pic" src={open.thumb} alt={`Preview of the ${open.title} campaign`} />}
         <p>{niceDate(open.date)} at {open.start}, for {open.hours} hours<br />{open.area}, {shortState(open.state)}</p>
         {open.kind === 'political' && <p className="note">This is a political campaign. You are paid to campaign, never to vote for anyone.</p>}
+        {open.kind === 'celebration' && <p className="note">This is a surprise. You see the name and meeting point once you join. Please keep it a secret.</p>}
+        {open.kind === 'charity' && <p className="note">This is a charity campaign. Please treat everyone who comes with respect.</p>}
+        {open.food && <p>Food is part of this campaign.</p>}
+        {open.paint && <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />This crew wears paint on the face and arms. I am happy to be painted and I have no skin allergy to paint.</label>}
         <h3>Pick what you want to do</h3>
         <ul className="roles">{open.roles.map((r) => (
-          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy} onClick={() => take(open, r.role)}>Join</button></li>
+          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy || (open.paint && !ok)} onClick={() => take(open, r.role)}>Join</button></li>
         ))}</ul>
         <p className="small">Paid after the job, once your ID and face are verified.</p>
       </Dialog>}

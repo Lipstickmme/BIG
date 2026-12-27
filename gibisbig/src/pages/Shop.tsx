@@ -1,9 +1,10 @@
+import { VEHICLE_NOTE } from '../../shared/config.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PosterSize } from '../../shared/config.ts';
 import { cartLine, naira, quoteCart, type CartItem, type Product } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { loadAreas } from '../AreaMap.tsx';
-import { loadImage, paintDesign, type Design } from '../scene.ts';
+import { loadImage, paintDesign, type Design, vehicle } from '../scene.ts';
 import { Chips, readPicture, shortState, Stepper, stored, useAction, useApp } from '../ui.tsx';
 import { DEFAULT_DESIGN, PALETTE } from './Studio.tsx';
 
@@ -13,8 +14,12 @@ const MOCK: Partial<Record<Product, { photo: string; mask?: string; panel: boole
   shirt: { photo: 'p_shirt', mask: 'p_shirt_mask', panel: false, box: [272, 250, 256, 210] }, bandana: { photo: 'p_bandana', panel: true, box: [86, 88, 628, 628] },
   flyer: { photo: 'p_flyer', panel: true, box: [213, 148, 366, 500] }, mug: { photo: 'p_mug', panel: false, box: [250, 270, 230, 290] },
 };
-const NAMES: Record<Product, string> = { shirt: 'Shirt', cap: 'Cap', bandana: 'Bandana', flagSmall: 'Small flag', flagBig: 'Big flag', poster: 'Poster', banner: 'Banner', flyer: 'Flyers', mug: 'Gift mug' };
-const BACK: Partial<Record<Product, string>> = { cap: '#6b3df5', flagSmall: '#00b8a9', flagBig: '#1769ff', poster: '#ffc800', banner: '#ff6a00' };
+const NAMES: Record<Product, string> = { shirt: 'Shirt', cap: 'Cap', bandana: 'Bandana', flagSmall: 'Small flag', flagBig: 'Big flag', poster: 'Poster', banner: 'Banner', flyer: 'Flyers', mug: 'Gift mug', polo: 'Polo shirt', hoodie: 'Hoodie', tote: 'Tote bag', apron: 'Apron', fan: 'Hand fan', umbrella: 'Umbrella', bottle: 'Water bottle', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stand', car: 'Car branding', supercar: 'Supercar branding', truck: 'Truck branding', bus: 'Bus branding' };
+const ABOUT: Partial<Record<Product, string>> = { flyer: 'Pack of 500, A5', flagSmall: '3 × 2 ft', flagBig: '5 × 3 ft', mug: 'Ceramic, printed on the side', poster: '', banner: '', stickers: 'Pack of 100', wristbands: 'Pack of 50', rollup: 'About 3 × 6.5 ft, with its stand', fan: 'Card on a stick, great for events', bottle: 'Metal, printed on the front', umbrella: 'Large, printed on a panel', car: `${VEHICLE_NOTE}. Per car`, supercar: `${VEHICLE_NOTE}. Per car`, truck: `${VEHICLE_NOTE}. Per truck`, bus: `${VEHICLE_NOTE}. Per bus` };
+const GROUPS: Record<string, Product[]> = { Wear: ['shirt', 'polo', 'hoodie', 'cap', 'bandana', 'apron', 'wristbands'], Signs: ['banner', 'rollup', 'flagSmall', 'flagBig', 'poster', 'flyer', 'stickers'], Vehicles: ['car', 'supercar', 'truck', 'bus'], Gifts: ['mug', 'bottle', 'tote', 'umbrella', 'fan'] };
+/** Plain white cutouts that take the design's colour: where the print sits, out of 800. */
+const DYE: Partial<Record<Product, [number, number, number, number]>> = { polo: [292, 330, 216, 180], hoodie: [298, 374, 204, 116], tote: [240, 370, 320, 300], apron: [288, 262, 224, 230], umbrella: [306, 212, 188, 122], bottle: [314, 330, 172, 250] };
+const BACK: Partial<Record<Product, string>> = { cap: '#6b3df5', flagSmall: '#00b8a9', flagBig: '#1769ff', poster: '#ffc800', banner: '#ff6a00', polo: '#ffc800', hoodie: '#00b8a9', tote: '#ff86b3', apron: '#6b3df5', fan: '#ff6a00', umbrella: '#1769ff', bottle: '#ffc800', stickers: '#00b8a9', wristbands: '#ff86b3', rollup: '#eadfd5', car: '#ffc800', supercar: '#00b8a9', truck: '#ff86b3', bus: '#6b3df5' };
 
 function Mock({ product, design, w = 6, h = 3 }: { product: Product; design: Design; w?: number; h?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -49,6 +54,50 @@ function Mock({ product, design, w = 6, h = 3 }: { product: Product; design: Des
         g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 40; g.shadowOffsetY = 24; g.drawImage(c, 90, 90); g.shadowColor = 'transparent';
         return;
       }
+      if (product === 'car' || product === 'supercar' || product === 'truck' || product === 'bus') {
+        const c = await vehicle(product, design, mine); if (!live || !ref.current) return;
+        const vw = 740, vh = (vw * c.height) / c.width, top = (S - vh) / 2;
+        g.fillStyle = 'rgba(20,10,0,.28)'; g.beginPath(); g.ellipse(S / 2, top + vh - 4, vw * 0.48, 16, 0, 0, 7); g.fill(); g.drawImage(c, (S - vw) / 2, top, vw, vh);
+        return;
+      }
+      const box = DYE[product];
+      if (box || product === 'fan') {
+        const im = await loadImage(art(`p_${product}`)); if (!live || !ref.current) return;
+        const c = document.createElement('canvas'); c.width = c.height = S; const l = c.getContext('2d')!;
+        l.drawImage(im, 0, 0, S, S); l.globalCompositeOperation = 'multiply';
+        // The fan's card takes the whole design. Its wooden handle stays as it is.
+        if (box) { l.fillStyle = design.bg; l.fillRect(0, 0, S, S); l.globalCompositeOperation = 'source-over'; l.drawImage(paintDesign(design, mine, box[2] * 1.5, box[3] * 1.5, 'shirt'), ...box); }
+        else l.drawImage(paintDesign(design, mine, 620, 680, 'panel'), 194, 58, 412, 442);
+        l.globalCompositeOperation = 'destination-in'; l.drawImage(im, 0, 0, S, S);
+        g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 34; g.shadowOffsetY = 20; g.drawImage(c, 0, 0); g.shadowColor = 'transparent';
+        return;
+      }
+      if (product === 'stickers') {
+        const im = paintDesign(design, mine, 420, 420, 'panel');
+        for (const [x, y, r, turn] of [[250, 270, 150, -0.2], [545, 250, 130, 0.18], [280, 560, 130, 0.12], [560, 545, 165, -0.1]]) {
+          g.save(); g.translate(x, y); g.rotate(turn); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 18; g.shadowOffsetY = 8;
+          g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.shadowColor = 'transparent';
+          g.beginPath(); g.arc(0, 0, r * 0.92, 0, 7); g.clip(); g.fillStyle = design.bg; g.fillRect(-r, -r, r * 2, r * 2); g.drawImage(im, -r * 0.72, -r * 0.72, r * 1.44, r * 1.44); g.restore();
+        }
+        return;
+      }
+      if (product === 'wristbands') {
+        for (const [y, turn, flip] of [[215, -0.06, false], [400, 0.05, true], [585, -0.04, false]] as const) {
+          const [bg, ink] = flip ? [design.ink, design.bg] : [design.bg, design.ink];
+          g.save(); g.translate(400, y); g.rotate(turn); g.lineWidth = 78; g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 20; g.shadowOffsetY = 12;
+          g.strokeStyle = bg; g.beginPath(); g.ellipse(0, -18, 250, 46, 0, Math.PI, Math.PI * 2); g.stroke(); g.shadowColor = 'transparent';
+          g.strokeStyle = 'rgba(0,0,0,.35)'; g.stroke();
+          g.fillStyle = bg; g.beginPath(); g.moveTo(-289, -18); g.quadraticCurveTo(0, 40, 289, -18); g.lineTo(289, 50); g.quadraticCurveTo(0, 116, -289, 50); g.closePath(); g.fill();
+          g.drawImage(paintDesign({ ...design, bg, ink, art: {} }, null, 800, 120, 'shirt'), -200, 15, 400, 60); g.restore();
+        }
+        return;
+      }
+      if (product === 'rollup') {
+        g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 30; g.shadowOffsetY = 14;
+        g.drawImage(paintDesign(design, mine, 560, 1240, 'panel'), 256, 60, 288, 640);
+        g.fillStyle = '#b9bcc2'; g.fillRect(238, 696, 324, 34); g.fillStyle = '#8b8f97'; g.fillRect(256, 52, 288, 12); g.fillRect(262, 730, 60, 12); g.fillRect(478, 730, 60, 12); g.shadowColor = 'transparent';
+        return;
+      }
       const [rw, rh] = product === 'poster' ? [1, 1.414] : product === 'banner' ? [w, h] : product === 'flagBig' ? [5, 3] : [3, 2];
       const max = product === 'flagSmall' ? 480 : 640, k = max / Math.max(rw, rh), pw = rw * k, ph = rh * k, x = (S - pw) / 2, y = (S - ph) / 2;
       g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 30; g.shadowOffsetY = 18;
@@ -73,6 +122,7 @@ export function Shop() {
   const [poster, setPoster] = useState<PosterSize>('A2'), [w, setW] = useState(6), [h, setH] = useState(3);
   const [state, setState] = useState('Lagos'), [address, setAddress] = useState(''), [states, setStates] = useState<string[]>(['Lagos']);
   useEffect(() => { loadAreas().then((l) => setStates([...new Set(l.map((f) => f.properties.s))].sort()), () => {}); }, []);
+  const [group, setGroup] = useState('Wear');
   const onSale = (Object.keys(NAMES) as Product[]).filter((p) => settings.sell[p]);
   const extra = (p: Product) => (p === 'poster' ? { posterSize: poster } : p === 'banner' ? { w, h } : {});
   const items = onSale.filter((p) => qty[p]).map((p): CartItem => ({ product: p, qty: qty[p]!, ...extra(p) }));
@@ -83,7 +133,7 @@ export function Shop() {
       <section className="shop-head">
         <h1>Print shop</h1>
         {!settings.open.shop && <p className="note">The print shop is closed right now. You can look, but not order.</p>}
-        <p>Set your design once. See it on everything.</p>
+        <p>Set your design once. See it on everything. Delivery is {naira(settings.logistics.lagos)} in Lagos or {naira(settings.logistics.other)} elsewhere, once per order.</p>
         <div className="shop-design">
           <label className="field" htmlFor="s-name">Name on the print<input id="s-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => setDesign({ ...design, name: e.target.value })} /></label>
           <label className="field" htmlFor="s-line">Short message<input id="s-line" maxLength={80} placeholder="Now open!" value={design.line} onChange={(e) => setDesign({ ...design, line: e.target.value })} /></label>
@@ -92,11 +142,12 @@ export function Shop() {
         </div>
         <div className="swatches" role="group" aria-label="Colours">{PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => setDesign({ ...design, bg, ink })}>A</button>)}</div>
       </section>
-      <ul className="goods">{onSale.map((p) => (
+      <div className="shop-groups"><Chips label="Kind of print" value={group} onChange={setGroup} options={[...Object.keys(GROUPS), 'All'].map((k) => [k, k])} /></div>
+      <ul className="goods">{(group === 'All' ? onSale : GROUPS[group].filter((p) => settings.sell[p])).map((p) => (
         <li key={p}>
           <Mock product={p} design={design} w={w} h={h} />
           <div><h2>{NAMES[p]}</h2><strong>{naira(cartLine({ product: p, qty: 1, ...extra(p) }, settings).unit)}</strong></div>
-          <p>{p === 'flyer' ? 'Pack of 500, A5' : p === 'flagSmall' ? '3 × 2 ft' : p === 'flagBig' ? '5 × 3 ft' : p === 'mug' ? 'Ceramic, printed on the side' : p === 'poster' || p === 'banner' ? '' : 'Your print on the front'}</p>
+          <p>{ABOUT[p] ?? 'Your print on the front'}</p>
           {p === 'poster' && <Chips label="Poster size" value={poster} onChange={setPoster} options={[['A2', 'A2'], ['A1', 'A1'], ['A0', 'A0']]} />}
           {p === 'banner' && <div className="custom"><Stepper label="Width in feet" value={w} min={3} max={60} onChange={setW} />×<Stepper label="Height in feet" value={h} min={2} max={20} onChange={setH} />ft</div>}
           <Stepper label={`${NAMES[p]} quantity`} value={qty[p] ?? 0} max={5000} onChange={(n) => setQty({ ...qty, [p]: n })} />

@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
-import { checkCampaign, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
+import { PACKAGES } from '../shared/packages.ts';
+import { checkCampaign, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -59,8 +60,15 @@ async function throttle(c: Call, key: string, limit: number, minutes: number) {
        count = case when throttle.reset_at <= ? then 1 else throttle.count + 1 end, reset_at = case when throttle.reset_at <= ? then excluded.reset_at else throttle.reset_at end`,
     [key, reset, c.now, c.now]);
   const [t] = await c.db.all('select count from throttle where key=?', [key]);
-  need(t.count <= limit, `Too many tries. Please wait ${minutes} minutes and try again.`, 429);
+  need(t.count <= limit, minutes >= 1440 ? 'Too many tries today. Please try again tomorrow, or contact GIBISBIG.' : `Too many tries. Please wait ${minutes} minutes and try again.`, 429);
 }
+
+/** A 5 digit code is short, so guesses are limited per quarter hour and per day. Getting it right clears both. */
+async function limitGuesses(c: Call, name: string) {
+  await throttle(c, name, 5, 15);
+  await throttle(c, `${name}:day`, 20, 1440);
+}
+const clearGuesses = (name: string): [string, unknown[]] => ['delete from throttle where key in (?,?)', [name, `${name}:day`]];
 
 async function startSession(c: Call, userId: string) {
   const token = randomToken();
@@ -92,10 +100,10 @@ const easyPin = (pin: string) => /^(\d)\1{4}$/.test(pin) || ['12345', '54321', '
 async function confirmPin(c: Call, pin: unknown) {
   if (c.ctx.demo) return;
   const u = user(c);
-  await throttle(c, `confirm:${u.id}`, 5, 15);
+  await limitGuesses(c, `confirm:${u.id}`);
   const [r] = await c.db.all('select pin_hash,pin_salt from users where id=?', [u.id]);
   need(sameText(await hashPin(str(pin, 10), r.pin_salt, c.ctx.secret), r.pin_hash), 'That is not your 5 digit code.', 403);
-  await c.db.run('delete from throttle where key=?', [`confirm:${u.id}`]);
+  await c.db.run(...clearGuesses(`confirm:${u.id}`));
 }
 /** Turns typed text into a safe "contains" search. */
 const like = (v: unknown) => `%${str(v, 60).toLowerCase().replace(/[\\%_]/g, '\\$&')}%`;
@@ -173,8 +181,9 @@ const PASS_ROLES = ['banner', 'flag', 'poster', 'wear'];
 /** Books the people at the front of the pass queue onto a newly paid campaign near them. */
 async function servePasses(c: Call, orderId: string): Promise<Map<string, string>> {
   const booked = new Map<string, string>();
-  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,date,(select count(*) from slots where order_id=orders.id) places from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
-  if (!o) return booked;
+  const [o] = await c.db.all(`select id,owner_id,title,spec,area,lat,lng,date,(select count(*) from slots where order_id=orders.id) places from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  // Being painted is something each worker agrees to, so a pass never books it for them.
+  if (!o || JSON.parse(o.spec).paint) return booked;
   const { pass } = await getSettings(c.db);
   // Rounded up, so a one-person job can go to a pass, while bigger jobs keep places for everyone else.
   let left = Math.ceil((o.places * pass.sharePercent) / 100);
@@ -206,12 +215,13 @@ async function sweepPasses(c: Call) {
 
 /** Tells workers who asked to hear about jobs this close to the campaign. */
 async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>, standby = false) {
-  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,(select max(pay+extra) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  const [o] = await c.db.all(`select id,owner_id,title,kind,area,lat,lng,(select max(pay+extra) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
   const open = !!o?.pay;
   if (booked.size && o) {
     await nudge(c, `u.id in (${[...booked].map(() => '?').join(',')})`, [...booked.keys()], { title: `You are booked: ${o.title}`, body: `Your pass got you a place in ${o.area} on ${o.date}. Tap to see the meeting point.`, url: '/#account' });
   }
   if (!open) return;
+  const title = o.kind === 'celebration' ? SECRET : o.title;
   const near = (await c.db.all('select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>?', [o.owner_id]))
     .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km && !booked.has(u.id));
   for (let i = 0; i < near.length; i += 200) await c.db.batch(near.slice(i, i + 200).map((u): [string, unknown[]] =>
@@ -220,8 +230,8 @@ async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>
   const ids = new Set(near.map((u) => u.id));
   const phones = (await c.db.all('select p.user_id,p.endpoint,p.p256dh,p.auth from phones p join users u on u.id=p.user_id where u.alert_km is not null')).filter((p) => ids.has(p.user_id));
   const gone = await c.ctx.push.send(phones as any, standby
-    ? { title: `Needed now: ${o.title}`, body: `Someone did not come. ${o.area}, today. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to take the place.`, url: '/#jobs' }
-    : { title: `New job near you: ${o.title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
+    ? { title: `Needed now: ${title}`, body: `Someone did not come. ${o.area}, today. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to take the place.`, url: '/#jobs' }
+    : { title: `New job near you: ${title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
   if (gone.length) await c.db.batch(gone.map((e) => ['delete from phones where endpoint=?', [e]]));
 }
 
@@ -236,6 +246,12 @@ const ticketFor = async (c: Call) => {
   need(t && (t.user_id === u.id || u.is_admin), 'We could not find that conversation.', 404);
   return t;
 };
+/** A surprise stays a surprise: workers see the name only once they have joined. */
+const SECRET = 'Surprise celebration';
+const OPEN_TITLE = `case when o.kind='celebration' then '${SECRET}' else o.title end`;
+const MAX_PHOTOS = 12;
+/** Amounts are stored as 32-bit whole numbers. */
+const MAX_TOTAL = 1_000_000_000, TOO_BIG = 'That order is too large to book here. Contact us and we will plan it with you.';
 const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your message first.'); return t; };
 
 const ops: Record<string, Handler> = {
@@ -247,13 +263,13 @@ const ops: Record<string, Handler> = {
     const phone = cleanPhone(c.body.phone);
     const pin = str(c.body.pin, 10);
     need(/^\d{5}$/.test(pin), 'Your code is 5 digits.');
-    await throttle(c, `pin:${phone}`, 5, 15);
+    await limitGuesses(c, `pin:${phone}`);
     await throttle(c, `ip:${c.ip}`, 300, 60);
     const [u] = await c.db.all('select id,pin_hash,pin_salt,blocked from users where phone=?', [phone]);
     if (!u) return { newAccount: true };
     need(sameText(await hashPin(pin, u.pin_salt, c.ctx.secret), u.pin_hash), 'That phone number and code do not match.', 401);
     need(!u.blocked, 'This account is paused. Please contact GIBISBIG.', 403);
-    await c.db.run('delete from throttle where key=?', [`pin:${phone}`]);
+    await c.db.run(...clearGuesses(`pin:${phone}`));
     await startSession(c, u.id);
     return { user: await me(c, u.id) };
   },
@@ -267,6 +283,7 @@ const ops: Record<string, Handler> = {
     need(c.body.adult === true, 'You must be 18 or older to use GIBISBIG.');
     await throttle(c, `ip:${c.ip}`, 300, 60);
     const isAdmin = c.ctx.adminPhones.includes(phone);
+    if (isAdmin) await limitGuesses(c, `key:${phone}`);
     if (isAdmin) need(c.ctx.adminKey.length > 0 && sameText(str(c.body.adminKey, 200), c.ctx.adminKey), 'This number is set aside for the team. Enter the team setup key.', 403);
     const code = str(c.body.ref, 20).toUpperCase();
     const [partner] = code ? await c.db.all('select id from users where ref_code=?', [code]) : [];
@@ -280,7 +297,7 @@ const ops: Record<string, Handler> = {
       const [old] = await c.db.all('select id from users where phone=?', [phone]);
       await c.db.batch([
         ['update users set pin_hash=?, pin_salt=?, is_admin=1, blocked=0 where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, old.id]],
-        ['delete from sessions where user_id=?', [old.id]],
+        ['delete from sessions where user_id=?', [old.id]], clearGuesses(`pin:${phone}`), clearGuesses(`key:${phone}`),
         audit(old.id, 'recover-account', old.id, c.now),
       ]);
       await startSession(c, old.id);
@@ -314,10 +331,13 @@ const ops: Record<string, Handler> = {
     const u = user(c);
     const set = await getSettings(c.db);
     need(c.body.spec && typeof c.body.spec === 'object', 'Your campaign is empty.');
-    const s: CampaignSpec = c.body.spec.pack === 'small' ? smallPackage(c.body.spec, set) : { ...c.body.spec, pack: undefined };
+    const sent = { ...NO_EXTRAS, ...c.body.spec };
+    const s: CampaignSpec = sent.pack === 'small' ? smallPackage(sent, set) : { ...sent, pack: undefined, paint: !!sent.paint };
     const problem = checkCampaign(s, c.today, set);
     need(!problem, problem ?? '');
-    const q = withTerms(quoteCampaign(s, set), s.pack ? { ...set, serviceFeePercent: 0 } : set);
+    const q = withTerms(quoteCampaign(s, set, Date.parse(c.now)), s.pack ? { ...set, serviceFeePercent: 0 } : set);
+    need(q.total <= MAX_TOTAL, TOO_BIG);
+    await throttle(c, `order:${u.id}`, 40, 1440);
     const thumb = isImage(c.body.thumb, 400_000) ? c.body.thumb : null;
     const id = newId();
     const clean: CampaignSpec = {
@@ -325,6 +345,7 @@ const ops: Record<string, Handler> = {
       title: s.title.trim(), kind: s.kind, election: s.kind === 'political' ? s.election : undefined, people: peopleFor(s),
       banners: s.banners, bannerW: s.bannerW, bannerH: s.bannerH, flags: s.flags, flagSize: s.flagSize, posters: s.posters, posterSize: s.posterSize,
       dancers: s.dancers, talkers: s.talkers, mascots: s.mascots, shirts: !!s.shirts, caps: !!s.caps, bandanas: !!s.bandanas, flyerPacks: s.flyerPacks,
+      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, from: PACKAGES.find((p) => p.id === s.from)?.id,
       hours: s.hours, date: s.date, start: s.start, area: str(s.area, 60), state: str(s.state, 60), lat: s.lat, lng: s.lng, meeting: s.meeting.trim(),
     };
     await numberSafe(() => c.db.batch([
@@ -341,10 +362,11 @@ const ops: Record<string, Handler> = {
     const u = user(c);
     const set = await getSettings(c.db);
     need(set.open.shop, 'The print shop is closed right now. Please check back soon.');
+    await throttle(c, `order:${u.id}`, 40, 1440);
     const items = (Array.isArray(c.body.items) ? c.body.items : []).slice(0, 30) as CartItem[];
     need(items.length, 'Your basket is empty.');
     for (const i of items) {
-      need(PRODUCTS.includes(i.product) && Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 5000, 'Check the amounts in your basket.');
+      need(i && PRODUCTS.includes(i.product) && Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 5000, 'Check the amounts in your basket.');
       need(set.sell[i.product], 'One of your prints is no longer on sale. Refresh to see what is.');
       if (i.product === 'banner') need(Number.isInteger(i.w) && Number.isInteger(i.h) && i.w! >= 3 && i.w! <= 60 && i.h! >= 2 && i.h! <= 20, 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.');
       if (i.product === 'poster') need(['A2', 'A1', 'A0'].includes(i.posterSize!), 'Choose a poster size.');
@@ -352,6 +374,7 @@ const ops: Record<string, Handler> = {
     const address = str(c.body.address, 200); const state = str(c.body.state, 60);
     need(address.length > 5 && state, 'Add your delivery address and state.');
     const q = withTerms(quoteCart(items, state, set), set);
+    need(q.total <= MAX_TOTAL, TOO_BIG);
     const id = newId();
     const spec = { address, items: items.map(({ product, qty, w, h, posterSize }) => ({ product, qty, w, h, posterSize })) };
     await numberSafe(() => c.db.run(
@@ -374,7 +397,9 @@ const ops: Record<string, Handler> = {
     const crew = await c.db.all(
       `select s.id,s.role,s.pay+s.extra pay,s.status,s.covered,s.extra,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
        left join verifications v on v.user_id=u.id where s.order_id=? order by s.worker_id is null, s.role`, [o.id]);
-    return { ...o, owner, crew };
+    const photos = await c.db.all('select id,km,created_at from photos where order_id=? order by created_at', [o.id]);
+    const [review] = await c.db.all('select stars,words,share,shown from reviews where order_id=?', [o.id]);
+    return { ...o, owner, crew, photos, review: review ?? null };
   },
 
   async sentPayment(c) {
@@ -460,15 +485,76 @@ const ops: Record<string, Handler> = {
     return {};
   },
 
+  // ---- Proof and reviews ----
+  /** A photo of the campaign as it happens, from a worker who has checked in, or from the team. */
+  async addPhoto(c) {
+    const u = user(c); const { lat, lng } = c.body;
+    const [o] = await c.db.all(`select o.id,o.owner_id,o.title,o.date,o.status,o.lat,o.lng,(select count(*) from photos where order_id=o.id) n,
+      (select count(*) from slots where order_id=o.id and worker_id=? and status in ('checked_in','approved','paid')) here from orders o where o.id=? and o.type='campaign'`, [u.id, str(c.body.id, 40)]);
+    need(o && (o.here || u.is_admin), 'Check in first, then you can send photos.', 404);
+    need(['funded', 'completed'].includes(o.status) && (c.ctx.demo || u.is_admin || o.date === c.today), 'Photos are for the day of the campaign.');
+    need(o.n < MAX_PHOTOS, `This campaign already has ${MAX_PHOTOS} photos.`, 409);
+    need(isImage(c.body.photo, 300_000), 'That photo is too large. Try again.');
+    await throttle(c, `photo:${u.id}`, 40, 1440);
+    const near = typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    await c.db.run('insert into photos(id,order_id,user_id,data,km,created_at) values(?,?,?,?,?,?)', [newId(), o.id, u.id, c.body.photo, near ? Math.round(kmBetween({ lat, lng }, o as any)) : null, c.now]);
+    await nudge(c, 'u.id=?', [o.owner_id], { title: `New photo: ${o.title}`, body: 'See your crew at work.', url: `/#invoice-${o.id}` });
+    return {};
+  },
+
+  /** One photo. Anyone may see it once its review is on the home page; before that, only the customer and the team. */
+  async photo(c) {
+    const [p] = await c.db.all(`select p.data,o.owner_id,(select shown from reviews where order_id=o.id) shown,(select id from photos where order_id=o.id order by created_at,id limit 1) first
+      from photos p join orders o on o.id=p.order_id where p.id=?`, [str(c.body.id, 40)]);
+    need(p && ((p.shown === 1 && p.first === str(c.body.id, 40)) || (c.user && (c.user.is_admin || c.user.id === p.owner_id))), 'We could not find that photo.', 404);
+    return { data: p.data };
+  },
+
+  async deletePhoto(c) {
+    const a = admin(c); const id = str(c.body.id, 40);
+    const [p] = await c.db.all('select order_id from photos where id=?', [id]);
+    need(p, 'That photo has been deleted.', 404);
+    await c.db.batch([['delete from photos where id=?', [id]], audit(a.id, 'delete-photo', p.order_id, c.now)]);
+    return {};
+  },
+
+  /** The customer can change their review. Doing so takes it off the home page until the team looks again. */
+  async saveReview(c) {
+    const u = user(c); const o = await orderFor(c); const { stars } = c.body, text = str(c.body.words, 400);
+    need(o.owner_id === u.id && o.type !== 'pass', 'Only the customer can review this.', 403);
+    need(o.status === 'completed', 'You can review it once it is finished.');
+    need(Number.isInteger(stars) && stars >= 1 && stars <= 5, 'Tap a star first.');
+    await c.db.run(`insert into reviews(order_id,stars,words,share,created_at) values(?,?,?,?,?) on conflict(order_id) do update set
+      stars=excluded.stars,words=excluded.words,share=excluded.share,shown=0,created_at=excluded.created_at`, [o.id, stars, text, c.body.share === true ? 1 : 0, c.now]);
+    return {};
+  },
+
+  /** Real reviews for the home page. The score counts every review, not only the ones on show. */
+  async showcase(c) {
+    const [all] = await c.db.all('select count(*) n, avg(stars*1.0) average from reviews');
+    const rows = await c.db.all(`select r.stars,r.words,o.title,o.area,o.date,(select id from photos where order_id=o.id order by created_at,id limit 1) photo
+      from reviews r join orders o on o.id=r.order_id where r.shown=1 and r.share=1 order by r.created_at desc limit 6`);
+    return { count: all.n, average: all.n ? Math.round(Number(all.average) * 10) / 10 : 0, rows };
+  },
+
+  async adminShowReview(c) {
+    const a = admin(c); const id = str(c.body.id, 40), show = c.body.show === true;
+    // 2 means the team looked and kept it private, so it leaves the to-do list.
+    const n = await c.db.run('update reviews set shown=? where order_id=? and share=1', [show ? 1 : 2, id]);
+    need(n === 1, 'The customer has not agreed to show this one.', 409);
+    await c.db.batch([audit(a.id, show ? 'show-review' : 'hide-review', id, c.now)]);
+    return {};
+  },
+
   // ---- Workers ----
   async jobs(c) {
     const rows = await c.db.all(
-      `select o.id,o.title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,o.thumb,o.kind,
+      `select o.id,${OPEN_TITLE} title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,case when o.kind='celebration' then null else o.thumb end thumb,o.kind,o.spec,
         s.role, s.pay+s.extra pay, count(*) open from orders o join slots s on s.order_id=o.id
        where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>();
-    for (const { role, pay, open, ...o } of rows) {
-      if (!jobs.has(o.id)) jobs.set(o.id, { ...o, roles: [] });
+    for (const { role, pay, open, spec, ...o } of rows) {
+      if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, roles: [] }); }
       jobs.get(o.id).roles.push({ role, pay, open });
     }
     return [...jobs.values()];
@@ -513,7 +599,7 @@ const ops: Record<string, Handler> = {
 
   async alerts(c) {
     const u = user(c);
-    return c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,o.title,o.area,o.date from alerts a join orders o on o.id=a.order_id
+    return c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,${OPEN_TITLE} title,o.area,o.date from alerts a join orders o on o.id=a.order_id
       where a.user_id=? and o.status='funded' and o.date>=? and exists(select 1 from slots where order_id=o.id and status='open') order by a.created_at desc limit 30`, [u.id, c.today]);
   },
 
@@ -547,8 +633,9 @@ const ops: Record<string, Handler> = {
   async takeJob(c) {
     const u = user(c);
     need((await getSettings(c.db)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
-    const [o] = await c.db.all(`select id,owner_id,date from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
+    const [o] = await c.db.all(`select id,owner_id,date,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
     need(o && o.date >= c.today, 'That job is no longer open.', 404);
+    need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
     const busy = await c.db.all(`select 1 from slots s join orders o on o.id=s.order_id where s.worker_id=? and o.date=? and s.status in ('taken','checked_in') and o.status='funded'`, [u.id, o.date]);
     need(!busy.length, 'You already have a job on that day.', 409);
@@ -608,6 +695,9 @@ const ops: Record<string, Handler> = {
     const u = user(c);
     const bank = str(c.body.bankName, 60), name = str(c.body.accountName, 80), number = str(c.body.accountNumber, 10);
     need(bank && name.length > 2 && /^\d{10}$/.test(number), 'Add your bank, account name and 10 digit account number.');
+    // Someone who finds a signed-in phone must not be able to send this person's pay to another account.
+    const [old] = await c.db.all('select account_number from users where id=?', [u.id]);
+    if (old.account_number && old.account_number !== number) await confirmPin(c, c.body.pin);
     await c.db.run('update users set bank_name=?,account_name=?,account_number=? where id=?', [bank, name, number, u.id]);
     return { user: await me(c, u.id) };
   },
@@ -699,6 +789,8 @@ const ops: Record<string, Handler> = {
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
         order by case o.status when 'payment_sent' then 0 when 'awaiting_payment' then 1 else 2 end, o.number desc limit 200`),
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
+      reviews: await c.db.all(`select r.order_id,r.stars,r.words,r.shown,o.title,o.number,o.type,u.name,(select id from photos where order_id=o.id order by created_at,id limit 1) photo
+        from reviews r join orders o on o.id=r.order_id join users u on u.id=o.owner_id where r.share=1 and r.shown<2 order by r.shown, r.created_at desc limit 50`),
       payouts: await c.db.all(`select s.id,s.pay+s.extra pay,s.role,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
         join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 500`),
       referrals: await c.db.all(`select e.order_id,e.amount,e.profit,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number from referral_earnings e join orders o on o.id=e.order_id
@@ -792,7 +884,7 @@ const ops: Record<string, Handler> = {
         const v = from[k], at = path + k;
         if (typeof base[k] === 'object') { need(v && typeof v === 'object', 'Those settings are not valid.'); fill(base[k], v, `${at}.`); continue; }
         if (typeof base[k] === 'number') {
-          const max = ['printCostPercent', 'referralPercent', 'sharePercent'].includes(k) ? 100 : 10_000_000;
+          const max = ['printCostPercent', 'extrasCostPercent', 'referralPercent', 'sharePercent', 'percent'].includes(k) ? 100 : 10_000_000;
           need(Number.isInteger(v) && v >= 0 && v <= max, max === 100 ? 'Percentages go from 0 to 100.' : 'Prices must be whole numbers.');
         } else if (typeof base[k] === 'boolean') need(typeof v === 'boolean', 'Those settings are not valid.');
         const next = typeof base[k] === 'string' ? str(v, at === 'notice' ? 240 : 160) : v;
@@ -804,11 +896,13 @@ const ops: Record<string, Handler> = {
     fill(out, sections, '');
     const { minHours, maxHours, maxPeople } = out.limits;
     need(!out.bank.accountNumber || /^\d{10}$/.test(out.bank.accountNumber), 'The account number should be 10 digits.');
+    need(!out.company.whatsapp || /^(0|\+?234)[789]\d{9}$/.test(out.company.whatsapp.replace(/[\s()-]/g, '')), 'Enter a WhatsApp number such as 0803 123 4567, or leave it empty.');
     need(!out.solana.address || isAddress(out.solana.address), 'That is not a Solana wallet address. Copy it again from your wallet.');
     need(!out.solana.address || out.solana.nairaPerUsdc > 0, 'Add how many naira one USDC is worth.');
     need(minHours >= 1 && maxHours <= 12 && minHours <= maxHours, 'Hours should be from 1 to 12, lowest first.');
     need(!out.pass.on || (out.pass.price > 0 && out.pass.days >= 1 && out.pass.days <= 90), 'Give the pass a price, and 1 to 90 days.');
     need(!out.small.on || (out.small.price > 0 && out.small.hours >= 1 && out.small.hours <= 8), 'Give the package a price, and 1 to 8 hours.');
+    need(!out.express.on || (out.express.percent > 0 && out.express.hours >= 1 && out.express.hours <= 168), 'Give the express fee a percentage, and 1 to 168 hours.');
     need(!out.cover.on || out.cover.fee > 0, 'Give the no-show cover a price.');
     need(!out.cover.on || !out.small.on || out.cover.fee < out.small.price, 'The no-show cover must cost less than the small business package, because the package includes it.');
     need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
@@ -876,7 +970,7 @@ const ops: Record<string, Handler> = {
       const salt = randomToken(12), [u] = await c.db.all('select phone from users where id=?', [id]);
       await c.db.batch([
         ['update users set pin_hash=?, pin_salt=? where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, id]],
-        ['delete from sessions where user_id=?', [id]], ['delete from throttle where key=?', [`pin:${u.phone}`]],
+        ['delete from sessions where user_id=?', [id]], clearGuesses(`pin:${u.phone}`),
         audit(a.id, 'reset-code', id, c.now),
       ]);
       return { pin };

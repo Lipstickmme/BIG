@@ -50,6 +50,7 @@ Prices, pay, fees, bank account, Solana wallet, accepted IDs, election dates and
 | Database: Supabase online, a local Postgres in development, SQLite in the preview | `server/postgres.ts`, `server/pglite.ts`, `server/sqlite.ts` |
 | Phone notifications | `server/push.ts`, `src/alerts.ts`, `public/sw.js` |
 | Team desk | `src/pages/Team.tsx`, `src/pages/TeamSettings.tsx` |
+| Ready-made packages | `shared/packages.ts`, `src/pages/Packages.tsx` |
 | The simulator | `src/scene.ts` |
 | Animated icons | `src/icons.tsx` |
 
@@ -63,6 +64,27 @@ GIBISBIG is added to the Home Screen.
 
 Small business package: one 3 × 2 ft banner and one person for three rush hours at one price. The price, hours and what the
 banner costs to make are in the Team desk. It is for Lagos only at first, because delivery elsewhere costs more than it earns.
+
+Ready-made packages: `shared/packages.ts` holds business opening, product launch, campus, rally, birthday, special occasion
+and charity. Each one only fills in the builder, so its price follows the prices in the Team desk. Its card picture is
+`public/art/pack_<id>.webp`, redrawn with the customer's name once they have typed it.
+
+Extras: DJ, musicians, bouncers, food, cake, balloons and face paint are bought from other suppliers. One percentage in the
+Team desk says what they cost, for the profit figures. Vehicle branding is a print, for the customer's own vehicle;
+`VEHICLE_NOTE` in `shared/config.ts` is the wording to change if that changes.
+
+Express: a campaign that starts within 48 hours of booking pays a percentage more, set in the Team desk. The server's clock decides.
+
+Food and politics: a political campaign can have food packs for its own crew only, no charity food and no bouncers. See
+sections 96 and 125 of the Electoral Act 2026. Charity food drives are paid for by whoever books them.
+
+Rules to check with a lawyer: guarding needs a licence under the Private Guard Companies Act, so bouncers should come from
+a licensed company. Branded vehicles in Lagos need a Mobile Advert Permit from LASAA.
+
+Proof: a worker who has checked in can send photos of the crew. The customer sees them on the invoice. After a finished order
+the customer can leave a review, and one they agree to share appears on the home page once the team approves it.
+
+Surprise celebrations: workers see only "Surprise celebration" and the area until they join.
 
 No-show cover: every campaign carries a fee that is not refunded (a draft of ₦2,000, set in the Team desk). Once the
 campaign has started, the customer or the team can mark someone as not coming. The place is offered to workers nearby, by

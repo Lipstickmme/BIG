@@ -1,12 +1,14 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { naira } from '../../shared/pricing.ts';
+import { api } from '../api.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import type { Design, SceneSpec } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { stored, useApp } from '../ui.tsx';
+import { niceDate, Photo, Stars, stored, useApp } from '../ui.tsx';
+import { PackageCards } from './Packages.tsx';
 import { DEFAULT_DESIGN, PALETTE } from './Studio.tsx';
 
-const CREW: SceneSpec = { people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 4, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 2, talkers: 0, mascots: 1, shirts: true, caps: false, bandanas: false };
+const CREW: SceneSpec = { people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 4, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 2, talkers: 0, mascots: 1, shirts: true, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
 const art = (n: string) => `${import.meta.env.BASE_URL}art/${n}.webp`;
 
 export function Home() {
@@ -14,11 +16,12 @@ export function Home() {
   const [look, setLook] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
   const name = useDeferredValue(look.name);
   const design = useMemo(() => ({ ...look, name: name || 'Your name here', line: look.line || 'Big on every street' }), [look, name]);
-  const start = () => { stored.set('gibisbig-design', look); go('studio'); };
-  const p = settings.prices, r = settings.rates;
+  const start = () => { stored.set('gibisbig-design', look); go('packages'); };
+  const p = settings.prices, r = settings.rates, x = settings.extras, sell = settings.sell;
   const buy: [IconName, string, string][] = [
     ['shirt', 'Wear your shirt', `Shirts ${naira(p.shirt)}`], ['flag', 'Wave your flag', `Flags from ${naira(p.flagSmall)}`], ['poster', 'Hold your poster', `Posters from ${naira(p.posterA2)}`],
     ['banner', 'Raise your banner', `Banners from ${naira(p.bannerMinimum)}`], ['dance', 'Dance for you', `${naira(r.dance)} per hour`], ['talk', 'Talk to customers', `${naira(r.talk)} per hour`], ['mascot', 'Be your mascot', `${naira(r.mascot)} per hour`],
+    ...(sell.dj ? [['dj', 'Bring a mobile DJ', `${naira(x.dj)} per hour`] as [IconName, string, string]] : []), ...(sell.sax ? [['sax', 'Play the saxophone', `${naira(x.sax)} per hour`] as [IconName, string, string]] : []), ...(sell.violin ? [['violin', 'Play the violin', `${naira(x.violin)} per hour`] as [IconName, string, string]] : []), ...(sell.band ? [['drum', 'March with a band of 5', `${naira(x.band)} per hour`] as [IconName, string, string]] : []), ...(sell.paint ? [['paint', 'Wear your colours in paint', `${naira(x.paint)} each`] as [IconName, string, string]] : []), ...(sell.bouncer ? [['bouncer', 'Keep order as bouncers', `${naira(x.bouncer)} per hour`] as [IconName, string, string]] : []), ...(sell.car ? [['car', 'Brand your car', `${naira(p.car)}`] as [IconName, string, string]] : []), ...(sell.charity ? [['heart', 'Give out food for charity', `${naira(x.charity)} a pack`] as [IconName, string, string]] : []),
   ];
   return (
     <main className="home">
@@ -34,14 +37,17 @@ export function Home() {
       </section>
 
       <section className="band">
-        <h2>What can your crew do?</h2>
-        <div className="offers">{buy.map(([icon, title, price]) => <a key={title} href="#studio"><Icon name={icon} size={64} /><strong>{title}</strong><span>{price}</span></a>)}</div>
+        <h2>Ready-made, one full price</h2>
+        <PackageCards swipe />
+        <p><a href="#packages">Compare all packages, or build your own</a></p>
       </section>
 
-      {settings.small.on && <section className="band pack">
-        <div><h2>Small business? {naira(settings.small.price)}, all in.</h2><p>One printed banner with your name, and one person holding it in your area for {settings.small.hours} hours at rush hour. Printing and delivery included.</p></div>
-        <a className="btn dark" href="#small">Get the package</a>
-      </section>}
+      <Showcase />
+
+      <section className="band">
+        <h2>What can your crew do?</h2>
+        <div className="offers swipe">{buy.map(([icon, title, price]) => <a key={title} href="#studio"><Icon name={icon} size={64} /><strong>{title}</strong><span>{price}</span></a>)}</div>
+      </section>
 
       <section className="band yellow">
         <h2>From idea to street in four moves</h2>
@@ -58,8 +64,18 @@ export function Home() {
         <div><h2>Free this Saturday? Get paid for it.</h2><p>Tell us your area and we notify you when a job comes up nearby. Then pick what you enjoy: hold, wave, dance or talk. Pay starts at {naira(r.hold)} an hour, sent after the job once your ID and face are checked.</p><a className="btn dark" href="#jobs">See jobs on the map</a></div>
       </section>
 
+      {settings.packages.birthday && <section className="split pinkish">
+        <div><h2>Surprise someone. Loudly.</h2><p>Birthdays, proposals, graduations and welcome-homes. A crew turns up with a banner, cake, balloons, and a DJ, saxophonist or violinist. We keep the name off the job map, so it stays a secret.</p><a className="btn dark" href="#packages">Plan a surprise</a></div>
+        <img src={art('party')} alt="A woman laughing in surprise as a crew in orange shirts brings her a cake and balloons" loading="lazy" width="1200" height="905" />
+      </section>}
+
+      {settings.packages.charity && sell.charity && <section className="split warm">
+        <img src={art('charity')} alt="Volunteers in orange shirts handing food packs to people on a Lagos street" loading="lazy" width="1200" height="905" />
+        <div><h2>Feed people in your name.</h2><p>Pay for food packs and our crew gives them out where you choose, in your charity’s or company’s shirts. {naira(x.charity)} a pack.</p><a className="btn dark" href="#packages">Plan a food drive</a></div>
+      </section>}
+
       <section className="split white">
-        <div><h2>Only need the prints?</h2><p>Caps, bandanas, flyers, posters, flags, shirts and gift mugs with your design. See yours on each one before you order.</p><a className="btn" href="#shop">Open the print shop</a></div>
+        <div><h2>Only need the prints?</h2><p>Polos, hoodies, tote bags, umbrellas, hand fans, stickers, flags, and branding for your car, bus or truck. See yours on each one before you order.</p><a className="btn" href="#shop">Open the print shop</a></div>
         <img src={art('printshop')} alt="A printer pulling an orange banner from a large format machine" loading="lazy" width="1200" height="900" />
       </section>
 
@@ -70,5 +86,21 @@ export function Home() {
         <a className="btn dark" href="#partner">Become a partner</a>
       </section>
     </main>
+  );
+}
+
+/** Real reviews only. Nothing shows here until a customer and the team have both agreed to it. */
+function Showcase() {
+  const [d, setD] = useState<{ count: number; average: number; rows: { stars: number; words: string; title: string; area: string | null; date: string | null; photo: string | null }[] } | null>(null);
+  useEffect(() => { api('showcase').then(setD, () => {}); }, []);
+  if (!d?.rows.length) return null;
+  return (
+    <section className="band warm">
+      <h2>Campaigns we have done</h2>
+      <p>{d.average} out of 5, from {d.count} {d.count === 1 ? 'review' : 'reviews'} by customers whose order was completed.</p>
+      <ul className="proofs">{d.rows.map((r, i) => (
+        <li key={i}>{r.photo && <Photo id={r.photo} alt={`The crew working for ${r.title}`} />}<Stars n={r.stars} />{r.words && <p>“{r.words}”</p>}<small><strong>{r.title}</strong>{r.area && `, ${r.area}`}{r.date && `, ${niceDate(r.date)}`}</small></li>
+      ))}</ul>
+    </section>
   );
 }

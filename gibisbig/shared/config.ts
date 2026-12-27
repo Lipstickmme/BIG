@@ -20,7 +20,26 @@ export interface Settings {
     flyerPack: number;
     mug: number;
     mascotCostume: number;
+    polo: number;
+    hoodie: number;
+    tote: number;
+    apron: number;
+    fan: number;
+    umbrella: number;
+    bottle: number;
+    stickers: number;
+    wristbands: number;
+    rollup: number;
+    /** Branding one vehicle of each kind. */
+    car: number;
+    supercar: number;
+    truck: number;
+    bus: number;
   };
+  /** Bought in from other suppliers for the day. `dj`, `sax`, `violin` and `band` (five players) are per hour, `bouncer` is per person per hour, `charity` is a food pack given out in the area, `paint` is per person painted. */
+  extras: { food: number; charity: number; dj: number; sax: number; violin: number; band: number; bouncer: number; paint: number; cake: number; balloons: number };
+  /** Share of an extra's price that goes to the supplier. */
+  extrasCostPercent: number;
   /** Paid to the worker, naira per hour. */
   rates: { hold: number; wear: number; talk: number; dance: number; mascot: number };
   /** GIBISBIG's fee on top of worker pay. */
@@ -33,13 +52,15 @@ export interface Settings {
   bank: { bankName: string; accountName: string; accountNumber: string };
   /** Customers can pay in USDC on Solana when a wallet address and a naira rate are both set. */
   solana: { address: string; nairaPerUsdc: number };
-  company: { name: string; address: string; phone: string; email: string };
+  company: { name: string; address: string; phone: string; whatsapp: string; email: string };
   /** The all-in small business package: one small banner and one person at rush hour. `printCost` is what the banner costs to make. */
   small: { on: boolean; price: number; hours: number; printCost: number; lagosOnly: boolean };
   /** A worker pays to be booked on the next job near them. `sharePercent` is the most of any campaign that passes may take. */
   pass: { on: boolean; price: number; days: number; sharePercent: number };
   /** A fee on every campaign that is not refunded. It pays the first standby worker sent when someone does not turn up. */
   cover: { on: boolean; fee: number };
+  /** Added to a campaign that starts within `hours` of booking: a share of the rest of the invoice. */
+  express: { on: boolean; percent: number; hours: number };
   limits: { minHours: number; maxHours: number; maxPeople: number };
   /** Polling days. Bookings close 24 hours before them, see `lastCampaignDay`. */
   elections: { national: string; state: string };
@@ -47,6 +68,8 @@ export interface Settings {
   ids: Record<IdType, boolean>;
   /** What is on sale. */
   sell: Record<Sold, boolean>;
+  /** Which ready-made packages are shown. Their prices come from the prices and pay above. */
+  packages: Record<PackageId, boolean>;
   /** Whether new campaigns, print orders and workers are being accepted. */
   open: { campaigns: boolean; shop: boolean; workers: boolean };
   /** Shown at the top of every page when it is not empty. */
@@ -70,7 +93,23 @@ export const DEFAULT_SETTINGS: Settings = {
     flyerPack: 25000,
     mug: 6000,
     mascotCostume: 25000,
+    polo: 12000,
+    hoodie: 20000,
+    tote: 6000,
+    apron: 7000,
+    fan: 1500,
+    umbrella: 15000,
+    bottle: 9000,
+    stickers: 12000,
+    wristbands: 25000,
+    rollup: 55000,
+    car: 150000,
+    supercar: 400000,
+    truck: 260000,
+    bus: 300000,
   },
+  extras: { food: 5000, charity: 5500, dj: 50000, sax: 20000, violin: 20000, band: 50000, bouncer: 29000, paint: 4000, cake: 45000, balloons: 60000 },
+  extrasCostPercent: 75,
   rates: { hold: 1500, wear: 1500, talk: 2000, dance: 2500, mascot: 3000 },
   serviceFeePercent: 20,
   printCostPercent: 60,
@@ -78,16 +117,19 @@ export const DEFAULT_SETTINGS: Settings = {
   logistics: { lagos: 10000, other: 25000 },
   bank: { bankName: '', accountName: '', accountNumber: '' },
   solana: { address: '', nairaPerUsdc: 0 },
-  company: { name: 'GIBISBIG', address: '', phone: '', email: '' },
+  company: { name: 'GIBISBIG', address: '', phone: '', whatsapp: '08104942902', email: '' },
   small: { on: true, price: 25000, hours: 3, printCost: 3000, lagosOnly: true },
   // Off until the owner has cleared charging workers with a lawyer. See README, Rules to check.
   pass: { on: false, price: 1000, days: 30, sharePercent: 50 },
   cover: { on: true, fee: 2000 },
+  express: { on: true, percent: 25, hours: 48 },
   limits: { minHours: 2, maxHours: 8, maxPeople: 500 },
   // INEC's revised timetable of 26 February 2026.
   elections: { national: '2027-01-16', state: '2027-02-06' },
   ids: { passport: true, ecowas: true, nin: false },
-  sell: { shirt: true, cap: true, bandana: true, flagSmall: true, flagBig: true, poster: true, banner: true, flyer: true, mug: true, mascot: true },
+  sell: { shirt: true, cap: true, bandana: true, flagSmall: true, flagBig: true, poster: true, banner: true, flyer: true, mug: true, mascot: true,
+    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true },
+  packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
   notice: '',
   confirmed: [],
@@ -97,9 +139,11 @@ export const DEFAULT_SETTINGS: Settings = {
 export const PLACEHOLDERS = [
   'prices.posterA1', 'prices.posterA0', 'prices.bannerPerSqFt', 'prices.bannerMinimum',
   'prices.cap', 'prices.bandana', 'prices.flyerPack', 'prices.mug', 'prices.mascotCostume',
+  'prices.polo', 'prices.hoodie', 'prices.tote', 'prices.apron', 'prices.fan', 'prices.umbrella', 'prices.bottle', 'prices.stickers', 'prices.wristbands', 'prices.rollup',
+  'extras.food', 'extras.paint', 'extras.cake', 'extras.balloons', 'extrasCostPercent',
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot',
   'serviceFeePercent', 'printCostPercent', 'logistics.lagos', 'logistics.other',
-  'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee',
+  'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
   'company.address', 'company.phone', 'company.email',
 ];
@@ -114,6 +158,8 @@ export const POSTER_SIZES = {
   A0: { w: 2.76, h: 3.9, label: 'A0', note: '84 × 119 cm' },
 } as const;
 export type PosterSize = keyof typeof POSTER_SIZES;
+/** Whose vehicle gets branded. The one place to change if GIBISBIG starts supplying vehicles too. */
+export const VEHICLE_NOTE = 'We brand your own vehicle';
 export const FLAG_SIZES = {
   small: { w: 3, h: 2, note: '3 × 2 ft' },
   big: { w: 5, h: 3, note: '5 × 3 ft' },
@@ -131,7 +177,9 @@ export const CAMPAIGN_KINDS = {
   business: 'Business',
   political: 'Political party or candidate',
   professional: 'Professional body or union',
-  community: 'Community, faith or charity',
+  charity: 'Charity or food drive',
+  community: 'Community or faith group',
+  celebration: 'Birthday or celebration',
 } as const;
 export type CampaignKind = keyof typeof CAMPAIGN_KINDS;
 
@@ -140,7 +188,11 @@ export type Election = keyof typeof ELECTIONS;
 /** Electoral Act 2026 s.98(1): campaigning ends 24 hours before polling day, so the last full day is two days before. */
 export const lastCampaignDay = (polling: string) => new Date(Date.parse(polling) - 2 * 86400_000).toISOString().slice(0, 10);
 
-export type Sold = 'shirt' | 'cap' | 'bandana' | 'flagSmall' | 'flagBig' | 'poster' | 'banner' | 'flyer' | 'mug' | 'mascot';
+export type Sold = 'shirt' | 'cap' | 'bandana' | 'flagSmall' | 'flagBig' | 'poster' | 'banner' | 'flyer' | 'mug' | 'mascot'
+  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons';
+export type PackageId = 'opening' | 'launch' | 'campus' | 'rally' | 'birthday' | 'moment' | 'charity';
 export const SOLD_LABEL: Record<Sold, string> = {
   shirt: 'Shirts', cap: 'Caps', bandana: 'Bandanas', flagSmall: 'Small flags', flagBig: 'Big flags', poster: 'Posters', banner: 'Banners', flyer: 'Flyers', mug: 'Gift mugs', mascot: 'Mascots',
+  polo: 'Polo shirts', hoodie: 'Hoodies', tote: 'Tote bags', apron: 'Aprons', fan: 'Hand fans', umbrella: 'Umbrellas', bottle: 'Water bottles', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stands',
+  food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations',
 };

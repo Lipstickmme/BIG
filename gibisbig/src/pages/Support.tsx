@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon } from '../icons.tsx';
-import { Dialog, useAction, useApp } from '../ui.tsx';
+import { Dialog, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 const TOPICS = ['My order or invoice', 'My pay', 'My job', 'My ID check', 'Partner earnings', 'Something else'];
 const when = (t: string) => new Date(t).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -11,14 +11,14 @@ export function Support({ id }: { id: string }) {
   const [list, setList] = useState<any[] | null>(null), [ask, setAsk] = useState(false);
   useEffect(() => { if (user) api('myTickets').then(setList, (e) => app.toast(e.message, true)); }, [user?.id, id]);
   if (!user) return <main className="page center"><Icon name="talk" size={96} /><h1>Help and support</h1><p>Sign in to write to us and see our replies.</p>
-    <button className="btn" onClick={() => app.signedIn(() => {})}>Sign in or join</button>
+    <button className="btn" onClick={() => app.signedIn(() => {})}>Sign in or join</button> <WhatsApp />
     {(company.phone || company.email) && <p className="small">Cannot sign in? Contact {[company.phone, company.email].filter(Boolean).join(' or ')}.</p>}</main>;
   if (id) return <main className="page"><a href="#support">All my messages</a><Chat id={id} /></main>;
   return (
     <main className="page">
       <h1>Help and support</h1>
       <p>Write to us like a chat. We reply here, and you can carry on whenever you like.</p>
-      <button className="btn" onClick={() => setAsk(true)}>Write to us</button>
+      <div className="btns"><button className="btn" onClick={() => setAsk(true)}>Write to us</button><WhatsApp /></div>
       {list && !list.length && <p className="empty spaced">No messages yet.</p>}
       <ul className="rows">{list?.map((t) => <li key={t.id}><div><strong>{t.topic}</strong><span>{when(t.updated_at)}</span><em>{t.for_user ? 'New reply' : t.status === 'closed' ? 'Closed' : 'Open'}</em></div><a className="btn small ghost" href={`#support-${t.id}`}>Open</a></li>)}</ul>
       {ask && <NewTicket onClose={() => setAsk(false)} />}

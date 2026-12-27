@@ -31,6 +31,7 @@ export function Account() {
           {w.thumb && <img src={w.thumb} alt="" />}
           <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}<em>{w.order_status === 'cancelled' ? 'This campaign was cancelled' : WORK[w.status]}</em></div>
           {w.status === 'taken' && w.order_status === 'funded' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
+          {['checked_in', 'approved'].includes(w.status) && w.order_status !== 'cancelled' && (app.demo || w.date === app.today) && <Snap id={w.order_id} />}
         </li>
       ))}</ul>
 
@@ -101,13 +102,15 @@ function FaceCapture({ value, onChange }: { value: string; onChange: (v: string)
 
 function Bank() {
   const app = useApp(); const u = app.user!; const [act, busy] = useAction();
-  const [bankName, setBank] = useState(u.bank_name ?? ''), [accountName, setName] = useState(u.account_name ?? ''), [accountNumber, setNumber] = useState(u.account_number ?? '');
+  const [bankName, setBank] = useState(u.bank_name ?? ''), [accountName, setName] = useState(u.account_name ?? ''), [accountNumber, setNumber] = useState(u.account_number ?? ''), [pin, setPin] = useState('');
+  const moved = !app.demo && !!u.account_number && u.account_number !== accountNumber;
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); void act(async () => app.setUser((await api('saveBank', { bankName, accountName, accountNumber })).user), 'Bank details saved.'); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void act(async () => app.setUser((await api('saveBank', { bankName, accountName, accountNumber, pin })).user), 'Bank details saved.'); }}>
       <Icon name="wallet" size={64} /><h3>Where we send your money</h3>
       <label className="field" htmlFor="b-bank">Bank<input id="b-bank" required maxLength={60} value={bankName} onChange={(e) => setBank(e.target.value)} /></label>
       <label className="field" htmlFor="b-num">Account number<input id="b-num" required inputMode="numeric" autoComplete="off" maxLength={10} value={accountNumber} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} /></label>
       <label className="field" htmlFor="b-name">Account name<input id="b-name" required maxLength={80} value={accountName} onChange={(e) => setName(e.target.value)} /></label>
+      {moved && <Pin id="b-pin" label="Your 5 digit code, to change the account" value={pin} onChange={setPin} />}
       <button className="btn wide" disabled={busy}>Save</button>
     </form>
   );
@@ -124,4 +127,16 @@ function ChangeCode() {
       </form>
     </details>
   );
+}
+
+/** Proof for the customer: a photo from the spot, with the time and roughly how far from the campaign area it was taken. */
+function Snap({ id }: { id: string }) {
+  const [act, busy] = useAction();
+  const send = (f?: File) => f && act(async () => {
+    const photo = await readPicture(f, 960, 200_000);
+    const at = await new Promise<GeolocationPosition | null>((ok) => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(ok, () => ok(null), { timeout: 6000, maximumAge: 120_000 }); });
+    await api('addPhoto', { id, photo, lat: at?.coords.latitude, lng: at?.coords.longitude });
+  }, 'Photo sent. The customer can see it now.');
+  return <div className="snap"><label className="btn small ghost" aria-disabled={busy}><Icon name="camera" size={22} />{busy ? 'Sending…' : 'Send a photo of the crew'}<input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" disabled={busy} onChange={(e) => { void send(e.target.files?.[0]); e.target.value = ''; }} /></label>
+    <small>The customer sees it, and with their permission we may show it on our home page. Ask people before you photograph them.</small></div>;
 }

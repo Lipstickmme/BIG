@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, type Election } from '../../shared/config.ts';
-import { checkCampaign, naira, RUSH_HOURS, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
+import { checkCampaign, isExpress, naira, quoteCampaign, RUSH_HOURS, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { AreaMap, type Area } from '../AreaMap.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
 import { Chips, niceDate, readPicture, shortState, stored, useAction, useApp } from '../ui.tsx';
-import { AreaSelect, DEFAULT_DESIGN, PALETTE } from './Studio.tsx';
+import { AreaSelect, DEFAULT_DESIGN, Express, PALETTE } from './Studio.tsx';
 
 type Start = keyof typeof RUSH_HOURS;
 export const rushLabel = (start: Start, hours: number) => {
@@ -22,6 +22,7 @@ export function Small() {
   const [date, setDate] = useState(() => new Date(Date.parse(today) + 4 * 86400_000).toISOString().slice(0, 10));
   const [kind, setKind] = useState<CampaignSpec['kind']>('business'), [election, setElection] = useState<Election>('national');
   const spec = useMemo(() => smallPackage({ title: '', kind, election, date, start, meeting, area: area?.area ?? '', state: area?.state ?? '', lat: area?.lat ?? null, lng: area?.lng ?? null } as CampaignSpec, settings), [kind, election, date, start, meeting, area, settings]);
+  const price = quoteCampaign(spec, settings, Date.now()).total, soon = isExpress(spec, settings, Date.now());
   const look = (p: Partial<Design>) => setDesign((d) => { const n = { ...d, ...p }; stored.set('gibisbig-design', { ...n, art: {} }); return n; });
   if (!small.on) return <main className="page"><h1>Small business package</h1><p className="empty">This package is not on sale right now. <a href="#studio">Build your own campaign</a>.</p></main>;
   const order = () => {
@@ -34,7 +35,7 @@ export function Small() {
       <section className="studio-stage"><Stage spec={spec} design={design} place="junction" label="One person holding your banner at a busy junction" /></section>
       <div className="studio-panel">
         <h1>Small business package</h1>
-        <p className="price-tag">{naira(small.price)} <span>all in</span></p>
+        <p className="price-tag">{naira(price)} <span>all in{soon && ', with the express fee'}</span></p>
         <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {small.hours} hours</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li>{settings.cover.on && <li>If your person does not come, we look for a standby</li>}</ul>
         <section>
           <h2>Your name on it</h2>
@@ -49,6 +50,7 @@ export function Small() {
           <AreaSelect value={area} onPick={setArea} />
           {small.lagosOnly && <p className="small">This price is for Lagos for now.</p>}
           <label className="field" htmlFor="m-date">Date<input id="m-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <Express spec={spec} />
           <Chips label="Time" value={start} onChange={setStart} options={(Object.keys(RUSH_HOURS) as Start[]).map((k) => [k, rushLabel(k, small.hours)])} />
           <label className="field spaced" htmlFor="m-meet">Exact spot (only the worker sees this)<input id="m-meet" maxLength={200} placeholder="In front of my shop, 12 Allen Avenue" value={meeting} onChange={(e) => setMeeting(e.target.value)} /></label>
           <label className="field" htmlFor="m-kind">Who is it for?<select id="m-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -56,7 +58,7 @@ export function Small() {
         </section>
         <p>Need more people, flags or a bigger banner? <a href="#studio">Build your own campaign</a>.</p>
       </div>
-      <div className="paybar"><div><small>{area ? `${area.area}, ${shortState(area.state)}` : 'Pick your area'}</small><strong>{naira(small.price)}</strong></div><button className="btn" disabled={busy} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button></div>
+      <div className="paybar"><div><small>{area ? `${area.area}, ${shortState(area.state)}` : 'Pick your area'}</small><strong>{naira(price)}</strong></div><button className="btn" disabled={busy} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button></div>
     </main>
   );
 }

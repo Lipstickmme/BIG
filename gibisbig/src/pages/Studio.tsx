@@ -1,25 +1,35 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, POSTER_SIZES, type Election } from '../../shared/config.ts';
-import { bannerPrice, checkCampaign, holdersFor, naira, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
-import { api } from '../api.ts';
+import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, POSTER_SIZES, type Election, VEHICLE_NOTE } from '../../shared/config.ts';
+import { bannerPrice, checkCampaign, holdersFor, isExpress, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
+import { blankCampaign, inside, PACKAGES } from '../../shared/packages.ts';
+import { api, DEMO } from '../api.ts';
 import { AreaMap, centre, loadAreas, type Area } from '../AreaMap.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { Chips, Count, niceDate, readPicture, shortState, Stepper, stored, useAction, useApp } from '../ui.tsx';
+import { Chips, Count, niceDate, readPicture, shortState, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 export const PALETTE: [string, string][] = [['#ff6a00', '#ffffff'], ['#ffc800', '#241037'], ['#ff2e7e', '#ffffff'], ['#00a99d', '#ffffff'], ['#6b3df5', '#ffc800'], ['#1769ff', '#ffffff'], ['#d4121f', '#ffffff'], ['#0f8a3c', '#ffffff'], ['#ffffff', '#ff6a00'], ['#241037', '#ffc800']];
 export const DEFAULT_DESIGN: Design = { name: '', line: '', bg: '#ff6a00', ink: '#ffffff', art: {} };
-const blank = (today: string): CampaignSpec => ({
-  title: '', kind: 'business', election: 'national', people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
-  shirts: false, caps: false, bandanas: false, flyerPacks: 0, hours: 4, date: new Date(Date.parse(today) + 4 * 86400_000).toISOString().slice(0, 10), start: '09:00', area: '', state: '', lat: null, lng: null, meeting: '',
-});
+/** A part of the builder that stays folded until it is needed. The badge shows what is already in it. */
+function Group({ title, note, count, children }: { title: string; note: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details className="group" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary><span><strong>{title}</strong><small>{note}</small></span>{count > 0 && <b>{count} added</b>}</summary>{children}</details>;
+}
+/** Says what booking late costs, beside the date, so it is not a surprise on the bill. */
+export function Express({ spec }: { spec: CampaignSpec }) {
+  const { settings } = useApp(), { express } = settings;
+  if (!express.on) return null;
+  return isExpress(spec, settings, Date.now()) ? <p className="note">This starts in under {express.hours} hours, so a {express.percent}% express fee is added. Choose a later date to avoid it.</p>
+    : <p className="small">Starting in under {express.hours} hours adds a {express.percent}% express fee.</p>;
+}
+const VEHICLES = [['car', 'cars', 'Car'], ['supercar', 'supercars', 'Supercar'], ['truck', 'trucks', 'Truck'], ['bus', 'buses', 'Bus']] as const;
 const POWER: [number, string][] = [[2, 'Warming up'], [5, 'Turning heads'], [10, 'Street talk'], [25, 'Traffic stopper'], [60, 'Talk of the town'], [Infinity, 'Absolutely BIG']];
 
-const Tile = ({ icon, name, price, count, on, children }: { icon: IconName; name: string; price: string; count: number; on: (n: number) => void; children?: ReactNode }) => (
+const Tile = ({ icon, name, price, count, on, max = 500, children }: { max?: number; icon: IconName; name: string; price: string; count: number; on: (n: number) => void; children?: ReactNode }) => (
   <div className={`tile${count ? ' on' : ''}`}>
-    <button type="button" className="tile-add" onClick={() => on(count + 1)} aria-label={`Add: ${name}`}><Icon name={icon} size={52} /><strong>{name}</strong><small>{price}</small></button>
-    <Stepper label={name} value={count} onChange={on} />
+    <button type="button" className="tile-add" onClick={() => on(Math.min(max, count + 1))} aria-label={`Add: ${name}`}><Icon name={icon} size={52} /><strong>{name}</strong><small>{price}</small></button>
+    <Stepper label={name} value={count} max={max} onChange={on} />
     {children}
   </div>
 );
@@ -30,9 +40,9 @@ const Wear = ({ icon, name, price, on, toggle }: { icon: IconName; name: string;
 export function Studio() {
   const app = useApp(); const { settings, today } = app;
   const [act, busy] = useAction();
-  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = stored.get('gibisbig-spec', blank(today)); return s.date > today ? s : { ...s, date: blank(today).date }; });
+  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = stored.get('gibisbig-spec', blankCampaign(today)); return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
   const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
-  const [place, setPlace] = useState<Place>('junction');
+  const [place, setPlace] = useState<Place>(() => { const p = stored.get<{ place: Place }>('gibisbig-look', { place: 'junction' }).place; return PLACES[p] ? p : 'junction'; });
   const [slot, setSlot] = useState<ArtSlot>('all');
   // A saved draft may hold things the team has since taken off sale.
   useEffect(() => setSpec((s) => {
@@ -40,6 +50,7 @@ export function Studio() {
     return {
       ...s, banners: sell.banner ? s.banners : 0, posters: sell.poster ? s.posters : 0, mascots: sell.mascot ? s.mascots : 0, flyerPacks: sell.flyer ? s.flyerPacks : 0,
       shirts: s.shirts && sell.shirt, caps: s.caps && sell.cap, bandanas: s.bandanas && sell.bandana,
+      food: sell.food ? s.food : 0, djs: sell.dj ? s.djs : 0, cakes: sell.cake ? s.cakes : 0, balloons: sell.balloons ? s.balloons : 0, saxes: sell.sax ? s.saxes : 0, violins: sell.violin ? s.violins : 0, bands: sell.band ? s.bands : 0, charity: sell.charity ? s.charity : 0, bouncers: sell.bouncer ? s.bouncers : 0, cars: sell.car ? s.cars : 0, supercars: sell.supercar ? s.supercars : 0, trucks: sell.truck ? s.trucks : 0, buses: sell.bus ? s.buses : 0, paint: s.paint && sell.paint,
       flags: sell.flagBig || sell.flagSmall ? s.flags : 0, flagSize: sell[flag] ? s.flagSize : s.flagSize === 'big' ? 'small' : 'big',
       hours: Math.min(limits.maxHours, Math.max(limits.minHours, s.hours)),
     };
@@ -49,12 +60,26 @@ export function Studio() {
   useEffect(() => stored.set('gibisbig-spec', spec), [spec]);
   useEffect(() => stored.set('gibisbig-design', { ...design, art: {} }), [design]);
 
-  const quote = useMemo(() => quoteCampaign(spec, settings), [spec, settings]);
+  useEffect(() => stored.set('gibisbig-look', { place }), [place]);
+
+  // Delivery is in the price from the start, so it does not jump when an area is picked.
+  /** Giving out food needs hands, so the crew grows with the packs. */
+  const give = (n: number) => set({ charity: n, people: Math.max(spec.people, Math.ceil(n / PACKS_EACH)) });
+  const quote = useMemo(() => quoteCampaign({ ...spec, state: spec.state || 'Lagos' }, settings, Date.now()), [spec, settings]);
+  const pack = PACKAGES.find((x) => x.id === spec.from), party = spec.kind === 'celebration', charity = spec.kind === 'charity', farther = settings.logistics.other - settings.logistics.lagos;
+  /** Sends the picture itself where the phone allows it, and saves it where it does not. */
+  const share = () => act(async () => {
+    const file = new File([await (await fetch(await snapshot(spec, design, place, 1080, 760))).blob()], 'my-gibisbig-campaign.jpg', { type: 'image/jpeg' });
+    const text = `See my campaign on GIBISBIG${DEMO ? '' : `: ${location.origin}/${app.user ? `?ref=${app.user.ref_code}` : ''}`}`;
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text }).catch((e) => { if (e.name !== 'AbortError') throw new Error('Your phone could not share it. Try again.'); }); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    app.toast('Picture saved. You can now send it on WhatsApp.');
+  });
   const people = peopleFor(spec), roles = rolesFor(spec), busyHands = people - roles.wear;
   const area: Area | null = spec.lat != null && spec.lng != null ? { area: spec.area, state: spec.state, lat: spec.lat, lng: spec.lng } : null;
   const political = spec.kind === 'political';
   const step = POWER.findIndex(([n]) => people <= n);
-  const p = settings.prices, r = settings.rates, sell = settings.sell, { minHours, maxHours } = settings.limits;
+  const p = settings.prices, x = settings.extras, r = settings.rates, sell = settings.sell, { minHours, maxHours } = settings.limits;
 
   const submit = () => {
     const full = { ...spec, title: design.name };
@@ -79,14 +104,14 @@ export function Studio() {
       </section>
 
       <div className="studio-panel">
-        <h1>Build your campaign</h1>
-        {settings.small.on && <p className="small">Just starting? <a href="#small">One banner and one person at rush hour, {naira(settings.small.price)}</a>.</p>}
+        <h1>{pack ? pack.name : 'Build your campaign'}</h1>
+        <p className="small">{pack ? 'Everything is already added. Put your name on it, pick your area, and change anything you like. ' : 'Not sure where to start? '}<a href="#packages">{pack ? 'See other packages' : 'Pick a ready-made package'}</a></p>
 
         <section id="your-name">
-          <h2>Your name on it</h2>
+          <h2>{party ? 'Their name on it' : 'Your name on it'}</h2>
           <div className="two">
-            <label className="field" htmlFor="d-name">Business or campaign name<input id="d-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
-            <label className="field" htmlFor="d-line">Short message<input id="d-line" maxLength={80} placeholder="Now open, come and chop!" value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
+            <label className="field" htmlFor="d-name">{party ? 'Name on the banner' : charity ? 'Charity or sponsor name' : 'Business or campaign name'}<input id="d-name" maxLength={60} placeholder={party ? 'Ada' : charity ? 'Helping Hands Lagos' : 'Mama Tee Kitchen'} value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
+            <label className="field" htmlFor="d-line">Short message<input id="d-line" maxLength={80} placeholder={party ? 'Happy birthday!' : charity ? 'Free food today' : 'Now open, come and chop!'} value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
           </div>
           <div className="swatches" role="group" aria-label="Colours">
             {PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}
@@ -112,7 +137,7 @@ export function Studio() {
             {!political && sell.mascot && <Tile icon="mascot" name="Mascot" price={`${naira(r.mascot)} per hour + suit`} count={spec.mascots} on={(n) => set({ mascots: n })} />}
             {sell.flyer && <Tile icon="flyer" name="500 flyers" price={naira(p.flyerPack)} count={spec.flyerPacks} on={(n) => set({ flyerPacks: n })} />}
           </div>
-          {sell.banner && <><h3>Banner size</h3>
+          {sell.banner && spec.banners > 0 && <Group title="Banner size" note={`${spec.bannerW} × ${spec.bannerH} ft now`} count={0}>
           <div className="sizes" role="group" aria-label="Banner size">
             {BANNER_SIZES.map(([w, h]) => (
               <button type="button" key={`${w}x${h}`} aria-pressed={spec.bannerW === w && spec.bannerH === h} onClick={() => set({ bannerW: w, bannerH: h, banners: Math.max(1, spec.banners) })}>
@@ -123,42 +148,66 @@ export function Studio() {
           <div className="custom">Your own size
             <Stepper label="Banner width in feet" value={spec.bannerW} min={3} max={60} onChange={(bannerW) => set({ bannerW })} /> ft wide
             <Stepper label="Banner height in feet" value={spec.bannerH} min={2} max={20} onChange={(bannerH) => set({ bannerH })} /> ft tall
-          </div></>}
-          <h3>Dress the crew</h3>
+          </div></Group>}
+          <Group title="Dress the crew" note="Shirts, caps, bandanas, face paint" count={[spec.shirts, spec.caps, spec.bandanas, spec.paint].filter(Boolean).length}>
           <div className="wears">
             {sell.shirt && <Wear icon="shirt" name="Shirts" price={p.shirt} on={spec.shirts} toggle={() => set({ shirts: !spec.shirts })} />}{sell.cap && <Wear icon="cap" name="Caps" price={p.cap} on={spec.caps} toggle={() => set({ caps: !spec.caps })} />}{sell.bandana && <Wear icon="bandana" name="Bandanas" price={p.bandana} on={spec.bandanas} toggle={() => set({ bandanas: !spec.bandanas })} />}
+            {sell.paint && <Wear icon="paint" name="Face paint" price={x.paint} on={spec.paint} toggle={() => set({ paint: !spec.paint })} />}
           </div>
+          {spec.paint && <p className="small">We paint your two colours on faces and arms. Workers see this before they join, and only people who agree are painted.</p>}
+          </Group>
+          {(sell.dj || sell.sax || sell.violin || sell.band || sell.food || sell.charity || sell.cake || sell.balloons) && <Group title="Music, food and party" note="DJ, saxophone, violin, band, food, cake, balloons" count={[spec.djs, spec.saxes, spec.violins, spec.bands, spec.charity, spec.food, spec.cakes, spec.balloons].filter(Boolean).length}>
+          <div className="tiles">
+            {sell.dj && <Tile icon="dj" name="Mobile DJ" price={`${naira(x.dj)} per hour`} count={spec.djs} max={5} on={(djs) => set({ djs })}><small className="hint">Brings their own sound</small></Tile>}
+            {sell.sax && <Tile icon="sax" name="Saxophonist" price={`${naira(x.sax)} per hour`} count={spec.saxes} max={10} on={(saxes) => set({ saxes })} />}
+            {sell.violin && <Tile icon="violin" name="Violinist" price={`${naira(x.violin)} per hour`} count={spec.violins} max={10} on={(violins) => set({ violins })} />}
+            {sell.band && <Tile icon="drum" name="Marching band" price={`${naira(x.band)} per hour`} count={spec.bands} max={5} on={(bands) => set({ bands })}><small className="hint">5 players</small></Tile>}
+            {sell.charity && !political && <Tile icon="heart" name="Charity food pack" price={`${naira(x.charity)} each`} count={spec.charity} max={5000} on={give}><small className="hint">Your crew gives them out</small></Tile>}
+            {sell.food && <Tile icon="food" name="Food pack" price={`${naira(x.food)} with a drink`} count={spec.food} max={2000} on={(food) => set({ food })}>{people > 0 && spec.food !== people ? <button type="button" className="text" onClick={() => set({ food: people })}>One each for my crew</button> : <small className="hint">For your crew or guests</small>}</Tile>}
+            {sell.cake && <Tile icon="cake" name="Cake" price={naira(x.cake)} count={spec.cakes} max={10} on={(cakes) => set({ cakes })} />}
+            {sell.balloons && <Tile icon="balloon" name="Balloon arch" price={naira(x.balloons)} count={spec.balloons} max={10} on={(balloons) => set({ balloons })} />}
+          </div></Group>}
+          {VEHICLES.some(([k]) => sell[k]) && <Group title="Brand your vehicles" note="Car, supercar, truck, bus" count={spec.cars + spec.supercars + spec.trucks + spec.buses}>
+          <p className="small">{VEHICLE_NOTE}. The price is for each vehicle.</p>
+          <div className="tiles">{VEHICLES.filter(([k]) => sell[k]).map(([k, field, name]) => <Tile key={k} icon={k} name={name} price={naira(p[k])} count={spec[field]} max={20} on={(n) => set({ [field]: n })} />)}</div></Group>}
+          {sell.bouncer && !political && <Group title="Bouncers" note="In full kit, to keep order" count={spec.bouncers}>
+          <div className="tiles"><Tile icon="bouncer" name="Bouncer" price={`${naira(x.bouncer)} per hour`} count={spec.bouncers} max={50} on={(bouncers) => set({ bouncers })}><small className="hint">In full kit, unarmed</small></Tile></div></Group>}
         </section>
 
         <section id="your-area">
           <h2>Where and when</h2>
-          <p>Tap the map to choose your area.</p>
+          <p>Tap the map to choose your area.{farther > 0 && ` Outside Lagos adds ${naira(farther)} for delivery.`}</p>
           <AreaMap value={area} onPick={(a) => set(a)} />
           <AreaSelect value={area} onPick={(a) => set(a)} />
           <div className="two">
             <label className="field" htmlFor="c-date">Date<input id="c-date" type="date" value={spec.date} onChange={(e) => set({ date: e.target.value })} /></label>
             <label className="field" htmlFor="c-start">Start time<input id="c-start" type="time" value={spec.start} onChange={(e) => set({ start: e.target.value })} /></label>
           </div>
+          <Express spec={spec} />
           <label className="field" htmlFor="c-hours">How long: <strong>{spec.hours} hours</strong><input id="c-hours" type="range" min={minHours} max={maxHours} value={spec.hours} onChange={(e) => set({ hours: +e.target.value })} /></label>
           <label className="field" htmlFor="c-meet">Meeting point (only your crew sees this)<input id="c-meet" maxLength={200} placeholder="In front of the main gate" value={spec.meeting} onChange={(e) => set({ meeting: e.target.value })} /></label>
-          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0 } : {}) })}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0, charity: 0, bouncers: 0 } : {}) })}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           {political && <div className="note">
             <label className="field" htmlFor="c-elec">Which election?<select id="c-elec" value={spec.election} onChange={(e) => set({ election: e.target.value as CampaignSpec['election'] })}>{Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <p>The last campaign day for this election is <strong>{niceDate(lastCampaignDay(settings.elections[(spec.election ?? 'national') as Election]))}</strong>. The law also bans masquerades at political campaigns, so mascots are off. Workers are paid to campaign, never to vote.</p>
           </div>}
+          {charity && <p className="note">You pay for the whole food drive and our crew gives out the food. No party or candidate can be named on it, because giving food to voters can count as buying votes.</p>}
+          {party && <p className="note">This stays a secret. On the job map workers only see “Surprise celebration” and the area. They see the name and meeting point after they join.</p>}
         </section>
 
-        <section>
+        <section id="your-bill">
           <h2>Your bill</h2>
           <table className="bill"><tbody>
-            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{['print', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
-            {!spec.state && <tr><td>Delivery and coordination<small>Pick an area to see this</small></td><td>…</td></tr>}
+            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{['print', 'extra', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
+            <tr className="total"><td>Total</td><td>{naira(quote.total)}</td></tr>
           </tbody></table>
+          <div className="btns"><button type="button" className="btn ghost" disabled={busy} onClick={share}><Icon name="camera" size={26} />Share this picture</button>
+            <WhatsApp text={`Hello GIBISBIG, I have a question about my campaign: ${inside(spec).join(', ')}. `}>Ask us on WhatsApp</WhatsApp></div>
         </section>
       </div>
 
       <div className="paybar">
-        <div><small>{area ? `${spec.area}, ${shortState(spec.state)}` : 'Pick an area for the full price'}</small><strong><Count value={quote.total} format={naira} /></strong></div>
+        <div><small>{area ? `Full price, ${spec.area}` : 'Full price in Lagos'} · <a href="#your-bill" onClick={(e) => { e.preventDefault(); document.getElementById('your-bill')?.scrollIntoView({ behavior: 'smooth' }); }}>see bill</a></small><strong><Count value={quote.total} format={naira} /></strong></div>
         <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
       </div>
     </main>
