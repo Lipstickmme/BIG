@@ -4,7 +4,7 @@ import { PACKAGES } from '../../shared/packages.ts';
 import { naira } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Pin } from '../SignIn.tsx';
-import { useAction } from '../ui.tsx';
+import { useAction, useApp } from '../ui.tsx';
 
 type Key = Exclude<keyof Settings, 'confirmed'>;
 const LABEL: Record<string, string> = {
@@ -54,7 +54,15 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
 
 export function TeamSettings({ start, onSaved }: { start: Settings; onSaved: (s: Settings) => void }) {
   return <div className="settings"><p>Tap a line to open it. Each one saves on its own. Invoices already made keep their old prices. Items marked <em className="tag">confirm</em> are starting figures: change them, or press Save to accept them.</p>
-    {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}</div>;
+    {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}<EmailStatus /></div>;
+}
+
+function EmailStatus() {
+  const { emails, toast } = useApp(); const [act, busy] = useAction();
+  return <details><summary>Email alerts{emails !== 'on' && <em className="tag">{emails === 'test' ? 'testing' : 'off'}</em>}</summary><fieldset aria-label="Email alerts">
+    <p className="full">{emails === 'on' ? 'On. Customers and workers who add their email hear about payments, refunds, cancellations, ID checks and account changes.' : emails === 'test' ? 'The Resend key is in. Resend only delivers to your own Resend address until your domain is verified there and EMAIL_FROM is added in Vercel, so customers do not see the email box yet.' : 'Off. Add RESEND_API_KEY in Vercel and redeploy to switch them on.'} You are emailed when a customer says they have paid, and when someone writes to support. Those go to team members who add an email under Me, or else to the letterhead email.</p>
+    {emails !== 'off' && !DEMO && <div className="full"><button type="button" className="btn small" disabled={busy} onClick={() => act(async () => { const { to } = await api('adminTestEmail'); toast(`Test sent to ${to}. Check spam too.`); })}>Send a test email</button></div>}
+  </fieldset></details>;
 }
 
 function Section({ title, keys, text, secret, start, onSaved }: (typeof SECTIONS)[number] & { start: Settings; onSaved: (s: Settings) => void }) {

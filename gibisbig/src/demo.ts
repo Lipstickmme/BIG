@@ -23,13 +23,13 @@ const store = async (mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
     open.onsuccess = () => { const r = run(open.result.transaction('db', mode).objectStore('db')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); };
   } catch { ok(null); }
 });
-const SAVE = 'v5';
+const SAVE = 'v6';
 
 async function open(): Promise<Ctx> {
   const saved = await store('readonly', (s) => s.get(SAVE));
   let timer = 0;
   const db = await openSqlite(saved, (dump) => { clearTimeout(timer); timer = window.setTimeout(() => void store('readwrite', (s) => s.put(dump(), SAVE)), 400); });
-  const c: Ctx = { db, secret: 'demo-only', adminPhones: ['+2348030000009'], adminKey: 'demo', demo: true };
+  const c: Ctx = { db, secret: 'demo-only', adminPhones: ['+2348030000009'], adminKey: 'demo', demo: true, mail: { state: 'on', send: async () => null } };
   if (!saved) await seed(c);
   else try { token = localStorage.getItem(TOKEN); } catch { /* start signed out */ }
   return c;

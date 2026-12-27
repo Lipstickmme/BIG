@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { TAGLINE } from '../../shared/config.ts';
 import { naira } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { Icon, type IconName } from '../icons.tsx';
@@ -28,6 +29,7 @@ export function Home() {
       <section className="hero">
         <Stage hero spec={CREW} design={design} place="junction" label="A crew in matching shirts holding a banner, waving flags and dancing at a busy junction" />
         <form className="hero-card" onSubmit={(e) => { e.preventDefault(); start(); }}>
+          <p className="tagline">{TAGLINE}</p>
           <h1>Put your name on the street</h1>
           <p>Hire verified people to hold it, wave it, wear it and dance for it. Type your name and watch.</p>
           <label className="sr" htmlFor="hero-name">Your business or campaign name</label>

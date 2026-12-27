@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../shared/config.ts';
 import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
 import { PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
 import { getSettings, handle, type Ctx } from '../server/app.ts';
+import { createMailer } from '../server/mail.ts';
 import { openLocal } from '../server/pglite.ts';
 import { openPostgres } from '../server/postgres.ts';
 import { openSqlite } from '../server/sqlite.ts';
@@ -532,4 +533,48 @@ test('a campaign that starts within 48 hours pays the express fee, on the server
   const { id } = await boss.ok('createCampaign', { spec }), later = await boss.ok('createCampaign', { spec: { ...spec, date: '2027-03-08' } });
   assert.equal((await boss.ok('order', { id })).total, late.total);
   assert.equal((await boss.ok('order', { id: later.id })).total, normal.total);
+});
+
+test('emails: only for people who add an address, only for what matters, and a stop link that works signed out', async () => {
+  const sent: { to: string; subject: string; text: string; stop?: string }[] = [];
+  const { person, team } = await world({ mail: { state: 'on', send: async (m) => { sent.push(...m); return null; } } });
+  const take = () => sent.splice(0).map((m) => `${m.to}: ${m.subject}`);
+  const boss = person(), quiet = person(); await boss.join('08030000091'); await quiet.join('08030000092');
+  assert.equal((await boss.raw('saveEmail', { email: 'not an email' })).status, 400);
+  assert.equal((await boss.ok('saveEmail', { email: ' Boss@Example.com ' })).user.email, 'boss@example.com');
+  assert.deepEqual(take(), ['boss@example.com: Emails from GIBISBIG are on']);
+  // No team member has an address yet, so the team's emails go to the letterhead address.
+  await team.ok('adminSaveSettings', { settings: { company: { email: 'office@example.com' } } });
+  const { id } = await boss.ok('createCampaign', { spec }), other = await quiet.ok('createCampaign', { spec });
+  assert.deepEqual(take(), []);
+  await boss.ok('sentPayment', { id, method: 'bank' });
+  assert.match(take().join(), /^office@example\.com: Payment to check: GB-/);
+  await team.ok('adminConfirmPayment', { id }); await team.ok('adminConfirmPayment', { id: other.id });
+  assert.deepEqual(take(), ['boss@example.com: Payment received: Mama Put Kitchen']);
+  const w = person(); await w.join('08030000093'); await w.ok('saveEmail', { email: 'worker@example.com' }); await w.ok('takeJob', { id, role: 'flag' }); take();
+  await team.ok('adminCancel', { id, reason: 'Heavy rain' });
+  assert.deepEqual(take(), ['boss@example.com: Cancelled: Mama Put Kitchen', 'worker@example.com: Job cancelled: Mama Put Kitchen']);
+  await team.ok('adminRefund', { id }); assert.match(take().join(), /^boss@example\.com: Refund sent: ₦/);
+  await w.ok('changePin', { old: '48213', pin: '60719' });
+  const stop = sent[0].stop!.replace('/#stop-', ''); assert.deepEqual(take(), ['worker@example.com: Your GIBISBIG code was changed']);
+  assert.equal((await person().raw('stopEmails', { link: stop.slice(0, -1) + (stop.endsWith('0') ? '1' : '0') })).status, 404);
+  await person().ok('stopEmails', { link: stop });
+  await w.ok('changePin', { old: '60719', pin: '48213' }); assert.deepEqual(take(), []);
+  assert.equal((await boss.raw('adminTestEmail')).status, 403);
+  assert.equal((await team.ok('adminTestEmail')).to, 'office@example.com');
+});
+
+test('Resend: one private email each, text made safe, and its own words when it refuses', async () => {
+  const calls: any[] = []; let status = 200;
+  const post = (async (url: string, init: any) => { calls.push({ url, ...init, body: JSON.parse(init.body) }); return Response.json(status === 200 ? { data: [] } : { message: 'The domain is not verified.' }, { status }); }) as unknown as typeof fetch;
+  const m = createMailer('re_x', 'GIBISBIG <hi@example.com>', 'https://big.example', post);
+  const mail = { subject: 'Cancelled: <b>Shop</b>', text: 'Hi & bye', link: { label: 'Open', url: '/#account' } };
+  assert.equal(await m.send([{ ...mail, to: 'a@example.com' }, { ...mail, to: 'b@example.com' }], 'cancel/1'), null);
+  assert.deepEqual(calls[0].body.map((x: any) => x.to), [['a@example.com'], ['b@example.com']]);
+  assert.equal(calls[0].headers['idempotency-key'], 'cancel/1/0');
+  assert.ok(calls[0].body[0].html.includes('&#60;b&#62;Shop') && !calls[0].body[0].html.includes('<b>Shop'));
+  assert.ok(calls[0].body[0].html.includes('https://big.example/#account'));
+  status = 403; assert.equal(await m.send([{ ...mail, to: 'a@example.com' }], 'x'), 'The domain is not verified.');
+  const down = createMailer('re_x', '', 'https://big.example', (async () => { throw new Error('offline'); }) as unknown as typeof fetch);
+  assert.equal(down.state, 'test'); assert.match((await down.send([{ ...mail, to: 'a@example.com' }], 'x'))!, /did not answer/);
 });

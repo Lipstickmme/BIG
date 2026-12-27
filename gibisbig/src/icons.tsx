@@ -39,6 +39,7 @@ const art = {
   balloon: <><g className="i-bob"><path fill={P} d="M17 27c-6-3-9-8-9-13a9 9 0 0 1 18 0c0 5-3 10-9 13z" /></g><g className="i-bob i-late"><path fill={Y} d="M32 31c-6-3-8-7-8-12a8 8 0 0 1 16 0c0 5-2 9-8 12z" /></g><path d="M17 27c1 6 6 8 7 17M32 31c-1 5-6 7-8 13" /></>,
   paint: <><circle cx="24" cy="25" r="17" fill="#8a5a3c" /><path d="M18 22h.1M30 22h.1" strokeWidth="4" /><path d="M19 33c3 3 7 3 10 0" /><g className="i-pulse"><path stroke={O} strokeWidth="4" d="M10 27l5 2M38 27l-5 2" /><path stroke={Y} strokeWidth="4" d="M12 33l4 1M36 33l-4 1" /></g></>,
   whatsapp: <><path fill="#25d366" d="M24 5a19 19 0 0 0-16 29L5 43l9.500-3A19 19 0 1 0 24 5z" /><path fill={W} stroke="none" d="M17.500 14.500c-2 1-3.500 3.500-2 7.500 2 5 6 9 11 11 4 1.500 6.500 0 7.500-2l.3-2.500-5-2.500-2.300 2.500c-3-1.200-5.200-3.400-6.500-6.300l2.200-2.500-2-5z" /></>,
+  mail: <g className="i-bob"><rect x="5" y="11" width="38" height="27" rx="4" fill={Y} /><path fill={O} d="M6 13l18 15 18-15z" /></g>,
   star: <path className="i-tilt" fill={Y} d="m24 5 5.700 12 13.300 1.700-9.700 9.200 2.400 13.100L24 34.700 12.300 41l2.400-13.100L5 18.700 18.300 17z" />,
   clock: <><circle cx="24" cy="24" r="18" fill={Y} /><path className="i-spin" d="M24 24V13" /><path d="m24 24 7 5" /></>,
 } satisfies Record<string, ReactNode>;
