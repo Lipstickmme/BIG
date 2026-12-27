@@ -58,7 +58,7 @@ export function App() {
   useEffect(() => {
     void load().catch(() => {});
     try { const ref = new URLSearchParams(location.search).get('ref'); if (ref) localStorage.setItem('gibisbig-ref', ref); } catch { /* storage is optional */ }
-    const f = () => { setPage(here()); scrollTo(0, 0); };
+    const f = () => { setPage(here()); setAsking(false); next.current = null; scrollTo(0, 0); };
     addEventListener('hashchange', f); addEventListener('popstate', f);
     return () => { removeEventListener('hashchange', f); removeEventListener('popstate', f); };
   }, [load]);
@@ -130,10 +130,13 @@ export function App() {
         {wa && <p><a href={wa} target="_blank" rel="noreferrer">WhatsApp {app.settings.company.whatsapp}</a></p>}
       </footer>}
       {asking && <SignIn team={name === 'team'} onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
-      <div aria-live="polite">{note && <p key={note.id} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>
+      <div aria-live="polite">{note && <p key={note.id} popover="manual" ref={float} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>
     </AppContext.Provider>
   );
 }
+
+/** Puts a message above everything, open dialogs included. Older browsers show it in the page instead. */
+const float = (el: HTMLElement | null) => { if (el?.showPopover && !el.matches(':popover-open')) el.showPopover(); };
 
 function DemoBar({ app }: { app: AppState }) {
   const [people, setPeople] = useState<typeof import('./demo.ts') | null>(null);

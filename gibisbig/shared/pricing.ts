@@ -263,7 +263,8 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   if (!s.pack && !int(s.hours, minHours, maxHours)) return `Campaigns run for ${minHours} to ${maxHours} hours.`;
   if (s.charity > people * PACKS_EACH) return `Add more people to give out the food: at least 1 for every ${PACKS_EACH} packs, so ${Math.ceil(s.charity / PACKS_EACH)} for ${s.charity} packs.`;
   if (!s.state || !s.area || typeof s.lat !== 'number' || typeof s.lng !== 'number') return 'Pick your campaign area on the map.';
-  if (typeof s.meeting !== 'string' || s.meeting.length > 200) return 'Keep the meeting point under 200 letters.';
+  if (typeof s.meeting !== 'string' || !s.meeting.trim()) return 'Add the meeting point, so your crew knows where to go.';
+  if (s.meeting.length > 200) return 'Keep the meeting point under 200 letters.';
   if (!isDate(s.date) || s.date <= today) return 'Choose a date from tomorrow onwards.';
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.start)) return 'Choose a start time.';
   if (s.kind === 'political') {

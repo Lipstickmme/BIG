@@ -276,6 +276,9 @@ const isEmail = (v: string) => v.length <= 120 && /^[^\s@<>()",;:]+@[^\s@<>()",;
 const naira = (n: number) => `₦${n.toLocaleString('en-NG')}`;
 const codeChanged = (c: Call, id: string) => email(c, 'u.id=?', [id], { title: 'Your GIBISBIG code was changed', body: 'The 5 digit code on your account was just changed. If this was not you, contact GIBISBIG straight away.', url: '/#support', open: 'Get help', key: `code/${id}/${c.now}` });
 
+/** True once a campaign's last hour has passed in Nigeria. Nobody can join it after that. */
+const isOver = (o: Row, now: string) => !!o.start && Date.parse(`${o.date}T${o.start}:00+01:00`) + o.hours * 3600_000 <= Date.parse(now);
+
 const ticketFor = async (c: Call) => {
   const u = user(c); const [t] = await c.db.all('select t.*,u.name,u.phone from tickets t join users u on u.id=t.user_id where t.id=?', [str(c.body.id, 40)]);
   need(t && (t.user_id === u.id || u.is_admin), 'We could not find that conversation.', 404);
@@ -593,6 +596,7 @@ const ops: Record<string, Handler> = {
        where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>();
     for (const { role, pay, open, spec, ...o } of rows) {
+      if (isOver(o, c.now)) continue;
       if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, roles: [] }); }
       jobs.get(o.id).roles.push({ role, pay, open });
     }
@@ -638,8 +642,9 @@ const ops: Record<string, Handler> = {
 
   async alerts(c) {
     const u = user(c);
-    return c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,${OPEN_TITLE} title,o.area,o.date from alerts a join orders o on o.id=a.order_id
+    const rows = await c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,${OPEN_TITLE} title,o.area,o.date,o.start,o.hours from alerts a join orders o on o.id=a.order_id
       where a.user_id=? and o.status='funded' and o.date>=? and exists(select 1 from slots where order_id=o.id and status='open') order by a.created_at desc limit 30`, [u.id, c.today]);
+    return rows.filter((o) => !isOver(o, c.now));
   },
 
   async seenAlerts(c) {
@@ -672,8 +677,8 @@ const ops: Record<string, Handler> = {
   async takeJob(c) {
     const u = user(c);
     need((await getSettings(c.db)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
-    const [o] = await c.db.all(`select id,owner_id,date,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
-    need(o && o.date >= c.today, 'That job is no longer open.', 404);
+    const [o] = await c.db.all(`select id,owner_id,date,start,hours,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
+    need(o && o.date >= c.today && !isOver(o, c.now), 'That job is no longer open.', 404);
     need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
     const busy = await c.db.all(`select 1 from slots s join orders o on o.id=s.order_id where s.worker_id=? and o.date=? and s.status in ('taken','checked_in') and o.status='funded'`, [u.id, o.date]);

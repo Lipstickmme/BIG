@@ -7,7 +7,7 @@ import type { Area } from '../areas.ts';
 import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { Chips, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
+import { Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
 import { Express } from './Studio.tsx';
 
 type Start = keyof typeof RUSH_HOURS;
@@ -29,7 +29,7 @@ export function Small() {
   if (!small.on) return <main className="page"><h1>Small business package</h1><p className="empty">This package is not on sale right now. <a href="#studio" onClick={startFresh}>Build your own campaign</a>.</p></main>;
   const order = () => {
     const full = { ...spec, title: design.name }, problem = checkCampaign(full, today, settings);
-    if (problem) { app.toast(problem, true); return; }
+    if (problem) { app.toast(problem, true); document.getElementById(!design.name.trim() ? 'm-name' : problem.includes('meeting') ? 'm-meet' : 'm-area')?.scrollIntoView({ behavior: 'smooth' }); return; }
     app.signedIn(() => void act(async () => { const { id } = await api('createCampaign', { spec: full, design, thumb: await snapshot(full, design, 'junction') }); app.go(`invoice-${id}`); }));
   };
   return (
@@ -46,12 +46,12 @@ export function Small() {
           <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>{PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}</div>
           <label className="btn ghost">Upload my design<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => look({ art: { banner: await readPicture(f) } }), 'Your artwork is on.'); }} /></label>
         </section>
-        <section>
+        <section id="m-area">
           <h2>Where and when</h2>
           <AreaMap value={area} onPick={setArea} />
           <AreaSelect value={area} onPick={setArea} />
           {small.lagosOnly && <p className="small">This price is for Lagos for now.</p>}
-          <label className="field" htmlFor="m-date">Date<input id="m-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label className="field" htmlFor="m-date">Date<input id="m-date" type="date" min={dayAfter(today)} value={date} onChange={(e) => setDate(e.target.value)} /></label>
           <Express spec={spec} />
           <Chips label="Time" value={start} onChange={setStart} options={(Object.keys(RUSH_HOURS) as Start[]).map((k) => [k, rushLabel(k, small.hours)])} />
           <label className="field spaced" htmlFor="m-meet">Exact spot (only the worker sees this)<input id="m-meet" maxLength={200} placeholder="In front of my shop, 12 Allen Avenue" value={meeting} onChange={(e) => setMeeting(e.target.value)} /></label>
