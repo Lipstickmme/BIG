@@ -5,7 +5,7 @@
  */
 import { FLAG_SIZES, POSTER_SIZES } from '../shared/config.ts';
 import { art as artUrl } from './design.ts';
-import { holdersFor, isRaised, rolesFor, type CampaignSpec, type Role } from '../shared/pricing.ts';
+import { holdersFor, isRaised, rolesFor, type CampaignSpec, type CrewRole as Role } from '../shared/pricing.ts';
 
 export type ArtSlot = 'all' | 'banner' | 'flag' | 'poster' | 'shirt';
 export interface Design { name: string; line: string; bg: string; ink: string; art: Partial<Record<ArtSlot, string>> }
@@ -14,7 +14,7 @@ export const PLACES: Record<Place, { label: string; horizon: number }> = {
   junction: { label: 'Busy junction', horizon: 0.4 }, campus: { label: 'Campus gate', horizon: 0.44 },
   market: { label: 'Market', horizon: 0.36 }, rally: { label: 'Open ground', horizon: 0.4 },
 };
-export type SceneSpec = Pick<CampaignSpec, 'people' | 'banners' | 'bannerW' | 'bannerH' | 'flags' | 'flagSize' | 'posters' | 'posterSize' | 'dancers' | 'talkers' | 'mascots' | 'shirts' | 'caps' | 'bandanas' | 'food' | 'djs' | 'cakes' | 'balloons' | 'saxes' | 'violins' | 'bands' | 'charity' | 'bouncers' | 'cars' | 'supercars' | 'trucks' | 'buses' | 'paint'>;
+export type SceneSpec = Pick<CampaignSpec, 'people' | 'banners' | 'bannerW' | 'bannerH' | 'flags' | 'flagSize' | 'posters' | 'posterSize' | 'dancers' | 'talkers' | 'mascots' | 'shirts' | 'caps' | 'bandanas' | 'food' | 'djs' | 'cakes' | 'balloons' | 'saxes' | 'violins' | 'bands' | 'charity' | 'bouncers' | 'creators' | 'cars' | 'supercars' | 'trucks' | 'buses' | 'paint'>;
 
 interface Sprite {
   /** Pixels per foot in the photo. */ ppf: number;
@@ -42,7 +42,7 @@ const ROLE_SPRITES: Record<Role, string[]> = {
   talk: ['talk_f'], mascot: ['mascot'], wear: ['stand_m', 'stand_f'],
 };
 /** Things that stand with the crew: how wide they are in feet, and how tall. */
-const PROPS = { dj: { w: 7.2, tall: 6 }, food: { w: 5.6, tall: 3.4 }, cake: { w: 3.4, tall: 4 }, sax: { w: 2.25, tall: 5.9 }, violin: { w: 2.7, tall: 5.8 }, band: { w: 8.8, tall: 6 }, bouncer: { w: 1.95, tall: 6.2 },
+const PROPS = { dj: { w: 7.2, tall: 6 }, food: { w: 5.6, tall: 3.4 }, cake: { w: 3.4, tall: 4 }, sax: { w: 2.25, tall: 5.9 }, violin: { w: 2.7, tall: 5.8 }, band: { w: 8.8, tall: 6 }, bouncer: { w: 1.95, tall: 6.2 }, creator: { w: 3.74, tall: 6.1 },
   car: { w: 14, tall: 4.7 }, supercar: { w: 14, tall: 4 }, truck: { w: 19, tall: 9 }, bus: { w: 26, tall: 7.2 } };
 type Prop = keyof typeof PROPS;
 export type Vehicle = 'car' | 'supercar' | 'truck' | 'bus';
@@ -164,7 +164,7 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
       const set = role === 'poster' ? [s.posterSize === 'A1' ? 'poster_f' : 'poster_m'] : ROLE_SPRITES[role];
       units.push({ role, w: width[role], tall: tall[role] ?? 5.8, members: [{ sprite: set[i % set.length], flip: role !== 'flag' && role !== 'talk' && (set.length > 1 ? i % 4 > 1 : i % 2 > 0), dx: 0 }] });
     }
-  const props: Unit[] = ([['supercar', Math.min(3, s.supercars)], ['car', Math.min(3, s.cars)], ['bouncer', Math.min(6, s.bouncers)], ['band', Math.min(2, s.bands)], ['sax', Math.min(3, s.saxes)], ['violin', Math.min(3, s.violins)], ['cake', Math.min(2, s.cakes)], ['food', Math.min(1, s.food + s.charity)], ['dj', Math.min(2, s.djs)]] as [Prop, number][])
+  const props: Unit[] = ([['supercar', Math.min(3, s.supercars)], ['car', Math.min(3, s.cars)], ['bouncer', Math.min(6, s.bouncers)], ['creator', Math.min(3, s.creators ?? 0)], ['band', Math.min(2, s.bands)], ['sax', Math.min(3, s.saxes)], ['violin', Math.min(3, s.violins)], ['cake', Math.min(2, s.cakes)], ['food', Math.min(1, s.food + s.charity)], ['dj', Math.min(2, s.djs)]] as [Prop, number][])
     .flatMap(([prop, n]) => Array.from({ length: n }, (): Unit => ({ role: 'wear', prop, w: PROPS[prop].w + 0.4, tall: PROPS[prop].tall, members: [] })));
   // Buses and trucks are taller than people, so the crew stands in front of them.
   const fleet: Vehicle[] = [...Array<Vehicle>(Math.min(2, s.buses)).fill('bus'), ...Array<Vehicle>(Math.min(2, s.trucks)).fill('truck')];
@@ -198,7 +198,7 @@ export class Scene {
   private bg: HTMLImageElement | null = null;
   private props = new Map<Prop, HTMLImageElement | HTMLCanvasElement>();
   private arch: HTMLCanvasElement | null = null;
-  private plan = layout({ people: 1, banners: 0, bannerW: 6, bannerH: 3, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0, shirts: false, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false });
+  private plan = layout({ people: 1, banners: 0, bannerW: 6, bannerH: 3, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0, shirts: false, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, creators: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false });
   private spec: SceneSpec | null = null;
   private place: Place = 'junction';
   private zoom = 0;

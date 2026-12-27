@@ -61,7 +61,7 @@ export function Team() {
         <h2>Pay workers</h2>
         {!d.payouts.length && <p className="empty">No one is owed.</p>}
         <ul className="rows">{d.payouts.map((p: any) => (
-          <li key={p.id}><div><strong>{p.name} · {naira(p.pay)}</strong><span>GB-{p.number} {p.title}, {ROLE_LABEL[p.role as Role]}</span><span>{bank(p)}</span>{p.verified !== 'approved' && <em>ID not verified yet</em>}</div><button className="btn small" disabled={busy || p.verified !== 'approved' || !p.account_number} onClick={() => does('adminPayWorker', { slot: p.id }, 'Marked as paid.')}>I have paid</button></li>
+          <li key={p.id}><div><strong>{p.name} · {naira(p.pay)}</strong><span>GB-{p.number} {p.title}, {ROLE_LABEL[p.role as Role]}</span><span>{bank(p)}</span>{p.post && <span><a href={p.post} target="_blank" rel="noreferrer">Watch their video</a></span>}{!!p.unposted && <em>{p.post_ok ? 'No video link yet' : 'Waiting for the customer to say yes to posting'}</em>}{p.verified !== 'approved' && <em>ID not verified yet</em>}</div><button className="btn small" disabled={busy || p.verified !== 'approved' || !p.account_number || !!p.unposted} onClick={() => does('adminPayWorker', { slot: p.id }, 'Marked as paid.')}>I have paid</button></li>
         ))}</ul>
 
         <h2>Pay partners</h2>

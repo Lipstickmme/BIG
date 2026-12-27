@@ -27,6 +27,7 @@ const ADD: Record<Add, { icon: IconName; name: string; price: (s: Settings, c: C
   saxes: { icon: 'sax', name: 'Saxophonist', price: (s) => hourly(s.extras.sax), max: 10 },
   violins: { icon: 'violin', name: 'Violinist', price: (s) => hourly(s.extras.violin), max: 10 },
   cakes: { icon: 'cake', name: 'Cake', price: (s) => each(s.extras.cake), max: 10 },
+  creators: { icon: 'creator', name: 'TikTok creator', price: (s) => `${hourly(s.creator.price)}, 1 video`, max: 10 },
   balloons: { icon: 'balloon', name: 'Balloon arch', price: (s) => each(s.extras.balloons), max: 10 },
   charity: { icon: 'heart', name: 'Food packs', price: (s) => each(s.extras.charity), step: 10, max: 5000 },
 };

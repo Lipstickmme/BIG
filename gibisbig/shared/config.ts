@@ -57,6 +57,8 @@ export interface Settings {
   /** Customers can pay in USDC on Solana when a wallet address and a naira rate are both set. */
   solana: { address: string; nairaPerUsdc: number };
   company: { name: string; address: string; phone: string; whatsapp: string; email: string };
+  /** A TikTok creator who films the campaign and posts one video. Customers pay `price` an hour, the creator gets `pay` an hour. */
+  creator: { price: number; pay: number };
   /** The all-in small business package: one small banner and one person at rush hour. `printCost` is what the banner costs to make. */
   small: { on: boolean; price: number; hours: number; printCost: number; lagosOnly: boolean };
   /** The launch price stamp on the small business package. On `date` (Lagos) the package price becomes `price` by itself, see `onDay`. */
@@ -127,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bank: { bankName: '', accountName: '', accountNumber: '' },
   solana: { address: '', nairaPerUsdc: 0 },
   company: { name: 'GIBISBIG', address: '', phone: '', whatsapp: '08104942902', email: '' },
+  creator: { price: 8000, pay: 6000 },
   small: { on: true, price: 25000, hours: 3, printCost: 3000, lagosOnly: true },
   promo: { on: true, text: 'Launch price', date: '2027-02-01', price: 35000 },
   // Off until the owner has cleared charging workers with a lawyer. See README, Rules to check.
@@ -138,7 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   elections: { national: '2027-01-16', state: '2027-02-06' },
   ids: { passport: true, ecowas: true, nin: false },
   sell: { shirt: true, cap: true, bandana: true, flagSmall: true, flagBig: true, poster: true, banner: true, flyer: true, mug: true, mascot: true,
-    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true },
+    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true, creator: true },
   packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
   notice: '',
@@ -151,7 +154,7 @@ export const PLACEHOLDERS = [
   'prices.cap', 'prices.bandana', 'prices.flyerPack', 'prices.mug', 'prices.mascotCostume',
   'prices.polo', 'prices.hoodie', 'prices.tote', 'prices.apron', 'prices.fan', 'prices.umbrella', 'prices.bottle', 'prices.stickers', 'prices.wristbands', 'prices.rollup',
   'extras.food', 'extras.paint', 'extras.cake', 'extras.balloons', 'extrasCostPercent',
-  'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot',
+  'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot', 'creator.pay',
   'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
   'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
@@ -199,12 +202,12 @@ export type Election = keyof typeof ELECTIONS;
 export const lastCampaignDay = (polling: string) => new Date(Date.parse(polling) - 2 * 86400_000).toISOString().slice(0, 10);
 
 export type Sold = 'shirt' | 'cap' | 'bandana' | 'flagSmall' | 'flagBig' | 'poster' | 'banner' | 'flyer' | 'mug' | 'mascot'
-  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons';
+  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons' | 'creator';
 export type PackageId = 'opening' | 'launch' | 'campus' | 'rally' | 'birthday' | 'moment' | 'charity';
 export const SOLD_LABEL: Record<Sold, string> = {
   shirt: 'Shirts', cap: 'Caps', bandana: 'Bandanas', flagSmall: 'Small flags', flagBig: 'Big flags', poster: 'Posters', banner: 'Banners', flyer: 'Flyers', mug: 'Gift mugs', mascot: 'Mascots',
   polo: 'Polo shirts', hoodie: 'Hoodies', tote: 'Tote bags', apron: 'Aprons', fan: 'Hand fans', umbrella: 'Umbrellas', bottle: 'Water bottles', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stands',
-  food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations',
+  food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations', creator: 'Content creators',
 };
 
 /** Saved settings on top of the starting ones, so a setting added later is never missing. */

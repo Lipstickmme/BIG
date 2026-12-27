@@ -40,7 +40,7 @@ const Wear = ({ icon, name, price, on, toggle }: { icon: IconName; name: string;
 export function Studio() {
   const app = useApp(); const { settings, today } = app;
   const [act, busy] = useAction();
-  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = again.spec ? { ...blankCampaign(today), ...again.spec } : stored.get('gibisbig-spec', blankCampaign(today)); return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
+  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = again.spec ? { ...blankCampaign(today), ...again.spec } : { ...blankCampaign(today), ...stored.get<Partial<CampaignSpec>>('gibisbig-spec', {}) }; return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
   const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {}, ...again.design }));
   const [place, setPlace] = useState<Place>(() => { const p = stored.get<{ place: Place }>('gibisbig-look', { place: 'junction' }).place; return PLACES[p] ? p : 'junction'; });
   // Set by "Customise more" on a package card.
@@ -54,7 +54,7 @@ export function Studio() {
     return {
       ...s, banners: sell.banner ? s.banners : 0, posters: sell.poster ? s.posters : 0, mascots: sell.mascot ? s.mascots : 0, flyerPacks: sell.flyer ? s.flyerPacks : 0,
       shirts: s.shirts && sell.shirt, caps: s.caps && sell.cap, bandanas: s.bandanas && sell.bandana,
-      food: sell.food ? s.food : 0, djs: sell.dj ? s.djs : 0, cakes: sell.cake ? s.cakes : 0, balloons: sell.balloons ? s.balloons : 0, saxes: sell.sax ? s.saxes : 0, violins: sell.violin ? s.violins : 0, bands: sell.band ? s.bands : 0, charity: sell.charity ? s.charity : 0, bouncers: sell.bouncer ? s.bouncers : 0, cars: sell.car ? s.cars : 0, supercars: sell.supercar ? s.supercars : 0, trucks: sell.truck ? s.trucks : 0, buses: sell.bus ? s.buses : 0, paint: s.paint && sell.paint,
+      food: sell.food ? s.food : 0, djs: sell.dj ? s.djs : 0, cakes: sell.cake ? s.cakes : 0, balloons: sell.balloons ? s.balloons : 0, saxes: sell.sax ? s.saxes : 0, violins: sell.violin ? s.violins : 0, bands: sell.band ? s.bands : 0, charity: sell.charity ? s.charity : 0, bouncers: sell.bouncer ? s.bouncers : 0, creators: sell.creator ? s.creators : 0, cars: sell.car ? s.cars : 0, supercars: sell.supercar ? s.supercars : 0, trucks: sell.truck ? s.trucks : 0, buses: sell.bus ? s.buses : 0, paint: s.paint && sell.paint,
       flags: sell.flagBig || sell.flagSmall ? s.flags : 0, flagSize: sell[flag] ? s.flagSize : s.flagSize === 'big' ? 'small' : 'big',
       hours: Math.min(limits.maxHours, Math.max(limits.minHours, s.hours)),
     };
@@ -160,6 +160,10 @@ export function Studio() {
           </div>
           {spec.paint && <p className="small">We paint your two colours on faces and arms. Workers see this before they join, and only people who agree are painted.</p>}
           </Group>
+          {sell.creator && !political && <Group title="Content creator" note="Films it and posts it on TikTok" count={spec.creators}>
+          <div className="tiles"><Tile icon="creator" name="TikTok creator" price={`${naira(settings.creator.price)} per hour`} count={spec.creators} max={10} on={(creators) => set({ creators })}><small className="hint">1 posted video each</small></Tile></div>
+          <p className="small">They come to your campaign, film it, and post one video on their own TikTok, marked as paid promotion. They post after you say yes, and you get the link. A video can do well without many followers, but nobody can promise views.</p>
+          <p className="small">Adverts in Nigeria need approval from the regulator, ARCON, before they are posted. Getting it is up to you.</p></Group>}
           {(sell.dj || sell.sax || sell.violin || sell.band || sell.food || sell.charity || sell.cake || sell.balloons) && <Group title="Music, food and party" note="DJ, saxophone, violin, band, food, cake, balloons" count={[spec.djs, spec.saxes, spec.violins, spec.bands, spec.charity, spec.food, spec.cakes, spec.balloons].filter(Boolean).length}>
           <div className="tiles">
             {sell.dj && <Tile icon="dj" name="Mobile DJ" price={`${naira(x.dj)} per hour`} count={spec.djs} max={5} on={(djs) => set({ djs })}><small className="hint">Brings their own sound</small></Tile>}
@@ -190,7 +194,7 @@ export function Studio() {
           <Express spec={spec} />
           <label className="field" htmlFor="c-hours">How long: <strong>{spec.hours} hours</strong><input id="c-hours" type="range" min={minHours} max={maxHours} value={spec.hours} onChange={(e) => set({ hours: +e.target.value })} /></label>
           <label className="field" htmlFor="c-meet">Meeting point (only your crew sees this)<input id="c-meet" maxLength={200} placeholder="In front of the main gate" value={spec.meeting} onChange={(e) => set({ meeting: e.target.value })} /></label>
-          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0, charity: 0, bouncers: 0 } : {}) })}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0, charity: 0, bouncers: 0, creators: 0 } : {}) })}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           {political && <div className="note">
             <label className="field" htmlFor="c-elec">Which election?<select id="c-elec" value={spec.election} onChange={(e) => set({ election: e.target.value as CampaignSpec['election'] })}>{Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <p>The last campaign day for this election is <strong>{niceDate(lastCampaignDay(settings.elections[(spec.election ?? 'national') as Election]))}</strong>. The law also bans masquerades at political campaigns, so mascots are off. Workers are paid to campaign, never to vote.</p>

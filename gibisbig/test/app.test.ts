@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/config.ts';
-import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
+import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, tiktokLink, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
 import { addsFor, addTo, PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
 import { getSettings, handle, type Ctx } from '../server/app.ts';
 import { createMailer } from '../server/mail.ts';
@@ -12,7 +12,7 @@ import { openSqlite } from '../server/sqlite.ts';
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const spec: CampaignSpec = {
   title: 'Mama Put Kitchen', kind: 'business', people: 4, banners: 1, bannerW: 10, bannerH: 4, flags: 2, flagSize: 'small', posters: 0, posterSize: 'A2',
-  dancers: 0, talkers: 0, mascots: 0, shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: '2027-03-02', start: '09:00',
+  dancers: 0, talkers: 0, mascots: 0, shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, creators: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: '2027-03-02', start: '09:00',
   area: 'Ikeja', state: 'Lagos', lat: 6.6, lng: 3.35, meeting: 'Under the bridge',
 };
 let clock = new Date('2027-03-01T10:00:00Z');
@@ -672,4 +672,73 @@ test('delivery starts low and goes up with people and parcels', async () => {
   const { settings } = await team.ok('boot');
   assert.deepEqual(settings.delivery, d, 'an old flat price is not taken as the starting price'); assert.equal('logistics' in settings, false);
   assert.equal((await team.ok('adminSaveSettings', { settings: { delivery: { ...d, person: 1500 } } })).settings.delivery.person, 1500);
+});
+
+test('content creators: 8,000 an hour, no service fee, no shirt, and never for politics', () => {
+  const base = quoteCampaign(spec, DEFAULT_SETTINGS), q = quoteCampaign({ ...spec, creators: 2 }, DEFAULT_SETTINGS);
+  assert.equal(q.extras - base.extras, 2 * 8000 * 4);
+  assert.deepEqual([q.fee, q.labour, q.people, q.print], [base.fee, base.labour, base.people, base.print]);
+  assert.equal(q.profit - base.profit, 2 * 2000 * 4);
+  assert.deepEqual(q.roles.at(-1), { role: 'create', count: 2, rate: 6000 });
+  assert.match(checkCampaign({ ...spec, kind: 'political', election: 'national', date: '2027-01-10', creators: 1 }, '2026-12-27', DEFAULT_SETTINGS)!, /TikTok/);
+  assert.match(checkCampaign({ ...spec, creators: 1 }, '2027-03-01', { ...DEFAULT_SETTINGS, sell: { ...DEFAULT_SETTINGS.sell, creator: false } })!, /creator/i);
+  assert.equal(tiktokLink('https://www.tiktok.com/@ada.b/video/7412345678901234567?is_from_webapp=1'), 'https://www.tiktok.com/@ada.b/video/7412345678901234567');
+  assert.equal(tiktokLink('vm.tiktok.com/ZMabc123/'), 'https://vm.tiktok.com/ZMabc123');
+  for (const bad of ['', 'https://tiktok.com.evil.com/@a/video/7412345678901234567', 'javascript:alert(1)', 'https://www.tiktok.com/@ada', 'https://u:p@evil.com/www.tiktok.com']) assert.equal(tiktokLink(bad), null, bad);
+});
+
+test('a content creator posts after the customer says yes, is paid once the link is in, and an empty place is refunded in full', async () => {
+  const { person, team } = await world();
+  const partner = person(); const code = (await partner.join('08030000200')).user.ref_code;
+  const boss = person(); await boss.join('08030000201', { ref: code });
+  const { id } = await boss.ok('createCampaign', { spec: { ...spec, creators: 2 }, thumb: PNG });
+  await team.ok('adminConfirmPayment', { id });
+  const w = person(), other = person(); await w.join('08030000202'); await other.join('08030000203');
+  assert.match((await w.raw('takeJob', { id, role: 'create' })).data.error, /Tick/);
+  await w.ok('takeJob', { id, role: 'create', post: true });
+  const slot = (await w.ok('myWork'))[0].id, link = 'https://vm.tiktok.com/ZMabc123/';
+  assert.equal((await w.ok('myWork'))[0].pay, 24000);
+  assert.equal((await w.raw('sharePost', { slot, link })).status, 409, 'not before checking in');
+  clock = new Date('2027-03-02T09:00:00Z');
+  await w.ok('checkIn', { slot });
+  assert.match((await w.raw('sharePost', { slot, link })).data.error, /customer/);
+  assert.equal((await other.raw('approvePost', { id })).status, 404, 'only the customer decides');
+  await boss.ok('completeCampaign', { id });
+  await w.ok('verify', { idType: 'passport', idNumber: 'A12345678', idPhoto: PNG, face: PNG, consent: true });
+  await w.ok('saveBank', { bankName: 'GTBank', accountName: 'User 02', accountNumber: '0123456789' });
+  await team.ok('adminVerify', { user: (await team.ok('adminOverview')).verifications[0].user_id, approve: true });
+  assert.match((await team.raw('adminPayWorker', { slot })).data.error, /not said yes/);
+  await boss.ok('approvePost', { id });
+  assert.equal((await boss.raw('approvePost', { id })).status, 409);
+  assert.match((await team.raw('adminPayWorker', { slot })).data.error, /link/);
+  assert.equal((await other.raw('sharePost', { slot, link })).status, 404);
+  assert.equal((await w.raw('sharePost', { slot, link: 'https://example.com/video' })).status, 400);
+  await w.ok('sharePost', { slot, link });
+  const o = await boss.ok('order', { id });
+  assert.equal(o.crew.find((c: any) => c.role === 'create' && c.post).post, 'https://vm.tiktok.com/ZMabc123');
+  // Nobody took the four crew places or the second creator place.
+  assert.equal(o.refund_due, 4 * 1500 * 4 * 1.2 + 8000 * 4);
+  const { earnings } = await partner.ok('partner');
+  assert.equal(earnings[0].amount, Math.floor((o.quote.print * 0.4 + 2000 + 2000 * 4) * 0.4));
+  await team.ok('adminPayWorker', { slot });
+  assert.equal((await w.raw('sharePost', { slot, link })).status, 409, 'fixed once paid');
+});
+
+test('a content creator is still paid a week later when the customer never says yes to posting', async () => {
+  const { person, team } = await world();
+  const boss = person(), w = person(); await boss.join('08030000211'); await w.join('08030000212');
+  const { id } = await boss.ok('createCampaign', { spec: { ...spec, creators: 1 }, thumb: PNG });
+  await team.ok('adminConfirmPayment', { id });
+  await w.ok('takeJob', { id, role: 'create', post: true });
+  const slot = (await w.ok('myWork'))[0].id;
+  clock = new Date('2027-03-02T09:00:00Z');
+  await w.ok('checkIn', { slot }); await boss.ok('completeCampaign', { id });
+  await w.ok('verify', { idType: 'passport', idNumber: 'A12345678', idPhoto: PNG, face: PNG, consent: true });
+  await w.ok('saveBank', { bankName: 'GTBank', accountName: 'User 12', accountNumber: '0123456789' });
+  await team.ok('adminVerify', { user: (await team.ok('adminOverview')).verifications[0].user_id, approve: true });
+  assert.equal((await team.ok('adminOverview')).payouts[0].unposted, 1);
+  assert.equal((await team.raw('adminPayWorker', { slot })).status, 409);
+  clock = new Date('2027-03-10T09:00:00Z');
+  assert.equal((await team.ok('adminOverview')).payouts[0].unposted, 0);
+  await team.ok('adminPayWorker', { slot });
 });

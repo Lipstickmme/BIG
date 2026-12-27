@@ -34,6 +34,8 @@ export interface CampaignSpec {
   /** Food packs the crew gives away in the area. `food` is for the crew and guests. */
   charity: number;
   bouncers: number;
+  /** Content creators, who film the campaign and post one TikTok video each. Not part of the crew that holds and wears things. */
+  creators: number;
   /** The customer's own vehicles, branded with the design. */
   cars: number;
   supercars: number;
@@ -55,14 +57,15 @@ export interface CampaignSpec {
 }
 
 /** What a campaign without any extras carries. Fills the gaps in drafts saved before extras existed. */
-export const NO_EXTRAS = { food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
+export const NO_EXTRAS = { food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, creators: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
 /** How many food packs one person can be asked to give out. */
 export const PACKS_EACH = 50;
 
-export type Role = 'banner' | 'flag' | 'poster' | 'dance' | 'talk' | 'mascot' | 'wear';
+export type CrewRole = 'banner' | 'flag' | 'poster' | 'dance' | 'talk' | 'mascot' | 'wear';
+export type Role = CrewRole | 'create';
 export const ROLE_LABEL: Record<Role, string> = {
   banner: 'Hold a banner', flag: 'Wave a flag', poster: 'Hold a poster', dance: 'Dance',
-  talk: 'Talk to customers', mascot: 'Wear the mascot', wear: 'Wear the shirt',
+  talk: 'Talk to customers', mascot: 'Wear the mascot', wear: 'Wear the shirt', create: 'Film and post a TikTok',
 };
 
 export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'extra' | 'people' | 'fee' | 'area' | 'cover' | 'express' }
@@ -82,6 +85,8 @@ export interface Quote {
   /** The no-show cover fee inside the total. Never refunded once the campaign runs. */
   cover: number;
   referral: number;
+  /** What GIBISBIG keeps from each content creator. Given back with their pay when nobody comes. */
+  creatorCut?: number;
 }
 
 /** Up to 4.5 ft a banner is gripped by its top edge; anything taller goes up on poles. */
@@ -89,7 +94,7 @@ export const isRaised = (h: number) => h > 4.5;
 /** One person can stretch a banner up to 3 ft wide. */
 export const holdersFor = (w: number, h: number) => (w <= 3 && !isRaised(h) ? 1 : Math.max(2, Math.ceil(w / (isRaised(h) ? 4 : 5))));
 
-export function rolesFor(s: CampaignSpec): Record<Role, number> {
+export function rolesFor(s: CampaignSpec): Record<CrewRole, number> {
   const banner = s.banners * holdersFor(s.bannerW, s.bannerH);
   const busy = banner + s.flags + s.posters + s.dancers + s.talkers + s.mascots;
   return {
@@ -103,14 +108,14 @@ export const bannerPrice = (w: number, h: number, set: Settings) =>
   Math.max(set.prices.bannerMinimum, Math.round((w * h * set.prices.bannerPerSqFt) / 100) * 100);
 export const posterPrice = (size: PosterSize, set: Settings) => set.prices[`poster${size}`];
 
-function finish(lines: Line[], roles: Quote['roles'], set: Settings): Quote {
+function finish(lines: Line[], roles: Quote['roles'], set: Settings, creators = { price: 0, cut: 0, count: 0 }): Quote {
   const sum = (g: Line['group']) => lines.filter((l) => l.group === g).reduce((a, l) => a + l.amount, 0);
   const [print, extras, labour, fee, logistics, cover] = [sum('print'), sum('extra'), sum('people'), sum('fee'), sum('area'), sum('cover')];
-  const margin = Math.round((print * (100 - set.printCostPercent) + extras * (100 - set.extrasCostPercent)) / 100) + cover, profit = fee + margin;
+  const margin = Math.round((print * (100 - set.printCostPercent) + (extras - creators.price * creators.count) * (100 - set.extrasCostPercent)) / 100) + cover + creators.cut * creators.count, profit = fee + margin;
   return {
-    lines, roles, people: roles.reduce((a, r) => a + r.count, 0), print, extras, labour, fee, logistics,
+    lines, roles, people: roles.reduce((a, r) => a + (r.role === 'create' ? 0 : r.count), 0), print, extras, labour, fee, logistics,
     total: print + extras + labour + fee + logistics + cover, profit, margin, cover,
-    referral: Math.floor((profit * set.referralPercent) / 100),
+    referral: Math.floor((profit * set.referralPercent) / 100), creatorCut: creators.cut,
   };
 }
 
@@ -128,7 +133,7 @@ const area = (state: string, people: number, parcels: number, set: Settings): Li
 function campaignLoad(s: CampaignSpec): [people: number, parcels: number] {
   const crew = peopleFor(s), dressed = crew - s.mascots;
   return [
-    crew + s.djs + s.saxes + s.violins + s.bands * 5 + s.bouncers,
+    crew + s.djs + s.saxes + s.violins + s.bands * 5 + s.bouncers + (s.creators ?? 0),
     parcelsOf(s.banners + s.flags + s.mascots + s.flyerPacks + s.cars + s.supercars + s.trucks + s.buses + s.djs + s.cakes + s.balloons,
       s.posters + (s.shirts ? crew : 0) + (s.caps ? dressed : 0) + (s.bandanas ? dressed : 0) + s.food + s.charity),
   ];
@@ -212,17 +217,20 @@ function normalQuote(s: CampaignSpec, set: Settings): Quote {
   add('extra', 'Celebration cake', s.cakes, x.cake);
   add('extra', 'Balloon arch and decoration', s.balloons, x.balloons);
   add('extra', 'Face and arm paint, per person', s.paint ? people - s.mascots : 0, x.paint);
-  const rate: Record<Role, number> = {
+  const { price, pay } = set.creator, creators = { price: price * s.hours, cut: (price - pay) * s.hours, count: s.creators ?? 0 };
+  add('extra', `Content creator, films and posts a TikTok video, ${hoursText(s.hours)}`, creators.count, creators.price);
+  const rate: Record<CrewRole, number> = {
     banner: set.rates.hold, flag: set.rates.hold, poster: set.rates.hold, wear: set.rates.wear,
     talk: set.rates.talk, dance: set.rates.dance, mascot: set.rates.mascot,
   };
-  const list = (Object.keys(roles) as Role[]).filter((r) => roles[r] > 0).map((r) => ({ role: r, count: roles[r], rate: rate[r] }));
+  const list: Quote['roles'] = (Object.keys(roles) as CrewRole[]).filter((r) => roles[r] > 0).map((r) => ({ role: r, count: roles[r], rate: rate[r] }));
   for (const r of list) add('people', `${ROLE_LABEL[r.role]}, ${s.hours} hours`, r.count, r.rate * s.hours);
+  if (creators.count) list.push({ role: 'create', count: creators.count, rate: pay });
   const labour = lines.filter((l) => l.group === 'people').reduce((a, l) => a + l.amount, 0);
   add('fee', `Service fee, ${set.serviceFeePercent}% of worker pay`, 1, Math.round((labour * set.serviceFeePercent) / 100));
   if (s.state) lines.push(area(s.state, ...campaignLoad(s), set));
   lines.push(...coverLine(coverFee(set)));
-  return finish(lines, list, set);
+  return finish(lines, list, set, creators);
 }
 
 export const PRODUCTS = ['shirt', 'cap', 'bandana', 'flagSmall', 'flagBig', 'poster', 'banner', 'flyer', 'mug', 'polo', 'hoodie', 'tote', 'apron', 'fan', 'umbrella', 'bottle', 'stickers', 'wristbands', 'rollup', 'car', 'supercar', 'truck', 'bus'] as const;
@@ -274,7 +282,7 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   if (!Object.hasOwn(CAMPAIGN_KINDS, s.kind)) return 'Choose who the campaign is for.';
   for (const k of ['people', 'banners', 'flags', 'posters', 'dancers', 'talkers', 'mascots', 'flyerPacks'] as const)
     if (!int(s[k], 0, MAX_PEOPLE)) return 'One of the amounts is not valid.';
-  if (!int(s.food, 0, 2000) || !int(s.djs, 0, 5) || !int(s.cakes, 0, 10) || !int(s.balloons, 0, 10) || !int(s.saxes, 0, 10) || !int(s.violins, 0, 10) || !int(s.bands, 0, 5) || !int(s.charity, 0, 5000) || !int(s.bouncers, 0, 50) || [s.cars, s.supercars, s.trucks, s.buses].some((n) => !int(n, 0, 20))) return 'One of the amounts is not valid.';
+  if (!int(s.food, 0, 2000) || !int(s.djs, 0, 5) || !int(s.cakes, 0, 10) || !int(s.balloons, 0, 10) || !int(s.saxes, 0, 10) || !int(s.violins, 0, 10) || !int(s.bands, 0, 5) || !int(s.charity, 0, 5000) || !int(s.bouncers, 0, 50) || !int(s.creators ?? 0, 0, 10) || [s.cars, s.supercars, s.trucks, s.buses].some((n) => !int(n, 0, 20))) return 'One of the amounts is not valid.';
   if (!Object.hasOwn(POSTER_SIZES, s.posterSize) || !['small', 'big'].includes(s.flagSize)) return 'Choose a size.';
   if (!int(s.bannerW, 3, 60) || !int(s.bannerH, 2, 20)) return 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.';
   const people = peopleFor(s);
@@ -283,7 +291,7 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
     if (!set.small.on) return 'The small business package is not on sale right now.';
     if (set.small.lagosOnly && s.state && s.state !== 'Lagos') return 'The small business package is for Lagos only for now. Pick an area in Lagos.';
   }
-  const uses: [Sold, unknown][] = [['banner', s.banners], [s.flagSize === 'big' ? 'flagBig' : 'flagSmall', s.flags], ['poster', s.posters], ['mascot', s.mascots], ['shirt', s.shirts], ['cap', s.caps], ['bandana', s.bandanas], ['flyer', s.flyerPacks], ['food', s.food], ['charity', s.charity], ['dj', s.djs], ['sax', s.saxes], ['violin', s.violins], ['band', s.bands], ['bouncer', s.bouncers], ['car', s.cars], ['supercar', s.supercars], ['truck', s.trucks], ['bus', s.buses], ['cake', s.cakes], ['balloons', s.balloons], ['paint', s.paint]];
+  const uses: [Sold, unknown][] = [['banner', s.banners], [s.flagSize === 'big' ? 'flagBig' : 'flagSmall', s.flags], ['poster', s.posters], ['mascot', s.mascots], ['shirt', s.shirts], ['cap', s.caps], ['bandana', s.bandanas], ['flyer', s.flyerPacks], ['food', s.food], ['charity', s.charity], ['dj', s.djs], ['sax', s.saxes], ['violin', s.violins], ['band', s.bands], ['bouncer', s.bouncers], ['creator', s.creators], ['car', s.cars], ['supercar', s.supercars], ['truck', s.trucks], ['bus', s.buses], ['cake', s.cakes], ['balloons', s.balloons], ['paint', s.paint]];
   const gone = !s.pack && uses.find(([k, n]) => n && !set.sell[k]);
   if (gone) return `${SOLD_LABEL[gone[0]]} are not available right now. Remove them to continue.`;
   const { minHours, maxHours, maxPeople } = set.limits;
@@ -301,6 +309,7 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
     if (s.date > last && s.date <= polling) return `The law ends campaigning 24 hours before polling day (${polling}). Choose ${last} or earlier.`;
     if (s.mascots > 0) return 'Masquerades are not allowed in political campaigns, so mascots are switched off. Remove the mascot to continue.';
     if (s.bouncers > 0) return 'Bouncers cannot be booked for a political campaign. The Electoral Act restricts using security groups at campaigns. Remove the bouncers to continue.';
+    if (s.creators > 0) return 'Content creators cannot be booked for a political campaign, because TikTok does not allow paid political posts. Remove the creator to continue.';
     if (s.charity > 0) return 'Food cannot be given to the public at a political campaign, because it can count as buying votes. Remove the charity food packs to continue.';
     if (s.food > people) return `At a political campaign, food packs are only for your crew: ${people} at most. Giving food to voters can count as bribery.`;
   }
@@ -309,5 +318,14 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
 
 /** What an invoice comes to in USDC, rounded up to the cent. Null when paying by Solana is switched off. */
 export const usdcFor = (total: number, { solana }: Settings) => (solana.address && solana.nairaPerUsdc > 0 ? Math.ceil((total * 100) / solana.nairaPerUsdc) / 100 : null);
+
+/** A public link to one TikTok video, without its tracking parts. Null when it is anything else. */
+export function tiktokLink(text: string): string | null {
+  try {
+    const u = new URL(/^https?:/i.test(text.trim()) ? text.trim() : `https://${text.trim()}`), path = u.pathname.replace(/\/$/, '');
+    const full = /^(www\.|m\.)?tiktok\.com$/.test(u.hostname) && (/^\/@[\w.-]{2,30}\/(video|photo)\/\d{8,25}$/.test(path) || /^\/t\/\w{6,20}$/.test(path)), short = /^(vm|vt)\.tiktok\.com$/.test(u.hostname) && /^\/\w{6,20}$/.test(path);
+    return full || short ? `https://${u.hostname.replace(/^m\./, 'www.')}${path}` : null;
+  } catch { return null; }
+}
 
 export const naira = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
