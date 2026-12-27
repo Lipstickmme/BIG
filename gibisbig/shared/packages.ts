@@ -1,31 +1,50 @@
-import { ELECTIONS, lastCampaignDay, type Election, type PackageId, type Settings } from './config.ts';
-import { NO_EXTRAS, peopleFor, quoteCampaign, type CampaignSpec } from './pricing.ts';
+import { ELECTIONS, lastCampaignDay, type Election, type PackageId, type Settings, type Sold } from './config.ts';
+import { NO_EXTRAS, PACKS_EACH, peopleFor, quoteCampaign, type CampaignSpec } from './pricing.ts';
 
-/** Ready-made campaigns. Each one only fills in the builder, so its price always follows the team's own prices. */
+/** What a customer can add to a package from its card. Everything else is in the full builder. */
+export type Add = 'dancers' | 'talkers' | 'flags' | 'banners' | 'mascots' | 'flyerPacks' | 'djs' | 'saxes' | 'violins' | 'cakes' | 'balloons' | 'charity';
+const SOLD_AS: Partial<Record<Add, Sold>> = { banners: 'banner', mascots: 'mascot', flyerPacks: 'flyer', djs: 'dj', saxes: 'sax', violins: 'violin', cakes: 'cake', balloons: 'balloons', charity: 'charity' };
+
+/**
+ * Ready-made campaigns. Each one starts as small as it can be while still doing its job, so the first price is the lowest
+ * one, and the customer adds to it. It only fills in the builder, so its price always follows the team's own prices.
+ */
 export interface Package {
   id: PackageId;
   name: string;
   text: string;
   place: 'junction' | 'campus' | 'market' | 'rally';
   line: string;
+  /** The made-up name and colours on its picture until the customer types their own. */
+  sample: [name: string, bg: string, ink: string];
   spec: Partial<CampaignSpec>;
+  /** Most useful first: the card shows two and folds the rest away. */
+  adds: Add[];
 }
 export const PACKAGES: Package[] = [
-  { id: 'opening', name: 'Business opening', text: 'Music, dancers and balloons, so the whole street knows you are open.', place: 'market', line: 'Now open!',
-    spec: { kind: 'business', banners: 1, bannerW: 8, bannerH: 4, dancers: 2, talkers: 1, djs: 1, balloons: 1, shirts: true, hours: 4 } },
-  { id: 'launch', name: 'Product launch', text: 'A painted crew, a mascot and a DJ stopping traffic at a junction.', place: 'junction', line: 'Try it today',
-    spec: { kind: 'business', banners: 1, bannerW: 10, bannerH: 4, flags: 2, flagSize: 'big', dancers: 2, talkers: 2, mascots: 1, djs: 1, paint: true, shirts: true, hours: 4 } },
-  { id: 'campus', name: 'Campus push', text: 'Students talking to students, with 500 flyers to hand out.', place: 'campus', line: 'Student deals inside',
-    spec: { kind: 'business', banners: 1, bannerW: 6, bannerH: 3, flags: 2, flagSize: 'small', talkers: 2, flyerPacks: 1, shirts: true, hours: 4 } },
-  { id: 'rally', name: 'Political rally', text: 'A raised banner, flags and a shirt for every one of your crew.', place: 'rally', line: 'Forward together',
-    spec: { kind: 'political', banners: 1, bannerW: 12, bannerH: 6, flags: 8, flagSize: 'big', shirts: true, food: 11, hours: 4 } },
-  { id: 'birthday', name: 'Birthday surprise', text: 'A crew turns up with a cake, balloons, a DJ and a banner with their name.', place: 'campus', line: 'Happy birthday!',
-    spec: { kind: 'celebration', banners: 1, bannerW: 6, bannerH: 3, dancers: 2, djs: 1, cakes: 1, balloons: 1, hours: 2 } },
-  { id: 'moment', name: 'Special occasion', text: 'Proposals, graduations, anniversaries and welcome-homes, with live music.', place: 'rally', line: 'We are proud of you',
-    spec: { kind: 'celebration', banners: 1, bannerW: 8, bannerH: 4, flags: 2, flagSize: 'small', dancers: 1, saxes: 1, violins: 1, balloons: 1, shirts: true, hours: 2 } },
-  { id: 'charity', name: 'Charity food drive', text: 'A crew in your shirts hands out 50 food packs to people who need them, in the area you choose.', place: 'market', line: 'Free food today',
-    spec: { kind: 'charity', banners: 1, bannerW: 8, bannerH: 4, talkers: 3, shirts: true, charity: 50, hours: 3 } },
+  { id: 'opening', name: 'Business opening', text: 'Your banner and a dancer, so the street knows you are open. Add a DJ or balloons if you like.', place: 'market', line: 'Now open!', sample: ['Amara Beauty', '#f778ba', '#241037'],
+    spec: { kind: 'business', banners: 1, bannerW: 3, bannerH: 2, dancers: 1, hours: 2 }, adds: ['dancers', 'talkers', 'flags', 'djs', 'balloons'] },
+  { id: 'launch', name: 'Product launch', text: 'A big flag, a dancer and someone telling people why they should try it.', place: 'junction', line: 'Try it today', sample: ['Zing Cola', '#ff6a00', '#ffffff'],
+    spec: { kind: 'business', banners: 0, flags: 1, flagSize: 'big', dancers: 1, talkers: 1, hours: 2 }, adds: ['dancers', 'talkers', 'flags', 'mascots', 'djs'] },
+  { id: 'campus', name: 'Campus push', text: 'One student waves your flag while another talks to students.', place: 'campus', line: 'Student deals inside', sample: ['CampusBuka', '#00a99d', '#ffffff'],
+    spec: { kind: 'business', banners: 0, flags: 1, flagSize: 'small', talkers: 1, hours: 2 }, adds: ['talkers', 'flags', 'flyerPacks', 'banners', 'dancers'] },
+  { id: 'rally', name: 'Political rally', text: 'Two supporters wave your flags. Grow it to a whole crowd.', place: 'rally', line: 'Forward together', sample: ['Your Party', '#1769ff', '#ffffff'],
+    spec: { kind: 'political', banners: 0, flags: 2, flagSize: 'small', hours: 2 }, adds: ['flags', 'banners', 'talkers', 'dancers'] },
+  { id: 'birthday', name: 'Birthday surprise', text: 'A dancer and a banner with their name turn up. Add a cake, balloons or a DJ.', place: 'campus', line: 'Happy birthday!', sample: ['Ada', '#6b3df5', '#ffffff'],
+    spec: { kind: 'celebration', banners: 1, bannerW: 3, bannerH: 2, dancers: 1, hours: 2 }, adds: ['dancers', 'cakes', 'balloons', 'djs', 'saxes'] },
+  { id: 'moment', name: 'Special occasion', text: 'Proposals, graduations and welcome-homes: a flag with your message and a dancer. Add live music.', place: 'rally', line: 'We are proud of you', sample: ['Congrats Tunde', '#ffc800', '#241037'],
+    spec: { kind: 'celebration', banners: 0, flags: 1, flagSize: 'small', dancers: 1, hours: 2 }, adds: ['dancers', 'violins', 'saxes', 'balloons', 'banners'] },
+  { id: 'charity', name: 'Charity food drive', text: 'Someone in your shirt gives out food packs to people who need them, in the area you choose.', place: 'market', line: 'Free food today', sample: ['Helping Hands', '#ff6a00', '#ffffff'],
+    spec: { kind: 'charity', banners: 0, talkers: 1, shirts: true, charity: 10, hours: 2 }, adds: ['charity', 'talkers', 'banners', 'flags'] },
 ];
+/** The adds a package offers today, without anything the team has taken off sale. */
+export const addsFor = (p: Package, { sell }: Settings) => p.adds.filter((a) => (a === 'flags' ? sell.flagBig || sell.flagSmall : !SOLD_AS[a] || sell[SOLD_AS[a]]));
+/** Changes one amount. Giving out food needs hands, so the crew grows with the packs. */
+export function addTo(s: CampaignSpec, add: Add, n: number): CampaignSpec {
+  const next = { ...s, [add]: n };
+  if (add === 'charity' || add === 'talkers') next.talkers = Math.max(next.talkers, Math.ceil(next.charity / PACKS_EACH));
+  return next;
+}
 
 export const blankCampaign = (today: string): CampaignSpec => ({
   title: '', kind: 'business', election: 'national', people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
@@ -54,6 +73,8 @@ export function packageSpec(p: Package, today: string, set: Settings): CampaignS
   if (!sell.cake) s.cakes = 0;
   if (!sell.balloons) s.balloons = 0;
   if (!sell.paint) s.paint = false;
+  // Taking the only thing off sale must not leave an empty street.
+  if (!peopleFor(s)) s.talkers = 1;
   s.hours = Math.min(limits.maxHours, Math.max(limits.minHours, s.hours));
   if (s.kind === 'political') {
     s.election = nextElection(today, set) ?? 'state';

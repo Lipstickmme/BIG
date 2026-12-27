@@ -39,7 +39,7 @@ export function Home() {
       </section>
 
       <section className="band">
-        <h2>Ready-made, one full price</h2>
+        <h2>Start small. Add as you like.</h2>
         <PackageCards swipe />
         <p><a href="#packages">Compare all packages, or build your own</a></p>
       </section>
@@ -67,7 +67,7 @@ export function Home() {
       </section>
 
       {settings.packages.birthday && <section className="split pinkish">
-        <div><h2>Surprise someone. Loudly.</h2><p>Birthdays, proposals, graduations and welcome-homes. A crew turns up with a banner, cake, balloons, and a DJ, saxophonist or violinist. We keep the name off the job map, so it stays a secret.</p><a className="btn dark" href="#packages">Plan a surprise</a></div>
+        <div><h2>Surprise someone. Loudly.</h2><p>Birthdays, proposals, graduations and welcome-homes. A dancer turns up with their name on a banner. Add a cake, balloons, a DJ, a saxophonist or a violinist. We keep the name off the job map, so it stays a secret.</p><a className="btn dark" href="#packages">Plan a surprise</a></div>
         <img src={art('party')} alt="A woman laughing in surprise as a crew in orange shirts brings her a cake and balloons" loading="lazy" width="1200" height="905" />
       </section>}
 

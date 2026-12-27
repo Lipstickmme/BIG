@@ -8,7 +8,8 @@ export const Pin = ({ id, label, value, onChange, fresh }: { id: string; label: 
   </label>
 );
 
-export function SignIn({ onClose, onDone }: { onClose: () => void; onDone: (u: User) => void }) {
+/** `team` is for /team only: it offers the setup key, which customers and workers never need. */
+export function SignIn({ onClose, onDone, team: desk }: { onClose: () => void; onDone: (u: User) => void; team?: boolean }) {
   const [act, busy] = useAction(); const { company } = useApp().settings;
   const [phone, setPhone] = useState(''), [pin, setPin] = useState(''), [again, setAgain] = useState(''), [name, setName] = useState('');
   const [adult, setAdult] = useState(false), [fresh, setFresh] = useState(false), [key, setKey] = useState(''), [team, setTeam] = useState(false), [lost, setLost] = useState(false);
@@ -24,7 +25,7 @@ export function SignIn({ onClose, onDone }: { onClose: () => void; onDone: (u: U
     catch (e) { if ((e as Error).message.includes('team')) setTeam(true); throw e; }
   });
   return (
-    <Dialog title={lost ? 'Choose a new code' : fresh ? 'Create your account' : 'Sign in or join'} onClose={onClose}>
+    <Dialog title={lost ? 'Choose a new code' : fresh ? 'Create your account' : desk ? 'Team login' : 'Sign up or sign in'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <p>{lost ? 'Team members can choose a new code with the team setup key.' : fresh ? 'This number is new here. Add your name and repeat your code.' : 'Just your phone number and a 5 digit code. New here? Choose any code you will remember.'}</p>
         <label className="field" htmlFor="phone">Phone number<input id="phone" type="tel" autoComplete="tel" required placeholder="0803 123 4567" value={phone} onChange={(e) => { setPhone(e.target.value); setFresh(false); }} /></label>
@@ -37,7 +38,7 @@ export function SignIn({ onClose, onDone }: { onClose: () => void; onDone: (u: U
         </>}
         {!fresh && <details className="lost"><summary>Forgot your code?</summary>
           <p>{company.phone || company.email ? `Contact GIBISBIG on ${[company.phone, company.email].filter(Boolean).join(' or ')} and we will give you a new one.` : 'Contact GIBISBIG and we will give you a new one.'}</p>
-          <button type="button" className="text" onClick={() => { setLost(true); setTeam(true); setFresh(true); setPin(''); }}>I am on the team and have the setup key</button>
+          {desk && <button type="button" className="text" onClick={() => { setLost(true); setTeam(true); setFresh(true); setPin(''); }}>I have the team setup key</button>}
         </details>}
         <button className="btn wide" disabled={busy}>{busy ? 'One moment…' : lost ? 'Save my new code' : fresh ? 'Create my account' : 'Continue'}</button>
       </form>

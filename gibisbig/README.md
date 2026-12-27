@@ -36,7 +36,7 @@ with that number.
    Optional, for emails: `RESEND_API_KEY`, and `EMAIL_FROM` once your own domain is verified in Resend. See Emails below.
 
 4. Deploy, or redeploy if the project already exists. If something is missing, the site names it.
-5. Open the site, sign up with your admin number and setup key, then open **Team desk**.
+5. Open the site, sign up with your admin number and setup key, then open **/team**. Nothing public links to that page; the check that you are on the team is on the server.
 6. Follow "Before you open" there. Until a bank account or wallet is set, invoices tell customers not to send money.
 
 Prices, pay, fees, bank account, Solana wallet, accepted IDs, election dates and what is on sale are all edited in

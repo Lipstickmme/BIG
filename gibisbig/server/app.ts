@@ -793,7 +793,7 @@ const ops: Record<string, Handler> = {
       [`insert into tickets(id,number,user_id,order_id,topic,status,created_at,updated_at) values(?,(select coalesce(max(number),100)+1 from tickets),?,?,?,'open',?,?)`, [id, u.id, about || null, topic, c.now, c.now]],
       ['insert into messages(id,ticket_id,user_id,from_team,body,created_at) values(?,?,?,0,?,?)', [newId(), id, u.id, body, c.now]],
     ]));
-    await tellTeam(c, { title: `New support message: ${topic}`, body: body.slice(0, 120), url: '/#team', open: 'Answer it', key: `ticket/${id}` });
+    await tellTeam(c, { title: `New support message: ${topic}`, body: body.slice(0, 120), url: '/team', open: 'Answer it', key: `ticket/${id}` });
     return { id };
   },
 
@@ -818,7 +818,7 @@ const ops: Record<string, Handler> = {
       [`update tickets set status='open', updated_at=?, for_user=?, for_team=? where id=?`, [c.now, team, team ? 0 : 1, t.id]],
     ]);
     await (team ? nudge(c, 'u.id=?', [t.user_id], { title: 'GIBISBIG replied', body: body.slice(0, 120), url: `/#support-${t.id}` })
-      : nudge(c, 'u.is_admin=1', [], { title: `Support: ${t.topic}`, body: body.slice(0, 120), url: '/#team' }));
+      : nudge(c, 'u.is_admin=1', [], { title: `Support: ${t.topic}`, body: body.slice(0, 120), url: '/team' }));
     return {};
   },
 
@@ -995,7 +995,7 @@ const ops: Record<string, Handler> = {
     const [to] = [...(await c.db.all('select email from users where id=? and email is not null', [c.user!.id])).map((u) => u.email), ...(await teamEmails(c))];
     need(to, 'Add your email first: under Me, or in the invoice letterhead.');
     await throttle(c, 'email:test', 10, 60);
-    const wrong = await c.ctx.mail.send([{ to, subject: 'GIBISBIG emails work', text: 'This is a test from your Team desk.', link: { label: 'Open the Team desk', url: '/#team' } }], `test/${c.now}`);
+    const wrong = await c.ctx.mail.send([{ to, subject: 'GIBISBIG emails work', text: 'This is a test from your Team desk.', link: { label: 'Open the Team desk', url: '/team' } }], `test/${c.now}`);
     need(!wrong, `Resend did not send it: ${wrong}`);
     return { to };
   },

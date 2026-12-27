@@ -23,6 +23,7 @@ export function Account() {
   return (
     <main className="page account">
       <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await turnOffPush().catch(() => {}); await api('signOut'); app.setUser(null); })}>Sign out</button></header>
+      {user.is_admin && <p><button className="btn small dark" onClick={() => app.go('team')}>Open the Team desk</button></p>}
       <div className="nums"><div><strong>{naira(owed)}</strong>waiting to be paid</div><div><strong>{naira(paid)}</strong>paid to you</div><div><strong>{ok ? 'Yes' : 'Not yet'}</strong>ID verified</div></div>
 
       <h2>My jobs</h2>

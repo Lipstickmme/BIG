@@ -19,7 +19,15 @@ import { Studio } from './pages/Studio.tsx';
 import { Team } from './pages/Team.tsx';
 
 const NAV: [string, string, IconName][] = [['packages', 'Create', 'megaphone'], ['jobs', 'Jobs', 'pin'], ['shop', 'Prints', 'shirt'], ['partner', 'Partner', 'link'], ['account', 'Me', 'user']];
-const here = () => location.hash.slice(1) || 'home';
+/** The team signs in at /team, which nothing on the public site links to. The preview has no server paths, so it keeps #team. */
+const atTeam = () => !DEMO && /^\/team\/?$/.test(location.pathname);
+function here() {
+  const page = location.hash.slice(1);
+  if (DEMO) return page || 'home';
+  if (page === 'team' || (!page && atTeam())) { if (location.pathname !== '/team' || page) history.replaceState(null, '', '/team'); return 'team'; }
+  if (atTeam()) history.replaceState(null, '', `/#${page}`);
+  return page || 'home';
+}
 
 export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
@@ -35,8 +43,8 @@ export function App() {
     load();
     try { const ref = new URLSearchParams(location.search).get('ref'); if (ref) localStorage.setItem('gibisbig-ref', ref); } catch { /* storage is optional */ }
     const f = () => { setPage(here()); scrollTo(0, 0); };
-    addEventListener('hashchange', f);
-    return () => removeEventListener('hashchange', f);
+    addEventListener('hashchange', f); addEventListener('popstate', f);
+    return () => { removeEventListener('hashchange', f); removeEventListener('popstate', f); };
   }, [load]);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 4500); return () => clearTimeout(t); }, [note]);
 
@@ -57,7 +65,7 @@ export function App() {
     setSettings: (settings) => setBoot((b) => b && { ...b, settings }),
     signedIn: (then) => { if (boot.user) then(boot.user); else { next.current = then; setAsking(true); } },
     toast: (text, bad) => setNote({ text, bad, id: Math.random() }),
-    go: (p) => { location.hash = p; },
+    go: (p) => { if (p === 'team' && !DEMO) { history.pushState(null, '', '/team'); setPage('team'); scrollTo(0, 0); } else location.hash = p; },
   }, [boot]);
 
   if (!app) return (
@@ -78,9 +86,9 @@ export function App() {
       <header className="top">
         <a className="logo" href="#home"><Logo size={32} />GIBISBIG</a>
         <nav aria-label="Main">
-          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p || (p === 'packages' && ['studio', 'small'].includes(name)) ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support > 0 && <b className="badge" aria-label="New reply from support">{news.support}</b>}</a>)}
+          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p || (p === 'packages' && ['studio', 'small'].includes(name)) ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support + news.team > 0 && <b className="badge" aria-label={news.team ? 'Messages waiting' : 'New reply from support'}>{news.support + news.team}</b>}</a>)}
         </nav>
-        {['studio', 'small'].includes(name) && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk{news.team > 0 && <b className="badge in" aria-label={`${news.team} waiting for a reply`}>{news.team}</b>}</a> : <a className="btn small" href="#packages">Build a campaign</a>}
+        {!app.user ? <button className="btn small" onClick={() => app.signedIn(() => {})}>Sign up</button> : ['studio', 'small'].includes(name) ? <span /> : <a className="btn small" href="#packages">Build a campaign</a>}
       </header>
       {app.settings.notice && <p className="notice">{app.settings.notice}</p>}
       {view[name] ?? <Home />}
@@ -91,7 +99,7 @@ export function App() {
         <p><a href="#support">Help and support</a></p>
         {wa && <p><a href={wa} target="_blank" rel="noreferrer">WhatsApp {app.settings.company.whatsapp}</a></p>}
       </footer>}
-      {asking && <SignIn onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
+      {asking && <SignIn team={name === 'team'} onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
       <div aria-live="polite">{note && <p key={note.id} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>
     </AppContext.Provider>
   );
