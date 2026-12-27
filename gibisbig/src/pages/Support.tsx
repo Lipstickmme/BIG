@@ -11,7 +11,7 @@ export function Support({ id }: { id: string }) {
   const [list, setList] = useState<any[] | null>(null), [ask, setAsk] = useState(false);
   useEffect(() => { if (user) api('myTickets').then(setList, (e) => app.toast(e.message, true)); }, [user?.id, id]);
   if (!user) return <main className="page center"><Icon name="talk" size={96} /><h1>Help and support</h1><p>Sign in to write to us and see our replies.</p>
-    <button className="btn" onClick={() => app.signedIn(() => {})}>Sign in or join</button> <WhatsApp />
+    <div className="btns"><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in or join</button><WhatsApp /></div>
     {(company.phone || company.email) && <p className="small">Cannot sign in? Contact {[company.phone, company.email].filter(Boolean).join(' or ')}.</p>}</main>;
   if (id) return <main className="page"><a href="#support">All my messages</a><Chat id={id} /></main>;
   return (

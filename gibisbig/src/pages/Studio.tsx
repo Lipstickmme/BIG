@@ -9,7 +9,7 @@ import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { Chips, Count, niceDate, readPicture, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
+import { Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 /** A part of the builder that stays folded until it is needed. The badge shows what is already in it. */
 function Group({ title, note, count, children }: { title: string; note: string; count: number; children: ReactNode }) {
@@ -87,7 +87,7 @@ export function Studio() {
   const submit = () => {
     const full = { ...spec, title: design.name };
     const problem = checkCampaign(full, today, settings);
-    if (problem) { app.toast(problem, true); document.getElementById(!design.name.trim() ? 'your-name' : problem.includes('Masq') || problem.includes('person') ? 'your-crew' : 'your-area')?.scrollIntoView({ behavior: 'smooth' }); return; }
+    if (problem) { app.toast(problem, true); document.getElementById(!design.name.trim() ? 'your-name' : problem.includes('Masq') || problem.includes('person') ? 'your-crew' : problem.includes('meeting') ? 'c-meet' : 'your-area')?.scrollIntoView({ behavior: 'smooth' }); return; }
     app.signedIn(() => void act(async () => {
       const thumb = await snapshot(full, design, place);
       const { id } = await api('createCampaign', { spec: full, design, thumb });
@@ -183,7 +183,7 @@ export function Studio() {
           <AreaMap value={area} onPick={(a) => set(a)} />
           <AreaSelect value={area} onPick={(a) => set(a)} />
           <div className="two">
-            <label className="field" htmlFor="c-date">Date<input id="c-date" type="date" value={spec.date} onChange={(e) => set({ date: e.target.value })} /></label>
+            <label className="field" htmlFor="c-date">Date<input id="c-date" type="date" min={dayAfter(today)} value={spec.date} onChange={(e) => set({ date: e.target.value })} /></label>
             <label className="field" htmlFor="c-start">Start time<input id="c-start" type="time" value={spec.start} onChange={(e) => set({ start: e.target.value })} /></label>
           </div>
           <Express spec={spec} />

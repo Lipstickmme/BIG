@@ -9,15 +9,18 @@ import { Pin } from '../SignIn.tsx';
 import { Chips, Dialog, niceDate, Photo, shortState, Stars, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 import { Chat } from './Support.tsx';
-import { TeamSettings, toFix } from './TeamSettings.tsx';
+import { settingNames, TeamSettings, toFix } from './TeamSettings.tsx';
 
 type Tab = 'today' | 'support' | 'orders' | 'people' | 'money' | 'settings' | 'activity';
+/** Opening an order and coming back returns to the same list. */
+let lastTab: Tab = 'today';
 type Does = (op: string, body: object, msg: string) => void;
 const bank = (r: any) => (r.account_number ? `${r.bank_name} ${r.account_number}, ${r.account_name}` : 'No bank details yet');
 
 export function Team() {
   const app = useApp(); const [act, busy] = useAction();
-  const [d, setD] = useState<any>(null), [tab, setTab] = useState<Tab>('today'), [stop, setStop] = useState<any>(null), [why, setWhy] = useState('');
+  const [d, setD] = useState<any>(null), [tab, setTab] = useState<Tab>(lastTab), [stop, setStop] = useState<any>(null), [why, setWhy] = useState('');
+  useEffect(() => { lastTab = tab; }, [tab]);
   const load = async () => setD(await api('adminOverview'));
   useEffect(() => { if (app.user?.is_admin) load().catch((e) => app.toast(e.message, true)); }, [app.user?.id]);
   if (!app.user) return <main className="page center"><Icon name="shield" size={96} /><h1>Team login</h1><p>For the GIBISBIG team only.</p><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in</button></main>;
@@ -31,7 +34,7 @@ export function Team() {
       <Chips label="Team desk pages" value={tab} onChange={setTab} options={[['today', 'To do'], ['support', 'Support'], ['orders', 'Orders'], ['people', 'People'], ['money', 'Money'], ['settings', 'Prices and settings'], ['activity', 'Activity']]} />
       {tab === 'today' && <>
         {fixes.length > 0 && <section className="note"><h3>Before you open</h3><ul>{fixes.map((f) => <li key={f}>{f}</li>)}</ul><button className="btn small" onClick={() => setTab('settings')}>Open settings</button></section>}
-        <div className="nums"><div><strong>{naira(d.totals.held)}</strong>in live orders</div><div><strong>{d.totals.live}</strong>live orders</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
+        <div className="nums"><div><strong>{naira(d.totals.held)}</strong>in live orders</div><div><strong>{d.totals.live}</strong>live {d.totals.live === 1 ? 'order' : 'orders'}</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
 
         <h2>Payments and orders</h2>
         {!d.orders.length && <p className="empty">No open orders.</p>}
@@ -147,7 +150,7 @@ function People() {
     </div>
     {rows && !rows.length && <p className="empty">Nobody matches.</p>}
     <ul className="rows">{rows?.map((p) => (
-      <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · joined {niceDate(p.created_at.slice(0, 10))}</span><span>{p.orders} {p.orders === 1 ? 'order' : 'orders'} · {p.worked} jobs worked{p.missed > 0 && ` · ${p.missed} missed`}{p.brought > 0 && ` · brought ${p.brought}`}</span><span>{bank(p)}</span>{(p.is_admin || p.blocked || p.verified) ? <em>{[p.is_admin && 'Team', p.blocked && 'Paused', p.verified === 'approved' ? 'ID verified' : p.verified === 'pending' ? 'ID waiting' : p.verified && 'ID sent back'].filter(Boolean).join(' · ')}</em> : null}</div>
+      <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · joined {niceDate(p.created_at.slice(0, 10))}</span><span>{p.orders} {p.orders === 1 ? 'order' : 'orders'} · {p.worked} {p.worked === 1 ? 'job' : 'jobs'} worked{p.missed > 0 && ` · ${p.missed} missed`}{p.brought > 0 && ` · brought ${p.brought}`}</span><span>{bank(p)}</span>{(p.is_admin || p.blocked || p.verified) ? <em>{[p.is_admin && 'Team', p.blocked && 'Paused', p.verified === 'approved' ? 'ID verified' : p.verified === 'pending' ? 'ID waiting' : p.verified && 'ID sent back'].filter(Boolean).join(' · ')}</em> : null}</div>
         {p.id !== app.user!.id && <div className="btns">
           <button className="btn small ghost" onClick={() => setAsk({ p, does: 'reset', title: `New code for ${p.name}?`, text: 'Their old code stops working and they are signed out. Make sure you are really talking to them: call the number on the account.' })}>New code</button>
           {p.blocked ? <button className="btn small ghost" onClick={() => setAsk({ p, does: 'unblock', title: `Let ${p.name} back in?`, text: 'They can sign in again.' })}>Unpause</button> : !p.is_admin && <button className="btn small ghost" onClick={() => setAsk({ p, does: 'block', title: `Pause ${p.name}?`, text: 'They are signed out and cannot sign in until you unpause them. Pay and refunds they are owed stay on your list.' })}>Pause</button>}
@@ -197,7 +200,7 @@ function Activity() {
   const { rows, foot } = useList('adminActivity', {});
   return <><p>Every step the team takes, newest first.</p>
     {rows && !rows.length && <p className="empty">Nothing yet.</p>}
-    <ul className="rows plain">{rows?.map((r) => <li key={r.id}><div><strong>{r.who} {DID[r.action] ?? r.action} {r.what}</strong><span>{new Date(r.at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</span></div></li>)}</ul>{foot}</>;
+    <ul className="rows plain">{rows?.map((r) => <li key={r.id}><div><strong>{r.who} {DID[r.action] ?? r.action} {r.action === 'settings' ? settingNames(r.what) : r.what}</strong><span>{new Date(r.at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</span></div></li>)}</ul>{foot}</>;
 }
 
 function Check({ v, does, busy }: { v: any; does: Does; busy: boolean }) {

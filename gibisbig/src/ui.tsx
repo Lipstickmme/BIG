@@ -31,7 +31,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
   return (
-    <dialog ref={ref} className="dialog" aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dialog" aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => e.target === ref.current && onClose()}>
       <div className="dialog-in">
         <button className="x" aria-label="Close" onClick={onClose}>×</button>
         <h2>{title}</h2>
@@ -41,13 +41,24 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   );
 }
 
-export const Stepper = ({ label, value, onChange, min = 0, max = 500 }: { label: string; value: number; onChange: (n: number) => void; min?: number; max?: number }) => (
-  <div className="stepper">
-    <button type="button" aria-label={`Fewer: ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
-    <input aria-label={label} inputMode="numeric" value={value} onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); onChange(Math.min(max, Math.max(min, n))); }} />
-    <button type="button" aria-label={`More: ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
-  </div>
-);
+/** What is typed stays as typed until it is a number we can use, so "12" does not become "32" on the way when the lowest is 3. */
+export function Stepper({ label, value, onChange, min = 0, max = 500 }: { label: string; value: number; onChange: (n: number) => void; min?: number; max?: number }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const keep = (n: number) => Math.min(max, Math.max(min, n));
+  const step = (n: number) => { setTyped(null); onChange(keep(n)); };
+  const type = (text: string) => {
+    const digits = text.replace(/\D/g, ''), n = Number(digits);
+    setTyped(digits);
+    if (digits && n >= min) onChange(keep(n));
+  };
+  return (
+    <div className="stepper">
+      <button type="button" aria-label={`Fewer: ${label}`} disabled={value <= min} onClick={() => step(value - 1)}>−</button>
+      <input aria-label={label} inputMode="numeric" value={typed ?? value} onFocus={(e) => e.target.select()} onChange={(e) => type(e.target.value)} onBlur={() => { if (typed !== null) step(typed ? Number(typed) : min); }} />
+      <button type="button" aria-label={`More: ${label}`} disabled={value >= max} onClick={() => step(value + 1)}>+</button>
+    </div>
+  );
+}
 
 export function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
@@ -103,6 +114,7 @@ export async function readPicture(file: File, max = 1400, most = 650_000): Promi
 
 export const shortState = (s: string) => (s.startsWith('Abuja') ? 'FCT Abuja' : s);
 export const niceDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+export const dayAfter = (d: string) => new Date(Date.parse(d) + 86400_000).toISOString().slice(0, 10);
 export const copy = async (text: string) => { await navigator.clipboard.writeText(text); };
 export const stored = {
   get<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(key); return v ? { ...fallback, ...JSON.parse(v) } : fallback; } catch { return fallback; } },

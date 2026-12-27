@@ -88,7 +88,7 @@ function Alerts({ onOpen }: { onOpen: (id: string) => void }) {
   const [phone, setPhone] = useState(() => canPush() && Notification.permission === 'granted');
   useEffect(() => {
     if (!user) { setList([]); return; }
-    api('alerts').then((l) => { setList(l); if (l.some((a: any) => !a.seen_at)) void api('seenAlerts').catch(() => {}); }, () => {});
+    api('alerts').then((l) => { setList(l); if (l.some((a: any) => !a.seen_at)) void api('seenAlerts').then(() => dispatchEvent(new Event('gibisbig-read')), () => {}); }, () => {});
   }, [user?.id, user?.alert_km]);
   const start = () => app.signedIn((u) => {
     setSpot(u.alert_lat != null ? { area: u.alert_area!, state: '', lat: u.alert_lat, lng: u.alert_lng! } : null); setKm(String(u.alert_km ?? 25)); setEdit(true);

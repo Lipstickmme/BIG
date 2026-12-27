@@ -42,7 +42,7 @@ export function Invoice({ id }: { id: string }) {
         {o.thumb && <img src={o.thumb} alt="How the campaign will look" />}
         <table className="bill"><thead><tr><th>Item</th><th>Amount</th></tr></thead><tbody>
           {(o.quote.lines as Line[]).map((l) => <tr key={l.label}><td>{l.label}{['print', 'extra', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
-          <tr className="total"><td>Total to pay</td><td>{naira(o.total)}</td></tr>
+          <tr className="total"><td>{due ? 'Total to pay' : ['funded', 'completed'].includes(o.status) ? 'Total paid' : 'Total'}</td><td>{naira(o.total)}</td></tr>
         </tbody></table>
         {o.status === 'cancelled' && o.cancel_reason && <p className="note">This order was cancelled: {o.cancel_reason}{o.refund_due > 0 && ` ${naira(o.refund_due)} ${o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}`}</p>}
         {o.pay_ref && <p>Paid with {o.pay_usdc} USDC on Solana. <a href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">See the transaction</a></p>}

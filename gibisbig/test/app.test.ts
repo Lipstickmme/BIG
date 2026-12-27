@@ -389,7 +389,7 @@ test('no-show cover: its own line, a standby worker is paid the fee, and hours n
 });
 
 test('ready-made packages can all be booked, and cost what their card says', () => {
-  const today = '2026-12-27', place = { title: 'Ada', area: 'Ikeja', state: 'Lagos', lat: 6.6, lng: 3.35 };
+  const today = '2026-12-27', place = { title: 'Ada', area: 'Ikeja', state: 'Lagos', lat: 6.6, lng: 3.35, meeting: 'Main gate' };
   assert.equal(packagesOnSale(today, DEFAULT_SETTINGS).length, PACKAGES.length);
   for (const p of PACKAGES) {
     const s = { ...packageSpec(p, today, DEFAULT_SETTINGS), ...place };
@@ -583,4 +583,16 @@ test('Resend: one private email each, text made safe, and its own words when it 
   status = 403; assert.equal(await m.send([{ ...mail, to: 'a@example.com' }], 'x'), 'The domain is not verified.');
   const down = createMailer('re_x', '', 'https://big.example', (async () => { throw new Error('offline'); }) as unknown as typeof fetch);
   assert.equal(down.state, 'test'); assert.match((await down.send([{ ...mail, to: 'a@example.com' }], 'x'))!, /did not answer/);
+});
+
+test('a campaign needs a meeting point, and nobody can join it once its hours are over', async () => {
+  assert.match(checkCampaign({ ...spec, meeting: '  ' }, '2027-03-01', DEFAULT_SETTINGS)!, /meeting point/);
+  const { person, team } = await world();
+  const boss = person(), worker = person(); await boss.join('08030000091'); await worker.join('08030000092');
+  const { id } = await boss.ok('createCampaign', { spec }); await team.ok('adminConfirmPayment', { id });
+  clock = new Date('2027-03-02T11:59:00Z');
+  assert.equal((await worker.ok('jobs')).length, 1, 'still running at 12:59 in Lagos');
+  clock = new Date('2027-03-02T12:00:00Z');
+  assert.deepEqual(await worker.ok('jobs'), []);
+  assert.equal((await worker.raw('takeJob', { id, role: 'flag' })).status, 404);
 });

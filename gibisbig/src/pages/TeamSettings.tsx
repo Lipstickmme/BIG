@@ -21,6 +21,8 @@ const LABEL: Record<string, string> = {
   'cover.on': 'Charge the no-show cover', 'cover.fee': 'Cover fee for each campaign',
   ...Object.fromEntries(PACKAGES.map((p) => [`packages.${p.id}`, p.name])), ...Object.fromEntries(Object.entries(ID_TYPES).map(([k, v]) => [`ids.${k}`, v])), ...Object.fromEntries(Object.entries(SOLD_LABEL).map(([k, v]) => [`sell.${k}`, v])),
 };
+/** Turns saved keys such as `bank.bankName, pass.on` into the words used on this page. */
+export const settingNames = (keys: string) => keys.split(', ').map((k) => LABEL[k] ?? k).join(', ');
 const waiting = (s: Settings) => PLACEHOLDERS.filter((p) => !s.confirmed.includes(p));
 
 /** What the team still has to do before taking real customers. */

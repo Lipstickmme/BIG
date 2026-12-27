@@ -23,7 +23,7 @@ export function Rules() {
       <h2>If you are working</h2>
       <ul>
         <li>You must be 18 or older. Jobs are {naira(s.rates.hold)} an hour or more.</li>
-        <li>You can join jobs right away, but you are paid only after your international ID and face are checked.</li>
+        <li>You can join jobs right away, but you are paid only after your ID and face are checked.</li>
         <li>Your ID photo and full ID number are deleted as soon as the check is done. We keep the last four digits and your face photo.</li>
         <li>Turn on job alerts and we tell you when a campaign is posted within the distance you choose. We keep only your rough area, and you can stop alerts at any time.</li>
         {s.pass.on && <li>Joining jobs and job alerts are always free. The Next Job Pass is optional: it books the next nearby job that needs people to hold, wave or wear, when it is your turn. If none comes within {s.pass.days} days, you get your money back. If you are booked and do not turn up, the pass is used.</li>}
