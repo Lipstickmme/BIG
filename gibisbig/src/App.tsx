@@ -4,7 +4,7 @@ import { Icon, Logo, type IconName } from './icons.tsx';
 import { Guide, hasGuide } from './Guide.tsx';
 import { AppContext, startFresh, stored, type AppState } from './ui.tsx';
 import { StopEmails } from './Emails.tsx';
-import { DEFAULT_SETTINGS, onDay, TAGLINE, withDefaults, type Settings } from '../shared/config.ts';
+import { DEFAULT_SETTINGS, onDay, TAGLINE, WHAT_IT_IS, withDefaults, type Settings } from '../shared/config.ts';
 import { SignIn } from './SignIn.tsx';
 import { loadMap } from './AreaMap.tsx';
 import { Home } from './pages/Home.tsx';
@@ -112,18 +112,19 @@ export function App() {
     <AppContext.Provider value={app}>
       {DEMO && <DemoBar app={app} />}
       <header className="top">
-        <a className="logo" href="#home"><Logo size={32} />GIBISBIG</a>
+        <a className="logo" href="#home"><Logo size={32} /><span>GIBISBIG{!view[name] && <small>{WHAT_IT_IS}</small>}</span></a>
         <nav aria-label="Main">
           {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p || (p === 'packages' && ['studio', 'small'].includes(name)) ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support + news.team > 0 && <b className="badge" aria-label={news.team ? 'Messages waiting' : 'New reply from support'}>{news.support + news.team}</b>}</a>)}
         </nav>
         <button className="help" aria-label="Show me how this page works" hidden={!!view[name] && !hasGuide(name)} onClick={() => setGuide(true)}>?</button>
-        {!app.user && !boot && !error ? <span className="sign-wait" /> : !app.user ? <button className="btn small" onClick={() => app.signedIn(() => {})}>Sign up</button> : ['studio', 'small'].includes(name) ? <span /> : <a className="btn small" href="#studio" onClick={startFresh}>Build a campaign</a>}
+        {!app.user && !boot && !error ? <span className="sign-wait" /> : !app.user ? <button className="btn small" onClick={() => app.signedIn(() => {})}>Sign up</button> : ['studio', 'small'].includes(name) ? <span /> : <a className="btn small" href="#studio" onClick={startFresh}><span>Build<span className={view[name] ? undefined : 'roomy'}> a campaign</span></span></a>}
       </header>
       {app.settings.notice && <p className="notice">{app.settings.notice}</p>}
       {can ? <Suspense fallback={wait}>{view[name] ?? <Home wait={wait} />}</Suspense> : wait}
       <Guide key={name} page={view[name] ? name : 'home'} ready={can && app.ready} busy={asking} open={guide} onOpen={setGuide} />
       {!['studio', 'small'].includes(name) && <footer className="foot">
         <p className="logo"><Logo size={36} colour="#ff6a00" />GIBISBIG</p>
+        <p>{WHAT_IT_IS}</p>
         <p className="tagline">{TAGLINE}</p>
         <p><a href="#rules">How it works, and the rules</a></p>
         <p><a href="#support">Help and support</a></p>
