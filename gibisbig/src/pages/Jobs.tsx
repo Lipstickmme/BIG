@@ -17,6 +17,7 @@ export function Jobs() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [open, setOpen] = useState<Job | null>(null);
+  const [many, setMany] = useState<string[] | null>(null);
   const [ok, setOk] = useState(false);
   const [want, setWant] = useState<Role | 'all'>('all');
   const [failed, setFailed] = useState('');
@@ -39,9 +40,16 @@ export function Jobs() {
     app.toast(u.verification?.status === 'approved' ? 'You are in! See the meeting point under Me.' : 'You are in! Verify your ID under Me so we can pay you.');
     app.go('account');
   }));
+  const row = (j: Job) => (
+    <li key={j.id}><button className="job" onClick={() => { setMany(null); setOpen(j); }}>
+      {j.thumb ? <img src={j.thumb} alt="" /> : <span className="job-blank"><Icon name="megaphone" size={48} /></span>}
+      <span><strong>{j.title}</strong><span>{j.area}, {shortState(j.state)}{me && ` · ${kmBetween(me, j).toFixed(0)} km away`}</span><span>{niceDate(j.date)}, {j.start} · {j.hours} hours</span></span>
+      <b>{naira(top(j))}</b>
+    </button></li>
+  );
   return (
     <main className="jobs">
-      <section className="jobs-map"><AreaMap pins={pins} onPin={(id) => setOpen(list.find((j) => j.id === id) ?? null)} focus={focus} /></section>
+      <section className="jobs-map"><AreaMap pins={pins} onPin={(id) => setOpen(list.find((j) => j.id === id) ?? null)} onPins={setMany} focus={focus} /></section>
       <section className="jobs-list">
         <h1>Jobs near you</h1>
         <Alerts onOpen={(id) => { const j = jobs?.find((x) => x.id === id); if (j) setOpen(j); }} />
@@ -54,14 +62,9 @@ export function Jobs() {
         {failed && <p className="empty">{failed} <button className="text" onClick={load}>Try again</button></p>}
         {!jobs && !failed && <p className="empty">Finding jobs…</p>}
         {jobs && !list.length && <p className="empty">No open jobs for this yet. New campaigns appear here as soon as they are paid for.</p>}
-        <ul>{list.map((j) => (
-          <li key={j.id}><button className="job" onClick={() => setOpen(j)}>
-            {j.thumb ? <img src={j.thumb} alt="" /> : <span className="job-blank"><Icon name="megaphone" size={48} /></span>}
-            <span><strong>{j.title}</strong><span>{j.area}, {shortState(j.state)}{me && ` · ${kmBetween(me, j).toFixed(0)} km away`}</span><span>{niceDate(j.date)}, {j.start} · {j.hours} hours</span></span>
-            <b>{naira(top(j))}</b>
-          </button></li>
-        ))}</ul>
+        <ul>{list.map(row)}</ul>
       </section>
+      {many && <Dialog title={`${many.length} jobs in this spot`} onClose={() => setMany(null)}><ul className="jobs-here">{list.filter((j) => many.includes(j.id)).map(row)}</ul></Dialog>}
       {open && <Dialog title={open.title} onClose={() => setOpen(null)}>
         {open.thumb && <img className="job-pic" src={open.thumb} alt={`Preview of the ${open.title} campaign`} />}
         <p>{niceDate(open.date)} at {open.start}, for {open.hours} hours<br />{open.area}, {shortState(open.state)}</p>

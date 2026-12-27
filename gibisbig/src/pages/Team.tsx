@@ -193,7 +193,7 @@ function Download({ what }: { what: keyof typeof SHEET }) {
 }
 
 const DID: Record<string, string> = {
-  complete: 'finished', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
+  complete: 'finished', 'change-plan': 'changed the time or meeting point of', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
   settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:', 'show-review': 'put on the home page:', 'hide-review': 'kept private the review of', 'delete-photo': 'deleted a photo from',
 };
 function Activity() {

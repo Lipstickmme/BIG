@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type Boot, type User } from './api.ts';
+import type { CampaignSpec } from '../shared/pricing.ts';
 import { Icon } from './icons.tsx';
+import type { Design } from './scene.ts';
 
 export interface AppState extends Boot {
   /** False until the real prices are known. Only the top of the home page shows before that. */
@@ -124,6 +126,15 @@ export const stored = {
 /** Readies the builder for a campaign of their own. A half-built one is kept, but one that came from a package is not what "from scratch" means. */
 export function startFresh() {
   if (stored.get<{ from?: string }>('gibisbig-spec', {}).from) try { localStorage.removeItem('gibisbig-spec'); } catch { /* storage is optional */ }
+}
+
+/** A finished campaign on its way back to the builder. Kept in memory, because its artwork is too big for the browser's small store. */
+export const again: { spec?: CampaignSpec; design?: Design } = {};
+/** Loads a past campaign so it can be booked again, and returns the page that opens it. Only the date is left to choose. */
+export function bookAgain(o: { spec: CampaignSpec; design: Design | null }) {
+  const { changed, from, ...spec } = o.spec;
+  again.spec = { ...spec, date: '' }; again.design = o.design ?? undefined;
+  return spec.pack === 'small' ? 'small' : 'studio';
 }
 
 /** Opens a WhatsApp chat with the team, with the first words already typed. Null when no number is set. */

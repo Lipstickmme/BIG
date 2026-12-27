@@ -3,7 +3,7 @@ import { centre, loadAreas, type Area, type Lga } from './areas.ts';
 import { shortState, useNear } from './ui.tsx';
 
 export interface Pin { id: string; lat: number; lng: number; label: string; on: boolean }
-export interface MapProps { value?: Area | null; onPick?: (a: Area) => void; pins?: Pin[]; onPin?: (id: string) => void; focus?: { lat: number; lng: number; zoom: number } | null }
+export interface MapProps { value?: Area | null; onPick?: (a: Area) => void; pins?: Pin[]; onPin?: (id: string) => void; /** A tap on jobs that share one spot, so zooming in cannot part them. */ onPins?: (ids: string[]) => void; focus?: { lat: number; lng: number; zoom: number } | null }
 export const loadMap = () => import('./LeafletMap.tsx');
 const LeafletMap = lazy(loadMap);
 

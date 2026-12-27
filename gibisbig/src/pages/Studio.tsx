@@ -9,7 +9,7 @@ import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
+import { again, Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 /** A part of the builder that stays folded until it is needed. The badge shows what is already in it. */
 function Group({ title, note, count, children }: { title: string; note: string; count: number; children: ReactNode }) {
@@ -40,12 +40,13 @@ const Wear = ({ icon, name, price, on, toggle }: { icon: IconName; name: string;
 export function Studio() {
   const app = useApp(); const { settings, today } = app;
   const [act, busy] = useAction();
-  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = stored.get('gibisbig-spec', blankCampaign(today)); return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
-  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
+  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = again.spec ? { ...blankCampaign(today), ...again.spec } : stored.get('gibisbig-spec', blankCampaign(today)); return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
+  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {}, ...again.design }));
   const [place, setPlace] = useState<Place>(() => { const p = stored.get<{ place: Place }>('gibisbig-look', { place: 'junction' }).place; return PLACES[p] ? p : 'junction'; });
   // Set by "Customise more" on a package card.
   const [jump] = useState(() => stored.get<{ jump?: string }>('gibisbig-look', {}).jump);
   useEffect(() => { if (jump) setTimeout(() => document.getElementById(jump)?.scrollIntoView(), 80); }, []);
+  useEffect(() => { if (!again.spec) return; again.spec = again.design = undefined; app.toast('Everything from last time is here. Check the date, then get your invoice.'); }, []);
   const [slot, setSlot] = useState<ArtSlot>('all');
   // A saved draft may hold things the team has since taken off sale.
   useEffect(() => setSpec((s) => {

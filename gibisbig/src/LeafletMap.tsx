@@ -3,16 +3,16 @@ import L from 'leaflet';
 import { useEffect, useRef } from 'react';
 import { DEMO } from './api.ts';
 import { areaAt, centre, loadAreas } from './areas.ts';
-import type { MapProps } from './AreaMap.tsx';
+import type { MapProps, Pin } from './AreaMap.tsx';
 import { shortState } from './ui.tsx';
 
 const TINTS = ['#ffe3cc', '#fff0bf', '#ffd9e6', '#d3f3ef', '#e4dcff', '#ffedd9'];
 const tint = (s: string) => TINTS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
 
 /** Nigeria's 774 local government areas. Pick mode returns the tapped area; pin mode shows jobs. */
-export default function LeafletMap({ value, onPick, pins, onPin, focus }: MapProps) {
+export default function LeafletMap({ value, onPick, pins, onPin, onPins, focus }: MapProps) {
   const box = useRef<HTMLDivElement>(null), map = useRef<L.Map>(null), layers = useRef<{ pins: L.LayerGroup; pick: L.LayerGroup; names: L.LayerGroup }>(null);
-  const cb = useRef({ onPick, onPin }); cb.current = { onPick, onPin };
+  const cb = useRef({ onPick, onPin, onPins }); cb.current = { onPick, onPin, onPins };
 
   useEffect(() => {
     const m = L.map(box.current!, { zoomSnap: 0.5, zoomAnimation: false, minZoom: 5, maxZoom: 17, maxBounds: [[1, -1], [17, 18]], attributionControl: true }).setView([6.53, 3.4], 10);
@@ -60,11 +60,27 @@ export default function LeafletMap({ value, onPick, pins, onPin, focus }: MapPro
   }, [value?.lat, value?.lng]);
 
   useEffect(() => {
-    const g = layers.current!.pins; g.clearLayers();
-    for (const p of pins ?? []) {
+    const g = layers.current!.pins, m = map.current!;
+    /** Whether two labels would cover each other at this zoom. */
+    const close = (a: Pin, b: Pin, z: number) => { const d = m.project([a.lat, a.lng], z).subtract(m.project([b.lat, b.lng], z)); return Math.abs(d.x) < 92 && Math.abs(d.y) < 38; };
+    const draw = () => { g.clearLayers(); const groups: Pin[][] = [];
+    for (const p of pins ?? []) { const near = groups.find((x) => close(x[0], p, m.getZoom())); if (near) near.push(p); else groups.push([p]); }
+    for (const many of groups) {
+      const p = many[0];
+      if (many.length > 1) {
+        const label = `${many.length} jobs`, on = many.some((x) => x.on);
+        L.marker([p.lat, p.lng], { title: label, alt: `${label} here`, zIndexOffset: 500, icon: L.divIcon({ className: `map-pin many${on ? ' on' : ''}`, html: `<b>${label}</b>`, iconSize: [0, 0] }) }).on('click', () => {
+          const around = L.latLngBounds(many.map((x) => [x.lat, x.lng])), z = Math.min(15, m.getBoundsZoom(around, false, L.point(80, 80)));
+          if (z > m.getZoom() && many.some((x) => !close(p, x, z))) m.setView(around.getCenter(), z);
+          else cb.current.onPins?.(many.map((x) => x.id));
+        }).addTo(g);
+        continue;
+      }
       const el = document.createElement('b'); el.textContent = p.label;
       L.marker([p.lat, p.lng], { title: p.label, alt: `Job paying ${p.label}`, zIndexOffset: p.on ? 1000 : 0, icon: L.divIcon({ className: `map-pin${p.on ? ' on' : ''}`, html: el, iconSize: [0, 0] }) }).on('click', () => cb.current.onPin?.(p.id)).addTo(g);
-    }
+    } };
+    draw(); m.on('zoomend', draw);
+    return () => { m.off('zoomend', draw); };
   }, [pins]);
 
   useEffect(() => { if (focus) map.current?.setView([focus.lat, focus.lng], focus.zoom); }, [focus]);

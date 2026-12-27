@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ID_TYPES } from '../../shared/config.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
 import { turnOffPush } from '../alerts.ts';
@@ -6,7 +6,7 @@ import { api, DEMO } from '../api.ts';
 import { EmailCard } from '../Emails.tsx';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
-import { niceDate, readPicture, shortState, startFresh, useAction, useApp } from '../ui.tsx';
+import { bookAgain, niceDate, readPicture, shortState, startFresh, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 
 const WORK: Record<string, string> = { taken: 'You are booked', checked_in: 'Checked in', approved: 'Done, payment coming', no_show: 'Marked absent', paid: 'Paid' };
@@ -14,37 +14,48 @@ const WORK: Record<string, string> = { taken: 'You are booked', checked_in: 'Che
 export function Account() {
   const app = useApp(); const { user } = app; const [act, busy] = useAction();
   const [work, setWork] = useState<any[] | null>(null), [orders, setOrders] = useState<any[] | null>(null);
-  const load = async () => { const [w, o] = await Promise.all([api('myWork'), api('myOrders')]); setWork(w); setOrders(o); };
+  const [lead, setLead] = useState<('jobs' | 'orders' | 'paid')[] | null>(null);
+  const load = async () => { const [w, o] = await Promise.all([api('myWork'), api('myOrders')]); setWork(w); setOrders(o);
+    // What the person came for goes first. It is settled once, so nothing jumps about while they use the page.
+    const set = !!user?.account_number && ['pending', 'approved'].includes(user.verification?.status ?? '');
+    setLead((l) => l ?? (w.length ? (set ? ['jobs', 'paid', 'orders'] : ['paid', 'jobs', 'orders']) : o.length ? ['orders', 'jobs', 'paid'] : ['jobs', 'orders', 'paid']));
+  };
   useEffect(() => { if (user) load().catch((e) => app.toast(e.message, true)); }, [user?.id]);
   if (!user) return <main className="page center"><Icon name="user" size={96} /><h1>Your GIBISBIG</h1><p>Sign in to see your campaigns, your jobs and your pay.</p><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in or join</button></main>;
   const done = (op: string, body: object, msg: string) => act(async () => { await api(op, body); await load(); }, msg);
   const owed = work?.filter((w) => w.status === 'approved').reduce((a, w) => a + w.pay, 0) ?? 0, paid = work?.filter((w) => w.status === 'paid').reduce((a, w) => a + w.pay, 0) ?? 0;
   const ok = user.verification?.status === 'approved';
-  return (
-    <main className="page account">
-      <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await turnOffPush().catch(() => {}); await api('signOut'); app.setUser(null); })}>Sign out</button></header>
-      {user.is_admin && <p><button className="btn small dark" onClick={() => app.go('team')}>Open the Team desk</button></p>}
+  const part = {
+    jobs: <>
       <div className="nums"><div><strong>{naira(owed)}</strong>waiting to be paid</div><div><strong>{naira(paid)}</strong>paid to you</div><div><strong>{ok ? 'Yes' : 'Not yet'}</strong>ID verified</div></div>
-
       <h2>My jobs</h2>
       {work && !work.length && <p className="empty">You have not joined a job yet. <a href="#jobs">Look at the map</a>.</p>}
       <ul className="rows">{work?.map((w) => (
         <li key={w.id}>
           {w.thumb && <img src={w.thumb} alt="" />}
-          <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}<em>{w.order_status === 'cancelled' ? 'This campaign was cancelled' : WORK[w.status]}</em></div>
+          <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}{w.changed && w.status === 'taken' && w.order_status === 'funded' && <span className="moved">The customer changed the time or meeting point after you joined.</span>}<em>{w.order_status === 'cancelled' ? 'This campaign was cancelled' : WORK[w.status]}</em></div>
           {w.status === 'taken' && w.order_status === 'funded' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
           {['checked_in', 'approved'].includes(w.status) && w.order_status !== 'cancelled' && (app.demo || w.date === app.today) && <Snap id={w.order_id} />}
         </li>
       ))}</ul>
-
+    </>,
+    orders: <>
       <h2>My campaigns and orders</h2>
       {orders && !orders.length && <p className="empty">Nothing yet. <a href="#studio" onClick={startFresh}>Build a campaign</a> and see how it looks.</p>}
       <ul className="rows">{orders?.map((o) => (
-        <li key={o.id}>{o.thumb && <img src={o.thumb} alt="" />}<div><strong>{o.title}</strong><span>GB-{o.number} · {naira(o.total)}</span>{o.type === 'campaign' && <span>{niceDate(o.date)} · {o.filled} of {o.slots} joined</span>}<em>{STATUS[o.status]}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
+        <li key={o.id}>{o.thumb && <img src={o.thumb} alt="" />}<div><strong>{o.title}</strong><span>GB-{o.number} · {naira(o.total)}</span>{o.type === 'campaign' && <span>{niceDate(o.date)} · {o.filled} of {o.slots} joined</span>}<em>{STATUS[o.status]}</em></div><div className="btns">{o.type === 'campaign' && o.status === 'completed' && <button className="btn small" disabled={busy} onClick={() => act(async () => app.go(bookAgain(await api('order', { id: o.id }))))}>Book again</button>}<a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></div></li>
       ))}</ul>
-
+    </>,
+    paid: <>
       <h2>Get paid</h2>
       <div className="paid"><Verify /><Bank /><EmailCard /></div>
+    </>,
+  };
+  return (
+    <main className="page account">
+      <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await turnOffPush().catch(() => {}); await api('signOut'); app.setUser(null); })}>Sign out</button></header>
+      {user.is_admin && <p><button className="btn small dark" onClick={() => app.go('team')}>Open the Team desk</button></p>}
+      {lead ? lead.map((k) => <Fragment key={k}>{part[k]}</Fragment>) : <p className="empty">Opening your page…</p>}
 
       <p className="spaced"><a className="btn ghost" href="#support">Help and support</a></p>
       <ChangeCode />

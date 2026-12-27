@@ -50,6 +50,8 @@ export interface CampaignSpec {
   lat: number | null;
   lng: number | null;
   meeting: string;
+  /** When the customer last moved the start time or meeting point after booking. */
+  changed?: string;
 }
 
 /** What a campaign without any extras carries. Fills the gaps in drafts saved before extras existed. */
@@ -121,6 +123,10 @@ const coverFee = ({ cover }: Settings) => (cover.on ? cover.fee : 0);
 const coverLine = (amount: number): Line[] => (amount > 0 ? [{ label: 'No-show cover, not refundable', qty: 1, unit: amount, amount, group: 'cover' }] : []);
 
 export const RUSH_HOURS = { '07:00': 'Morning rush', '16:00': 'Evening rush' } as const;
+export const rushLabel = (start: keyof typeof RUSH_HOURS, hours: number) => {
+  const say = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`, from = Number(start.slice(0, 2));
+  return `${RUSH_HOURS[start]}, ${say(from)} to ${say(from + hours)}`;
+};
 /** Fills in everything the small business package fixes, whatever was sent. */
 export const smallPackage = (s: CampaignSpec, set: Settings): CampaignSpec => ({
   ...s, pack: 'small', people: 1, banners: 1, bannerW: 3, bannerH: 2, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
@@ -146,6 +152,9 @@ export function passQuote({ pass }: Settings): Quote {
 
 /** Whether a campaign starts too soon for the normal price. Start times are Nigerian time, which is UTC+1 all year. */
 export const isExpress = (s: Pick<CampaignSpec, 'date' | 'start'>, { express }: Settings, now: number) => express.on && express.percent > 0 && Date.parse(`${s.date}T${s.start}:00+01:00`) - now < express.hours * 3600_000;
+
+/** True once a campaign's last hour has passed in Nigeria. */
+export const isOver = (o: { date: string; start: string | null; hours: number }, now: number) => !!o.start && Date.parse(`${o.date}T${o.start}:00+01:00`) + o.hours * 3600_000 <= now;
 
 /** Give `now` to add the express fee when the campaign is close. Without it, this is the normal price. */
 export function quoteCampaign(s: CampaignSpec, set: Settings, now?: number): Quote {
