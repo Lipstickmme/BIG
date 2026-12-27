@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
-import { checkCampaign, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
+import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -276,9 +276,6 @@ const isEmail = (v: string) => v.length <= 120 && /^[^\s@<>()",;:]+@[^\s@<>()",;
 const naira = (n: number) => `₦${n.toLocaleString('en-NG')}`;
 const codeChanged = (c: Call, id: string) => email(c, 'u.id=?', [id], { title: 'Your GIBISBIG code was changed', body: 'The 5 digit code on your account was just changed. If this was not you, contact GIBISBIG straight away.', url: '/#support', open: 'Get help', key: `code/${id}/${c.now}` });
 
-/** True once a campaign's last hour has passed in Nigeria. Nobody can join it after that. */
-const isOver = (o: Row, now: string) => !!o.start && Date.parse(`${o.date}T${o.start}:00+01:00`) + o.hours * 3600_000 <= Date.parse(now);
-
 const ticketFor = async (c: Call) => {
   const u = user(c); const [t] = await c.db.all('select t.*,u.name,u.phone from tickets t join users u on u.id=t.user_id where t.id=?', [str(c.body.id, 40)]);
   need(t && (t.user_id === u.id || u.is_admin), 'We could not find that conversation.', 404);
@@ -465,6 +462,30 @@ const ops: Record<string, Handler> = {
     return {};
   },
 
+  /** Moves the start time or meeting point of a booked campaign. The date and the price stay as they are. */
+  async changePlan(c) {
+    const o = parse(await orderFor(c)), start = str(c.body.start, 5), meeting = str(c.body.meeting, 201);
+    need(o.type === 'campaign' && ['awaiting_payment', 'payment_sent', 'funded'].includes(o.status) && !isOver(o as any, Date.parse(c.now)), 'This campaign can no longer be changed.', 409);
+    need(meeting, 'Add the meeting point, so your crew knows where to go.');
+    need(meeting.length <= 200, 'Keep the meeting point under 200 letters.');
+    if (start === o.start && meeting === o.meeting) return {};
+    if (start !== o.start) {
+      need(/^([01]\d|2[0-3]):[0-5]\d$/.test(start), 'Choose a start time.');
+      need(c.today < o.date, 'The start time cannot change on the day itself. You can still change the meeting point.', 409);
+      need(o.spec.pack !== 'small' || Object.hasOwn(RUSH_HOURS, start), 'This package runs in the morning or evening rush.');
+      const set = await getSettings(c.db), booked = Date.parse(o.created_at), paidExpress = o.quote.lines.some((l: any) => l.group === 'express');
+      need(paidExpress || !isExpress({ date: o.date, start }, set, booked) || isExpress(o.spec, set, booked), `That start is less than ${set.express.hours} hours after you booked, so it would need the express fee. Choose a later time.`);
+    }
+    await throttle(c, `plan:${o.id}`, 10, 1440);
+    const n = await c.db.run(`update orders set start=?, meeting=?, spec=? where id=? and status=? and start=? and coalesce(meeting,'')=?`,
+      [start, meeting, JSON.stringify({ ...o.spec, start, meeting, changed: c.now }), o.id, o.status, o.start, o.meeting ?? '']);
+    need(n === 1, 'This campaign has just changed. Refresh to see it.', 409);
+    if (o.owner_id !== c.user!.id) await c.db.batch([audit(c.user!.id, 'change-plan', o.id, c.now)]);
+    await important(c, `u.id in (select worker_id from slots where order_id=? and status='taken')`, [o.id], {
+      title: `${start === o.start ? 'New meeting point' : 'New time'}: ${o.title}`, body: `Your job on ${o.date} now starts at ${start}. Meet at: ${meeting}`, url: '/#account', open: 'See my jobs', key: `plan/${o.id}/${c.now}` });
+    return {};
+  },
+
   async setPresent(c) {
     const u = user(c);
     const [s] = await c.db.all('select s.id,o.owner_id,o.date from slots s join orders o on o.id=s.order_id where s.id=?', [str(c.body.slot, 40)]);
@@ -596,7 +617,7 @@ const ops: Record<string, Handler> = {
        where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>();
     for (const { role, pay, open, spec, ...o } of rows) {
-      if (isOver(o, c.now)) continue;
+      if (isOver(o as any, Date.parse(c.now))) continue;
       if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, roles: [] }); }
       jobs.get(o.id).roles.push({ role, pay, open });
     }
@@ -644,7 +665,7 @@ const ops: Record<string, Handler> = {
     const u = user(c);
     const rows = await c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,${OPEN_TITLE} title,o.area,o.date,o.start,o.hours from alerts a join orders o on o.id=a.order_id
       where a.user_id=? and o.status='funded' and o.date>=? and exists(select 1 from slots where order_id=o.id and status='open') order by a.created_at desc limit 30`, [u.id, c.today]);
-    return rows.filter((o) => !isOver(o, c.now));
+    return rows.filter((o) => !isOver(o as any, Date.parse(c.now)));
   },
 
   async seenAlerts(c) {
@@ -678,7 +699,7 @@ const ops: Record<string, Handler> = {
     const u = user(c);
     need((await getSettings(c.db)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
     const [o] = await c.db.all(`select id,owner_id,date,start,hours,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
-    need(o && o.date >= c.today && !isOver(o, c.now), 'That job is no longer open.', 404);
+    need(o && o.date >= c.today && !isOver(o as any, Date.parse(c.now)), 'That job is no longer open.', 404);
     need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
     const busy = await c.db.all(`select 1 from slots s join orders o on o.id=s.order_id where s.worker_id=? and o.date=? and s.status in ('taken','checked_in') and o.status='funded'`, [u.id, o.date]);
@@ -696,9 +717,10 @@ const ops: Record<string, Handler> = {
   },
 
   async myWork(c) {
-    return c.db.all(
-      `select s.id,s.role,s.pay+s.extra pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting
+    const rows = await c.db.all(
+      `select s.id,s.role,s.pay+s.extra pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting,o.spec,s.taken_at
        from slots s join orders o on o.id=s.order_id where s.worker_id=? order by o.date desc limit 200`, [user(c).id]);
+    return rows.map(({ spec, taken_at, ...w }) => ({ ...w, changed: (JSON.parse(spec).changed ?? '') > (taken_at ?? '') }));
   },
 
   async checkIn(c) {

@@ -32,7 +32,7 @@ export function Rules() {
         <li>If you join a job and do not come, you are not paid and your place goes to someone else.</li>
         <li>If a hirer marks you absent and you were there, contact us before the campaign is closed.</li>
       </ul>
-      {emails === 'on' && <><h2>Emails</h2><p>Adding an email address is optional. We use it only for payments, refunds, cancellations, your ID check and changes to your account, and we send it through a service called Resend. Every email has a link to stop them.</p></>}
+      {emails === 'on' && <><h2>Emails</h2><p>Adding an email address is optional. We use it only for payments, refunds, cancellations, a new time or meeting point for a job you joined, your ID check and changes to your account, and we send it through a service called Resend. Every email has a link to stop them.</p></>}
       <h2>Political campaigns</h2>
       <ul>
         <li>Campaigning must stop 24 hours before polling day. The app will not let you book after that.</li>

@@ -1,12 +1,12 @@
 import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'react';
 import { payLink, txLink } from '../../shared/solana.ts';
-import { naira, ROLE_LABEL, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
+import { isOver, naira, ROLE_LABEL, RUSH_HOURS, rushLabel, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { EmailCard } from '../Emails.tsx';
 import { Icon, Logo } from '../icons.tsx';
 import { NewTicket } from './Support.tsx';
-import { Chips, copy, niceDate, Photo, shortState, Stars, useAction, useApp, WhatsApp } from '../ui.tsx';
+import { bookAgain, Chips, copy, niceDate, Photo, shortState, Stars, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 export const STATUS: Record<string, string> = { awaiting_payment: 'Waiting for your transfer', payment_sent: 'Checking your transfer', funded: 'Paid', completed: 'Completed', cancelled: 'Cancelled' };
 const SLOT: Record<string, string> = { open: 'Place open', taken: 'Joined', checked_in: 'Present', approved: 'Worked', no_show: 'Did not come', paid: 'Worked and paid' };
@@ -62,10 +62,12 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'awaiting_payment' && method === 'solana' && <label className="field" htmlFor="tx">Transaction signature or link<input id="tx" autoComplete="off" placeholder="Copy it from your wallet after you send" value={tx} onChange={(e) => setTx(e.target.value)} /></label>}
         {o.status === 'awaiting_payment' && ready && <button className="btn wide" disabled={busy || (method === 'solana' && !tx.trim())} onClick={() => does('sentPayment', { id, method, ref: tx }, 'Thank you. We will confirm once the money lands.')}>I have sent the transfer</button>}
         {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : o.type === 'pass' ? 'pass starts' : 'order starts'} as soon as the team sees your payment.</p>}
+        {camp && o.status === 'completed' && o.owner_id === app.user.id && <button className="btn wide" onClick={() => app.go(bookAgain(o))}>Book this again</button>}
         {!DEMO && <button className="btn ghost wide" onClick={() => print()}>Print or save as PDF</button>}
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
         {o.owner_id === app.user.id && <div className="btns"><WhatsApp className="btn small ghost" text={`Hello GIBISBIG, this is about my invoice ${ref}. `} /><button className="text" onClick={() => setAsk(true)}>Write to us here</button></div>}
       </div>
+      {camp && (due || o.status === 'funded') && !isOver(o, Date.now()) && <Plan key={`${o.start}${o.meeting}`} o={o} onSaved={load} />}
       {o.owner_id === app.user.id && due && !app.user.email && <div className="actions"><EmailCard /></div>}
       {ask && <NewTicket order={id} about={`${ref}, ${o.title}`} onClose={() => setAsk(false)} />}
       {app.user.is_admin && o.design && <section className="crew">
@@ -95,6 +97,26 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'completed' && o.refund_due > 0 && <p className="note">{naira(o.refund_due)} for empty places {o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}</p>}
       </section>}
     </main>
+  );
+}
+
+/** Where and when the crew meets. The customer can still move it after booking, without changing the price. */
+function Plan({ o, onSaved }: { o: any; onSaved: () => Promise<unknown> }) {
+  const app = useApp(); const [act, busy] = useAction();
+  const [edit, setEdit] = useState(false), [start, setStart] = useState<string>(o.start), [meeting, setMeeting] = useState<string>(o.meeting ?? '');
+  const crew = o.crew.some((c: any) => c.status === 'taken');
+  if (!edit) return <section className="crew plan"><h2>Where your crew meets</h2><p><strong>{o.meeting || 'No meeting point yet'}</strong><br />{niceDate(o.date)} at {o.start}</p><button className="btn small ghost" onClick={() => setEdit(true)}>Change the time or meeting point</button></section>;
+  return (
+    <section className="crew plan"><h2>Where your crew meets</h2>
+      <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('changePlan', { id: o.id, start, meeting }); await onSaved(); setEdit(false); }, crew ? 'Saved. Your crew has been told.' : 'Saved.'); }}>
+        <label className="field" htmlFor="pl-meet">Meeting point (only your crew sees this)<input id="pl-meet" required maxLength={200} placeholder="In front of the main gate" value={meeting} onChange={(e) => setMeeting(e.target.value)} /></label>
+        {o.date <= app.today ? <p className="small">Your campaign is today, so the start time stays at {o.start}.</p>
+          : o.spec.pack === 'small' ? <Chips label="Time" value={start as keyof typeof RUSH_HOURS} onChange={setStart} options={(Object.keys(RUSH_HOURS) as (keyof typeof RUSH_HOURS)[]).map((k) => [k, rushLabel(k, o.hours)])} />
+            : <label className="field" htmlFor="pl-start">Start time<input id="pl-start" type="time" required value={start} onChange={(e) => setStart(e.target.value)} /></label>}
+        <p className="small">The date and price stay the same. To move the date, write to us.</p>
+        <div className="btns"><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><button type="button" className="text" onClick={() => { setEdit(false); setStart(o.start); setMeeting(o.meeting ?? ''); }}>Keep it as it was</button></div>
+      </form>
+    </section>
   );
 }
 

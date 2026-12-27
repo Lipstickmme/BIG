@@ -6,7 +6,7 @@ import { api } from '../api.ts';
 import { loadAreas } from '../areas.ts';
 import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { loadImage, paintDesign, type Design, vehicle } from '../scene.ts';
-import { Chips, readPicture, shortState, Stepper, stored, useAction, useApp, useNear } from '../ui.tsx';
+import { Chips, Count, readPicture, shortState, Stepper, stored, useAction, useApp, useNear } from '../ui.tsx';
 
 /** Photo, whether the fabric takes the background colour, and where the print sits: x, y, width, height out of 800. */
 const MOCK: Partial<Record<Product, { photo: string; mask?: string; panel: boolean; box: [number, number, number, number]; turn?: number }>> = {
@@ -128,6 +128,14 @@ export function Shop() {
   const extra = (p: Product) => (p === 'poster' ? { posterSize: poster } : p === 'banner' ? { w, h } : {});
   const items = onSale.filter((p) => qty[p]).map((p): CartItem => ({ product: p, qty: qty[p]!, ...extra(p) }));
   const quote = useMemo(() => quoteCart(items, items.length ? state : '', settings), [qty, poster, w, h, state, settings]);
+  // The total stays on screen while they pick, and steps aside once the order itself is in view.
+  const [reached, setReached] = useState(false);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setReached(e.isIntersecting || e.boundingClientRect.top < 0), { rootMargin: '0px 0px -140px' });
+    io.observe(basket.current!);
+    return () => io.disconnect();
+  }, []);
+  const count = items.reduce((n, i) => n + i.qty, 0);
   const order = () => app.signedIn(() => void act(async () => { const { id } = await api('createShopOrder', { items, address, state, design }); app.go(`invoice-${id}`); }));
   return (
     <main className="shop">
@@ -165,6 +173,10 @@ export function Shop() {
           <button className="btn wide" disabled={busy || !settings.open.shop} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
         </>}
       </section>
+      {count > 0 && !reached && <div className="paybar full">
+        <div><small>{count} {count === 1 ? 'item' : 'items'}, with delivery</small><strong><Count value={quote.total} format={naira} /></strong></div>
+        <button className="btn" onClick={() => basket.current?.scrollIntoView({ behavior: 'smooth' })}>See my order</button>
+      </div>}
     </main>
   );
 }

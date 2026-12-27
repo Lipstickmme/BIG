@@ -1,28 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, type Election } from '../../shared/config.ts';
-import { checkCampaign, isExpress, naira, quoteCampaign, RUSH_HOURS, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
+import { checkCampaign, isExpress, naira, quoteCampaign, RUSH_HOURS, rushLabel, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
 import type { Area } from '../areas.ts';
 import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
+import { again, Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
 import { Express } from './Studio.tsx';
 
 type Start = keyof typeof RUSH_HOURS;
-export const rushLabel = (start: Start, hours: number) => {
-  const say = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`, from = Number(start.slice(0, 2));
-  return `${RUSH_HOURS[start]}, ${say(from)} to ${say(from + hours)}`;
-};
 
 /** The fixed-price package: one small banner, one person, rush hour. */
 export function Small() {
   const app = useApp(); const { settings, today } = app, { small } = settings; const [act, busy] = useAction();
-  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
-  const [area, setArea] = useState<Area | null>(null), [start, setStart] = useState<Start>('07:00'), [meeting, setMeeting] = useState('');
+  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {}, ...again.design }));
+  const [area, setArea] = useState<Area | null>(() => (again.spec?.lat != null && again.spec.lng != null ? { area: again.spec.area, state: again.spec.state, lat: again.spec.lat, lng: again.spec.lng } : null)), [start, setStart] = useState<Start>((again.spec?.start as Start) ?? '07:00'), [meeting, setMeeting] = useState(again.spec?.meeting ?? '');
   const [date, setDate] = useState(() => new Date(Date.parse(today) + 4 * 86400_000).toISOString().slice(0, 10));
-  const [kind, setKind] = useState<CampaignSpec['kind']>('business'), [election, setElection] = useState<Election>('national');
+  const [kind, setKind] = useState<CampaignSpec['kind']>(again.spec?.kind ?? 'business'), [election, setElection] = useState<Election>(again.spec?.election ?? 'national');
+  useEffect(() => { if (!again.spec) return; again.spec = again.design = undefined; app.toast('Everything from last time is here. Check the date, then get your invoice.'); }, []);
   const spec = useMemo(() => smallPackage({ title: '', kind, election, date, start, meeting, area: area?.area ?? '', state: area?.state ?? '', lat: area?.lat ?? null, lng: area?.lng ?? null } as CampaignSpec, settings), [kind, election, date, start, meeting, area, settings]);
   const price = quoteCampaign(spec, settings, Date.now()).total, soon = isExpress(spec, settings, Date.now());
   const look = (p: Partial<Design>) => setDesign((d) => { const n = { ...d, ...p }; stored.set('gibisbig-design', { ...n, art: {} }); return n; });

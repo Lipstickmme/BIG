@@ -596,3 +596,44 @@ test('a campaign needs a meeting point, and nobody can join it once its hours ar
   assert.deepEqual(await worker.ok('jobs'), []);
   assert.equal((await worker.raw('takeJob', { id, role: 'flag' })).status, 404);
 });
+
+test('a booked campaign can move its start time and meeting point, its crew is told, and the price stays', async () => {
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const { person, team } = await world({ mail: { state: 'on', send: async (m) => { sent.push(...m); return null; } } }); clock = new Date('2027-02-20T10:00:00Z');
+  await team.ok('adminSaveSettings', { settings: { express: { on: true, percent: 25, hours: 48 } } });
+  const boss = person(), worker = person(), late = person(), other = person();
+  await boss.join('08030000101'); await worker.join('08030000102'); await late.join('08030000103'); await other.join('08030000104');
+  await worker.ok('saveEmail', { email: 'worker@example.com' });
+  const { id } = await boss.ok('createCampaign', { spec }), total = (await boss.ok('order', { id })).total;
+  await team.ok('adminConfirmPayment', { id }); await worker.ok('takeJob', { id, role: 'flag' }); sent.length = 0;
+  assert.equal((await worker.ok('myWork'))[0].changed, false);
+  assert.equal((await other.raw('changePlan', { id, start: '10:00', meeting: 'Gate 2' })).status, 404);
+  assert.equal((await boss.raw('changePlan', { id, start: '10:00', meeting: ' ' })).status, 400);
+  assert.equal((await boss.raw('changePlan', { id, start: '25:00', meeting: 'Gate 2' })).status, 400);
+  clock = new Date('2027-02-20T11:00:00Z');
+  await boss.ok('changePlan', { id, start: '10:30', meeting: ' Gate 2 ' });
+  const o = await boss.ok('order', { id });
+  assert.deepEqual([o.start, o.meeting, o.spec.start, o.spec.meeting, o.total], ['10:30', 'Gate 2', '10:30', 'Gate 2', total]);
+  assert.deepEqual(sent.map((m) => [m.to, m.subject]), [['worker@example.com', 'New time: Mama Put Kitchen']]);
+  const [w] = await worker.ok('myWork'); assert.deepEqual([w.start, w.meeting, w.changed, w.spec], ['10:30', 'Gate 2', true, undefined]);
+  clock = new Date('2027-02-20T12:00:00Z'); await late.ok('takeJob', { id, role: 'flag' });
+  assert.equal((await late.ok('myWork'))[0].changed, false, 'joined after the change, so nothing is new');
+  // On the day only the spot can move, and nothing can once it is over.
+  clock = new Date(`${spec.date}T08:00:00Z`);
+  assert.equal((await boss.raw('changePlan', { id, start: '12:00', meeting: 'Gate 2' })).status, 409);
+  await boss.ok('changePlan', { id, start: '10:30', meeting: 'Gate 3' });
+  clock = new Date(`${spec.date}T20:00:00Z`);
+  assert.equal((await boss.raw('changePlan', { id, start: '10:30', meeting: 'Gate 4' })).status, 409);
+});
+
+test('moving the start time cannot dodge the express fee, and the small package keeps to rush hour', async () => {
+  const { person, team } = await world(); clock = new Date('2027-02-28T10:00:00Z');
+  await team.ok('adminSaveSettings', { settings: { express: { on: true, percent: 25, hours: 48 } } });
+  const boss = person(); await boss.join('08030000111');
+  const { id } = await boss.ok('createCampaign', { spec: { ...spec, start: '14:00' } });
+  assert.match((await boss.raw('changePlan', { id, start: '09:00', meeting: 'Gate 2' })).data.error, /express fee/);
+  await boss.ok('changePlan', { id, start: '15:00', meeting: 'Gate 2' });
+  const small = await boss.ok('createCampaign', { spec: { ...spec, pack: 'small', start: '07:00', date: '2027-03-08' } });
+  assert.equal((await boss.raw('changePlan', { id: small.id, start: '12:00', meeting: 'Gate 2' })).status, 400);
+  await boss.ok('changePlan', { id: small.id, start: '16:00', meeting: 'Gate 2' });
+});
