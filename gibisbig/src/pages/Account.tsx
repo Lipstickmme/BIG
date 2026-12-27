@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState } from 'react';
+import { ID_TYPES } from '../../shared/config.ts';
+import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
+import { api, DEMO } from '../api.ts';
+import { Icon } from '../icons.tsx';
+import { niceDate, readPicture, shortState, useAction, useApp } from '../ui.tsx';
+import { STATUS } from './Invoice.tsx';
+
+const WORK: Record<string, string> = { taken: 'You are booked', checked_in: 'Checked in', approved: 'Done, payment coming', no_show: 'Marked absent', paid: 'Paid' };
+
+export function Account() {
+  const app = useApp(); const { user } = app; const [act, busy] = useAction();
+  const [work, setWork] = useState<any[] | null>(null), [orders, setOrders] = useState<any[] | null>(null);
+  const load = async () => { const [w, o] = await Promise.all([api('myWork'), api('myOrders')]); setWork(w); setOrders(o); };
+  useEffect(() => { if (user) load().catch((e) => app.toast(e.message, true)); }, [user?.id]);
+  if (!user) return <main className="page center"><Icon name="user" size={96} /><h1>Your GIBISBIG</h1><p>Sign in to see your campaigns, your jobs and your pay.</p><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in or join</button></main>;
+  const done = (op: string, body: object, msg: string) => act(async () => { await api(op, body); await load(); }, msg);
+  const owed = work?.filter((w) => w.status === 'approved').reduce((a, w) => a + w.pay, 0) ?? 0, paid = work?.filter((w) => w.status === 'paid').reduce((a, w) => a + w.pay, 0) ?? 0;
+  const ok = user.verification?.status === 'approved';
+  return (
+    <main className="page account">
+      <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await api('signOut'); app.setUser(null); })}>Sign out</button></header>
+      <div className="nums"><div><strong>{naira(owed)}</strong>waiting to be paid</div><div><strong>{naira(paid)}</strong>paid to you</div><div><strong>{ok ? 'Yes' : 'Not yet'}</strong>ID verified</div></div>
+
+      <h2>My jobs</h2>
+      {work && !work.length && <p className="empty">You have not joined a job yet. <a href="#jobs">Look at the map</a>.</p>}
+      <ul className="rows">{work?.map((w) => (
+        <li key={w.id}>
+          {w.thumb && <img src={w.thumb} alt="" />}
+          <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}<em>{WORK[w.status]}</em></div>
+          {w.status === 'taken' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
+        </li>
+      ))}</ul>
+
+      <h2>My campaigns and orders</h2>
+      {orders && !orders.length && <p className="empty">Nothing yet. <a href="#studio">Build a campaign</a> and see how it looks.</p>}
+      <ul className="rows">{orders?.map((o) => (
+        <li key={o.id}>{o.thumb && <img src={o.thumb} alt="" />}<div><strong>{o.title}</strong><span>GB-{o.number} · {naira(o.total)}</span>{o.type === 'campaign' && <span>{niceDate(o.date)} · {o.filled} of {o.slots} joined</span>}<em>{STATUS[o.status]}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
+      ))}</ul>
+
+      <h2>Get paid</h2>
+      <div className="paid"><Verify /><Bank /></div>
+    </main>
+  );
+}
+
+function Verify() {
+  const app = useApp(); const v = app.user!.verification; const [act, busy] = useAction();
+  const [type, setType] = useState<keyof typeof ID_TYPES>('passport'), [number, setNumber] = useState(''), [idPhoto, setId] = useState(''), [face, setFace] = useState(''), [consent, setConsent] = useState(false);
+  if (v?.status === 'approved') return <section className="card ok"><Icon name="shield" size={64} /><h3>You are verified</h3><p>{ID_TYPES[v.id_type as keyof typeof ID_TYPES]} ending {v.id_last4}</p></section>;
+  if (v?.status === 'pending') return <section className="card"><Icon name="clock" size={64} /><h3>We are checking your ID</h3><p>You can keep joining jobs. We pay you once this is done.</p></section>;
+  return (
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await api('verify', { idType: type, idNumber: number, idPhoto, face, consent }); app.setUser(r.user); }, 'Sent. We will check it soon.'); }}>
+      <Icon name="shield" size={64} /><h3>Verify your ID and face</h3>
+      {DEMO && <p className="note">This is a preview. Use any number and any picture, not your real ID. Nothing leaves this browser.</p>}
+      {v?.status === 'rejected' && <p className="note">Your last try was not accepted: {v.note}</p>}
+      <label className="field" htmlFor="v-type">Which ID do you have?<select id="v-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>{Object.entries(ID_TYPES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+      <label className="field" htmlFor="v-num">ID number<input id="v-num" autoComplete="off" required value={number} onChange={(e) => setNumber(e.target.value)} /></label>
+      <label className="pick">{idPhoto ? <img src={idPhoto} alt="Your ID" /> : <><Icon name="camera" size={44} />Photo of the ID page</>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(async () => setId(await readPicture(f, 1200))); }} /></label>
+      <FaceCapture value={face} onChange={setFace} />
+      <label className="check"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />I agree that GIBISBIG may check my ID and face photo to pay me. My ID photo is deleted after the check.</label>
+      <button className="btn wide" disabled={busy || !idPhoto || !face}>{busy ? 'Sending…' : 'Send for checking'}</button>
+    </form>
+  );
+}
+
+function FaceCapture({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { toast } = useApp();
+  const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null);
+  const [on, setOn] = useState(false), [blocked, setBlocked] = useState(false);
+  const stop = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setOn(false); };
+  useEffect(() => stop, []);
+  const start = async () => {
+    try {
+      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 720 } });
+      setOn(true); onChange('');
+      requestAnimationFrame(() => { if (video.current) { video.current.srcObject = stream.current; void video.current.play(); } });
+    } catch { setBlocked(true); toast('We could not open your camera. Allow it, or take the photo with your camera app.', true); }
+  };
+  const snap = () => {
+    const v = video.current!; if (!v.videoWidth) return;
+    const c = document.createElement('canvas'), s = Math.min(v.videoWidth, v.videoHeight); c.width = c.height = Math.min(640, s);
+    c.getContext('2d')!.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, c.width, c.height);
+    onChange(c.toDataURL('image/jpeg', 0.85)); stop();
+  };
+  return (
+    <div className="face">
+      <div className="face-ring">{on ? <video ref={video} playsInline muted /> : value ? <img src={value} alt="Your face" /> : <Icon name="user" size={80} />}</div>
+      {on ? <button type="button" className="btn small" onClick={snap}>Take photo</button> : <button type="button" className="btn small dark" onClick={start}>{value ? 'Take it again' : 'Open camera for face photo'}</button>}
+      {on && <small>Look straight at the camera, in good light, no cap or glasses.</small>}
+      {blocked && !on && <label className="text">Use my camera app<input type="file" accept="image/png,image/jpeg,image/webp" capture="user" onChange={(e) => { const f = e.target.files?.[0]; if (f) readPicture(f, 800).then(onChange, (x) => toast(x.message, true)); }} /></label>}
+    </div>
+  );
+}
+
+function Bank() {
+  const app = useApp(); const u = app.user!; const [act, busy] = useAction();
+  const [bankName, setBank] = useState(u.bank_name ?? ''), [accountName, setName] = useState(u.account_name ?? ''), [accountNumber, setNumber] = useState(u.account_number ?? '');
+  return (
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void act(async () => app.setUser((await api('saveBank', { bankName, accountName, accountNumber })).user), 'Bank details saved.'); }}>
+      <Icon name="wallet" size={64} /><h3>Where we send your money</h3>
+      <label className="field" htmlFor="b-bank">Bank<input id="b-bank" required maxLength={60} value={bankName} onChange={(e) => setBank(e.target.value)} /></label>
+      <label className="field" htmlFor="b-num">Account number<input id="b-num" required inputMode="numeric" autoComplete="off" maxLength={10} value={accountNumber} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} /></label>
+      <label className="field" htmlFor="b-name">Account name<input id="b-name" required maxLength={80} value={accountName} onChange={(e) => setName(e.target.value)} /></label>
+      <button className="btn wide" disabled={busy}>Save</button>
+    </form>
+  );
+}

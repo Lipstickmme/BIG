@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, DEMO, type Boot, type User } from './api.ts';
+import { Icon, type IconName } from './icons.tsx';
+import { AppContext, type AppState } from './ui.tsx';
+import { SignIn } from './SignIn.tsx';
+import { Account } from './pages/Account.tsx';
+import { Home } from './pages/Home.tsx';
+import { Invoice } from './pages/Invoice.tsx';
+import { Jobs } from './pages/Jobs.tsx';
+import { Partner } from './pages/Partner.tsx';
+import { Rules } from './pages/Rules.tsx';
+import { Shop } from './pages/Shop.tsx';
+import { Studio } from './pages/Studio.tsx';
+import { Team } from './pages/Team.tsx';
+
+const NAV: [string, string, IconName][] = [['studio', 'Create', 'megaphone'], ['jobs', 'Jobs', 'pin'], ['shop', 'Prints', 'shirt'], ['partner', 'Partner', 'link'], ['account', 'Me', 'user']];
+const here = () => location.hash.slice(1) || 'home';
+
+export function App() {
+  const [boot, setBoot] = useState<Boot | null>(null);
+  const [error, setError] = useState('');
+  const [page, setPage] = useState(here);
+  const [note, setNote] = useState<{ text: string; bad?: boolean; id: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const next = useRef<((u: User) => void) | null>(null);
+
+  const load = useCallback(() => { setError(''); api<Boot>('boot').then(setBoot, (e) => setError(e.message)); }, []);
+  useEffect(() => {
+    load();
+    try { const ref = new URLSearchParams(location.search).get('ref'); if (ref) localStorage.setItem('gibisbig-ref', ref); } catch { /* storage is optional */ }
+    const f = () => { setPage(here()); scrollTo(0, 0); };
+    addEventListener('hashchange', f);
+    return () => removeEventListener('hashchange', f);
+  }, [load]);
+  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 4500); return () => clearTimeout(t); }, [note]);
+
+  const app = useMemo<AppState | null>(() => boot && {
+    ...boot,
+    setUser: (user) => setBoot((b) => b && { ...b, user }),
+    setSettings: (settings) => setBoot((b) => b && { ...b, settings }),
+    signedIn: (then) => { if (boot.user) then(boot.user); else { next.current = then; setAsking(true); } },
+    toast: (text, bad) => setNote({ text, bad, id: Math.random() }),
+    go: (p) => { location.hash = p; },
+  }, [boot]);
+
+  if (!app) return (
+    <main className="wait">
+      <Icon name="flag" size={72} />
+      <p>{error || 'Setting up GIBISBIG…'}</p>
+      {error && <button className="btn" onClick={load}>Try again</button>}
+    </main>
+  );
+  const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : [page, ''];
+  const view: Record<string, React.ReactNode> = {
+    studio: <Studio />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, invoice: <Invoice key={id} id={id} />,
+  };
+  return (
+    <AppContext.Provider value={app}>
+      {DEMO && <DemoBar app={app} />}
+      <header className="top">
+        <a className="logo" href="#home"><Icon name="flag" size={34} />GIBISBIG</a>
+        <nav aria-label="Main">
+          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span></a>)}
+        </nav>
+        {name === 'studio' && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk</a> : <a className="btn small" href="#studio">Build a campaign</a>}
+      </header>
+      {view[name] ?? <Home />}
+      {name !== 'studio' && <footer className="foot">
+        <p className="logo">GIBISBIG</p>
+        <p>Real people. Real streets. Your name, big.</p>
+        <p><a href="#rules">How your money is held, and the rules</a></p>
+      </footer>}
+      {asking && <SignIn onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
+      <div aria-live="polite">{note && <p key={note.id} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>
+    </AppContext.Provider>
+  );
+}
+
+function DemoBar({ app }: { app: AppState }) {
+  const [people, setPeople] = useState<typeof import('./demo.ts') | null>(null);
+  useEffect(() => { void import('./demo.ts').then(setPeople); }, []);
+  return (
+    <div className="demo">
+      <span>Sample data. View as</span>
+      {people?.DEMO_PEOPLE.map((p) => (
+        <button key={p.key} aria-pressed={app.user?.name === p.name} onClick={() => people.demoSignIn(p.phone).then((r) => { app.setUser(r.user); if (p.key === 'team') app.go('team'); }, (e) => app.toast(e.message, true))}>{p.label}</button>
+      ))}
+    </div>
+  );
+}
