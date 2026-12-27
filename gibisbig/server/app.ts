@@ -473,7 +473,7 @@ const ops: Record<string, Handler> = {
       need(/^([01]\d|2[0-3]):[0-5]\d$/.test(start), 'Choose a start time.');
       need(c.today < o.date, 'The start time cannot change on the day itself. You can still change the meeting point.', 409);
       need(o.spec.pack !== 'small' || Object.hasOwn(RUSH_HOURS, start), 'This package runs in the morning or evening rush.');
-      const set = await getSettings(c.db), booked = Date.parse(o.created_at), paidExpress = o.quote.lines.some((l: any) => l.group === 'express');
+      const set = await getSettings(c.db, c.today), booked = Date.parse(o.created_at), paidExpress = o.quote.lines.some((l: any) => l.group === 'express');
       need(paidExpress || !isExpress({ date: o.date, start }, set, booked) || isExpress(o.spec, set, booked), `That start is less than ${set.express.hours} hours after you booked, so it would need the express fee. Choose a later time.`);
     }
     await throttle(c, `plan:${o.id}`, 10, 1440);
