@@ -146,7 +146,7 @@ test('the server prices the order itself and rejects bad input', async () => {
   assert.equal((await a.raw('createCampaign', { spec: { ...spec, flags: -5 } })).status, 400);
   assert.equal((await a.raw('createShopOrder', { items: [{ product: 'shirt', qty: 0 }], address: '12 Allen Avenue', state: 'Lagos' })).status, 400);
   const shop = await a.ok('createShopOrder', { items: [{ product: 'shirt', qty: 3 }], address: '12 Allen Avenue', state: 'Lagos' });
-  assert.equal((await a.ok('order', { id: shop.id })).total, 34000);
+  assert.equal((await a.ok('order', { id: shop.id })).total, 32000);
 });
 
 test('settings save section by section, need the code for payment details, and stay team only', async () => {
@@ -182,11 +182,11 @@ test('USDC payment: amount from the set rate, one transaction per invoice', asyn
   await a.ok('sentPayment', { id: one, method: 'solana', ref: `https://solscan.io/tx/${sig}` });
   assert.equal((await a.raw('sentPayment', { id: two, method: 'solana', ref: sig })).status, 409);
   const o = await a.ok('order', { id: one });
-  assert.deepEqual([o.pay_usdc, o.pay_ref, o.status], [22.67, sig, 'payment_sent']);
+  assert.deepEqual([o.pay_usdc, o.pay_ref, o.status], [21.34, sig, 'payment_sent']);
   await team.ok('adminConfirmPayment', { id: one });
   await team.ok('adminComplete', { id: one });
   const [m] = await team.ok('adminMoney');
-  assert.deepEqual([m.received, m.profit], [34000, 9600]);
+  assert.deepEqual([m.received, m.profit], [32000, 9600]);
 });
 
 test('cancelling a paid campaign refunds it, unless workers already came', async () => {
@@ -263,13 +263,13 @@ test('small business package: 25,000 all in, one person, rush hour, Lagos', asyn
   const w = person(); await w.join('08030000022'); await w.ok('takeJob', { id, role: 'banner' });
   clock = new Date('2027-03-02T06:30:00Z');
   await w.ok('checkIn', { slot: (await w.ok('myWork'))[0].id }); await boss.ok('completeCampaign', { id });
-  const margin = 25000 - 4500 - 3000 - 10000;
+  const margin = 25000 - 4500 - 3000 - 8000;
   assert.equal((await team.ok('adminMoney'))[0].profit, margin);
   assert.equal((await partner.ok('partner')).earnings[0].amount, margin * 0.4);
   const empty = (await boss.ok('createCampaign', { spec: { ...sent, date: '2027-03-03' } })).id; await team.ok('adminConfirmPayment', { id: empty });
   clock = new Date('2027-03-03T18:00:00Z'); await boss.ok('completeCampaign', { id: empty });
   assert.equal((await boss.ok('order', { id: empty })).refund_due, 23000, 'nobody came, so all but the cover fee goes back');
-  assert.equal((await team.ok('adminMoney'))[0].profit, margin - 11000);
+  assert.equal((await team.ok('adminMoney'))[0].profit, margin + 2000 - 3000 - 8000);
 });
 
 test('next job pass: books the next nearby job in turn, comes back if the job falls through, refunds if none comes', async () => {
@@ -412,7 +412,7 @@ test('ready-made packages can all be booked, and cost what their card says', () 
 test('extras: priced, part of the profit, and no feeding voters', () => {
   const q = quoteCampaign({ ...spec, djs: 1, food: 10, cakes: 1, balloons: 1, paint: true }, DEFAULT_SETTINGS), plain = quoteCampaign(spec, DEFAULT_SETTINGS), x = DEFAULT_SETTINGS.extras;
   assert.equal(q.extras, x.dj * 4 + x.food * 10 + x.cake + x.balloons + x.paint * 4);
-  assert.deepEqual([q.total - plain.total, q.profit - plain.profit], [q.extras, q.extras * 0.25]);
+  assert.deepEqual([q.total - plain.total, q.profit - plain.profit], [q.extras + q.logistics - plain.logistics, q.extras * 0.25]);
   const p = { ...spec, kind: 'political' as const, election: 'national' as const, date: '2027-01-10' };
   assert.equal(checkCampaign({ ...p, food: 4 }, '2026-12-27', DEFAULT_SETTINGS), null);
   assert.match(checkCampaign({ ...p, food: 5 }, '2026-12-27', DEFAULT_SETTINGS)!, /bribery/);
@@ -499,7 +499,7 @@ test('vehicle branding and bouncers carry the owner\'s prices, and bouncers stay
   const q = quoteCampaign({ ...spec, cars: 1, supercars: 1, trucks: 1, buses: 2, bouncers: 2 }, set);
   assert.equal(q.print - plain.print, 150000 + 400000 + 260000 + 600000);
   assert.equal(q.extras - plain.extras, 29000 * 2 * spec.hours);
-  assert.equal(quoteCart([{ product: 'supercar', qty: 1 }], 'Lagos', set).total, 400000 + set.logistics.lagos);
+  assert.equal(quoteCart([{ product: 'supercar', qty: 1 }], 'Lagos', set).total, 400000 + set.delivery.lagos);
   assert.match(checkCampaign({ ...spec, kind: 'political', election: 'state', date: '2027-01-20', bouncers: 1 }, day, set)!, /Bouncers cannot be booked/);
   assert.match(checkCampaign({ ...spec, buses: 21 }, day, set)!, /not valid/);
 });
@@ -655,4 +655,21 @@ test('the launch price goes up by itself on its day in Lagos, and the team can c
   assert.deepEqual([(await boss.ok('order', before)).total, (await boss.ok('order', after)).total, settings.small.price, settings.promo.on], [price, 35000, 35000, false]);
   assert.equal((await save({ small: { price: 40000 } })).status, 200);
   assert.equal((await boss.ok('boot')).settings.small.price, 40000, 'a later price is not undone');
+});
+
+test('delivery starts low and goes up with people and parcels', async () => {
+  const set = DEFAULT_SETTINGS, d = set.delivery, one = { ...spec, people: 1, banners: 1, bannerW: 3, bannerH: 2, flags: 0, posters: 0, dancers: 0, talkers: 0, mascots: 0, shirts: false, caps: false, bandanas: false, flyerPacks: 0, state: 'Lagos' };
+  const cost = (more: object) => quoteCampaign({ ...one, ...more }, set).logistics;
+  assert.ok(d.lagos < 10000); assert.equal(cost({}), d.lagos); assert.equal(cost({ state: 'Oyo' }), d.other);
+  assert.equal(cost({ dancers: 2 }), d.lagos + 2 * d.person);
+  assert.equal(cost({ flags: 1 }), d.lagos + d.person + d.parcel);
+  assert.equal(cost({ shirts: true }), d.lagos + d.parcel);
+  assert.equal(cost({ dancers: 10, shirts: true }), d.lagos + 10 * d.person + 2 * d.parcel, '11 shirts are 2 parcels');
+  assert.equal(quoteCart([{ product: 'shirt', qty: 10 }], 'Lagos', set).logistics, d.lagos);
+  assert.equal(quoteCart([{ product: 'shirt', qty: 11 }, { product: 'flagBig', qty: 3 }], 'Lagos', set).logistics, d.lagos + 4 * d.parcel);
+  const { ctx, team } = await world();
+  await ctx.db.run(`insert into settings(key,value) values('settings',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify({ logistics: { lagos: 25000, other: 20000 } })]);
+  const { settings } = await team.ok('boot');
+  assert.deepEqual(settings.delivery, d, 'an old flat price is not taken as the starting price'); assert.equal('logistics' in settings, false);
+  assert.equal((await team.ok('adminSaveSettings', { settings: { delivery: { ...d, person: 1500 } } })).settings.delivery.person, 1500);
 });
