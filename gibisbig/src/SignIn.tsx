@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { api, type User } from './api.ts';
-import { Dialog, useAction } from './ui.tsx';
+import { Dialog, useAction, useApp } from './ui.tsx';
 
-const Pin = ({ id, label, value, onChange, fresh }: { id: string; label: string; value: string; onChange: (v: string) => void; fresh?: boolean }) => (
+export const Pin = ({ id, label, value, onChange, fresh }: { id: string; label: string; value: string; onChange: (v: string) => void; fresh?: boolean }) => (
   <label className="field" htmlFor={id}>{label}
     <input id={id} className="pin" type="password" inputMode="numeric" autoComplete={fresh ? 'new-password' : 'current-password'} maxLength={5} pattern="\d{5}" required placeholder="•••••" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} />
   </label>
 );
 
 export function SignIn({ onClose, onDone }: { onClose: () => void; onDone: (u: User) => void }) {
-  const [act, busy] = useAction();
+  const [act, busy] = useAction(); const { company } = useApp().settings;
   const [phone, setPhone] = useState(''), [pin, setPin] = useState(''), [again, setAgain] = useState(''), [name, setName] = useState('');
-  const [adult, setAdult] = useState(false), [fresh, setFresh] = useState(false), [key, setKey] = useState(''), [team, setTeam] = useState(false);
+  const [adult, setAdult] = useState(false), [fresh, setFresh] = useState(false), [key, setKey] = useState(''), [team, setTeam] = useState(false), [lost, setLost] = useState(false);
   const submit = () => act(async () => {
     if (!fresh) {
       const r = await api('signIn', { phone, pin });
@@ -24,9 +24,9 @@ export function SignIn({ onClose, onDone }: { onClose: () => void; onDone: (u: U
     catch (e) { if ((e as Error).message.includes('team')) setTeam(true); throw e; }
   });
   return (
-    <Dialog title={fresh ? 'Create your account' : 'Sign in or join'} onClose={onClose}>
+    <Dialog title={lost ? 'Choose a new code' : fresh ? 'Create your account' : 'Sign in or join'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <p>{fresh ? 'This number is new here. Add your name and repeat your code.' : 'Just your phone number and a 5 digit code. New here? Choose any code you will remember.'}</p>
+        <p>{lost ? 'Team members can choose a new code with the team setup key.' : fresh ? 'This number is new here. Add your name and repeat your code.' : 'Just your phone number and a 5 digit code. New here? Choose any code you will remember.'}</p>
         <label className="field" htmlFor="phone">Phone number<input id="phone" type="tel" autoComplete="tel" required placeholder="0803 123 4567" value={phone} onChange={(e) => { setPhone(e.target.value); setFresh(false); }} /></label>
         <Pin id="pin" label="5 digit code" value={pin} onChange={setPin} fresh={fresh} />
         {fresh && <>
@@ -35,7 +35,11 @@ export function SignIn({ onClose, onDone }: { onClose: () => void; onDone: (u: U
           {team && <label className="field" htmlFor="key">Team setup key<input id="key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>}
           <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} required />I am 18 or older</label>
         </>}
-        <button className="btn wide" disabled={busy}>{busy ? 'One moment…' : fresh ? 'Create my account' : 'Continue'}</button>
+        {!fresh && <details className="lost"><summary>Forgot your code?</summary>
+          <p>{company.phone || company.email ? `Contact GIBISBIG on ${[company.phone, company.email].filter(Boolean).join(' or ')} and we will give you a new one.` : 'Contact GIBISBIG and we will give you a new one.'}</p>
+          <button type="button" className="text" onClick={() => { setLost(true); setTeam(true); setFresh(true); setPin(''); }}>I am on the team and have the setup key</button>
+        </details>}
+        <button className="btn wide" disabled={busy}>{busy ? 'One moment…' : lost ? 'Save my new code' : fresh ? 'Create my account' : 'Continue'}</button>
       </form>
     </Dialog>
   );

@@ -1,5 +1,5 @@
-import { CAMPAIGN_KINDS, ELECTIONS, MAX_HOURS, MAX_PEOPLE, MIN_HOURS, POSTER_SIZES } from './config.ts';
-import type { CampaignKind, Election, PosterSize, Settings } from './config.ts';
+import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, MAX_PEOPLE, POSTER_SIZES, SOLD_LABEL } from './config.ts';
+import type { CampaignKind, Election, PosterSize, Settings, Sold } from './config.ts';
 
 export interface CampaignSpec {
   title: string;
@@ -137,7 +137,8 @@ const int = (v: unknown, min: number, max: number) => typeof v === 'number' && N
 const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d));
 
 /** Returns the first problem in words the hirer can act on, or null. Runs in the browser and on the server. */
-export function checkCampaign(s: CampaignSpec, today: string): string | null {
+export function checkCampaign(s: CampaignSpec, today: string, set: Settings): string | null {
+  if (!set.open.campaigns) return 'We are not taking new campaigns right now. Please check back soon.';
   if (typeof s.title !== 'string' || !s.title.trim() || s.title.length > 60) return 'Add your business or campaign name (up to 60 letters).';
   if (!Object.hasOwn(CAMPAIGN_KINDS, s.kind)) return 'Choose who the campaign is for.';
   for (const k of ['people', 'banners', 'flags', 'posters', 'dancers', 'talkers', 'mascots', 'flyerPacks'] as const)
@@ -146,20 +147,26 @@ export function checkCampaign(s: CampaignSpec, today: string): string | null {
   if (!int(s.bannerW, 3, 60) || !int(s.bannerH, 2, 20)) return 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.';
   const people = peopleFor(s);
   if (people < 1) return 'Add at least one person to your campaign.';
-  if (people > MAX_PEOPLE) return `One campaign can have up to ${MAX_PEOPLE} people. Contact us for more.`;
-  if (!int(s.hours, MIN_HOURS, MAX_HOURS)) return `Campaigns run for ${MIN_HOURS} to ${MAX_HOURS} hours.`;
+  const uses: [Sold, unknown][] = [['banner', s.banners], [s.flagSize === 'big' ? 'flagBig' : 'flagSmall', s.flags], ['poster', s.posters], ['mascot', s.mascots], ['shirt', s.shirts], ['cap', s.caps], ['bandana', s.bandanas], ['flyer', s.flyerPacks]];
+  const gone = uses.find(([k, n]) => n && !set.sell[k]);
+  if (gone) return `${SOLD_LABEL[gone[0]]} are not available right now. Remove them to continue.`;
+  const { minHours, maxHours, maxPeople } = set.limits;
+  if (people > maxPeople) return `One campaign can have up to ${maxPeople} people. Contact us for more.`;
+  if (!int(s.hours, minHours, maxHours)) return `Campaigns run for ${minHours} to ${maxHours} hours.`;
   if (!s.state || !s.area || typeof s.lat !== 'number' || typeof s.lng !== 'number') return 'Pick your campaign area on the map.';
   if (typeof s.meeting !== 'string' || s.meeting.length > 200) return 'Keep the meeting point under 200 letters.';
   if (!isDate(s.date) || s.date <= today) return 'Choose a date from tomorrow onwards.';
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.start)) return 'Choose a start time.';
   if (s.kind === 'political') {
     if (!s.election || !Object.hasOwn(ELECTIONS, s.election)) return 'Choose which election this campaign is for.';
-    const e = ELECTIONS[s.election];
-    if (s.date > e.lastDay && s.date <= e.polling)
-      return `The law ends campaigning 24 hours before polling day (${e.polling}). Choose ${e.lastDay} or earlier.`;
+    const polling = set.elections[s.election], last = lastCampaignDay(polling);
+    if (s.date > last && s.date <= polling) return `The law ends campaigning 24 hours before polling day (${polling}). Choose ${last} or earlier.`;
     if (s.mascots > 0) return 'Masquerades are not allowed in political campaigns, so mascots are switched off. Remove the mascot to continue.';
   }
   return null;
 }
+
+/** What an invoice comes to in USDC, rounded up to the cent. Null when paying by Solana is switched off. */
+export const usdcFor = (total: number, { solana }: Settings) => (solana.address && solana.nairaPerUsdc > 0 ? Math.ceil((total * 100) / solana.nairaPerUsdc) / 100 : null);
 
 export const naira = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;

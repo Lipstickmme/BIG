@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ALERT_KM, kmBetween } from '../../shared/geo.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
+import { canPush, iphoneTab, turnOffPush, turnOnPush } from '../alerts.ts';
 import { api } from '../api.ts';
-import { AreaMap, type Pin } from '../AreaMap.tsx';
+import { AreaMap, type Area, type Pin } from '../AreaMap.tsx';
 import { Icon, type IconName } from '../icons.tsx';
-import { Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
+import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
+import { AreaSelect } from './Studio.tsx';
 
 interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; roles: { role: Role; pay: number; open: number }[] }
 export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt' };
 const top = (j: Job) => Math.max(...j.roles.map((r) => r.pay));
-const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-  const r = Math.PI / 180, h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-};
 
 export function Jobs() {
   const app = useApp(); const [act, busy] = useAction();
@@ -24,7 +23,7 @@ export function Jobs() {
   useEffect(() => { void load(); }, []);
   const list = useMemo(() => {
     const l = (jobs ?? []).filter((j) => want === 'all' || j.roles.some((r) => r.role === want));
-    return me ? [...l].sort((a, b) => km(me, a) - km(me, b)) : l;
+    return me ? [...l].sort((a, b) => kmBetween(me, a) - kmBetween(me, b)) : l;
   }, [jobs, want, me]);
   const pins = useMemo<Pin[]>(() => list.map((j) => ({ id: j.id, lat: j.lat, lng: j.lng, label: naira(top(j)), on: open?.id === j.id })), [list, open]);
   const focus = useMemo(() => me && { ...me, zoom: 11 }, [me]);
@@ -43,6 +42,7 @@ export function Jobs() {
       <section className="jobs-map"><AreaMap pins={pins} onPin={(id) => setOpen(list.find((j) => j.id === id) ?? null)} focus={focus} /></section>
       <section className="jobs-list">
         <h1>Jobs near you</h1>
+        <Alerts onOpen={(id) => { const j = jobs?.find((x) => x.id === id); if (j) setOpen(j); }} />
         <div className="jobs-tools">
           <button className="btn small" onClick={locate}><Icon name="pin" size={22} />Use my location</button>
           <label className="sr" htmlFor="j-role">Type of work</label>
@@ -54,7 +54,7 @@ export function Jobs() {
         <ul>{list.map((j) => (
           <li key={j.id}><button className="job" onClick={() => setOpen(j)}>
             {j.thumb ? <img src={j.thumb} alt="" /> : <span className="job-blank"><Icon name="megaphone" size={48} /></span>}
-            <span><strong>{j.title}</strong><span>{j.area}, {shortState(j.state)}{me && ` · ${km(me, j).toFixed(0)} km away`}</span><span>{niceDate(j.date)}, {j.start} · {j.hours} hours</span></span>
+            <span><strong>{j.title}</strong><span>{j.area}, {shortState(j.state)}{me && ` · ${kmBetween(me, j).toFixed(0)} km away`}</span><span>{niceDate(j.date)}, {j.start} · {j.hours} hours</span></span>
             <b>{naira(top(j))}</b>
           </button></li>
         ))}</ul>
@@ -70,5 +70,51 @@ export function Jobs() {
         <p className="small">Paid after the job, once your ID and face are verified.</p>
       </Dialog>}
     </main>
+  );
+}
+
+/** Job alerts: what is new near the worker, and where and how far away they want to hear about. */
+function Alerts({ onOpen }: { onOpen: (id: string) => void }) {
+  const app = useApp(); const { user } = app; const [act, busy] = useAction();
+  const [list, setList] = useState<{ id: string; km: number; seen_at: string | null; title: string; area: string; date: string }[]>([]);
+  const [edit, setEdit] = useState(false), [spot, setSpot] = useState<Area | null>(null), [km, setKm] = useState<string>('25');
+  const [phone, setPhone] = useState(() => canPush() && Notification.permission === 'granted');
+  useEffect(() => {
+    if (!user) { setList([]); return; }
+    api('alerts').then((l) => { setList(l); if (l.some((a: any) => !a.seen_at)) void api('seenAlerts').catch(() => {}); }, () => {});
+  }, [user?.id, user?.alert_km]);
+  const start = () => app.signedIn((u) => {
+    setSpot(u.alert_lat != null ? { area: u.alert_area!, state: '', lat: u.alert_lat, lng: u.alert_lng! } : null); setKm(String(u.alert_km ?? 25)); setEdit(true);
+  });
+  const here = () => navigator.geolocation?.getCurrentPosition((p) => setSpot({ area: 'My location', state: '', lat: p.coords.latitude, lng: p.coords.longitude }), () => app.toast('We could not get your location. Choose your area instead.', true), { timeout: 10000 });
+  const ring = async () => { const on = await turnOnPush(); setPhone(on); return on; };
+  const save = () => act(async () => {
+    const r = await api('saveAlerts', { km: Number(km), area: spot!.area, lat: spot!.lat, lng: spot!.lng });
+    app.setUser(r.user); setEdit(false);
+    const on = await ring().catch(() => false);
+    app.toast(on ? 'Done. We will notify this phone about jobs near you.' : 'Saved. New jobs near you will show here when you open GIBISBIG.');
+  });
+  const stop = () => act(async () => { const r = await api('saveAlerts', { km: null }); app.setUser(r.user); await turnOffPush().catch(() => {}); setPhone(false); setEdit(false); }, 'Job alerts are off.');
+  const fresh = list.filter((a) => !a.seen_at);
+  return (
+    <section className="alerts">
+      <Icon name="talk" size={44} />
+      {user?.alert_km ? <div><strong>Alerts on: within {user.alert_km} km of {user.alert_area}</strong>
+        {canPush() && !phone ? <button className="text" disabled={busy} onClick={() => act(async () => { if (!(await ring())) throw new Error('Notifications are blocked. Allow them for this site in your browser settings.'); }, 'This phone will now get alerts.')}>Also notify this phone</button>
+          : !canPush() && iphoneTab() ? <small>To get notifications on iPhone, tap Share, then Add to Home Screen, and open GIBISBIG from there.</small> : null}
+      </div> : <div><strong>Hear about jobs near you</strong><small>Choose your area and how far you can travel. We tell you when a job comes up.</small></div>}
+      <button className="btn small" onClick={start}>{user?.alert_km ? 'Change' : 'Turn on alerts'}</button>
+      {fresh.length > 0 && <ul>{fresh.map((a) => <li key={a.id}><button className="text" onClick={() => onOpen(a.id)}>New: {a.title}, {a.area}, {a.km < 1 ? 'less than 1' : a.km} km away</button></li>)}</ul>}
+      {edit && <Dialog title="Job alerts" onClose={() => setEdit(false)}>
+        <button type="button" className="btn small dark" onClick={here}><Icon name="pin" size={22} />Use my location</button>
+        <p className="or">or choose your area</p>
+        <AreaSelect value={spot?.state ? spot : null} onPick={setSpot} />
+        {spot && <p><strong>{spot.area}</strong> is set as your area.</p>}
+        <p>How far can you travel?</p>
+        <Chips label="Distance" value={km} onChange={setKm} options={ALERT_KM.map((k) => [String(k), `${k} km`])} />
+        <div className="btns stack"><button className="btn wide" disabled={busy || !spot} onClick={save}>{busy ? 'Saving…' : 'Save alerts'}</button>
+          {user?.alert_km && <button className="text" disabled={busy} onClick={stop}>Turn alerts off</button>}</div>
+      </Dialog>}
+    </section>
   );
 }

@@ -73,14 +73,16 @@ export function Shop() {
   const [poster, setPoster] = useState<PosterSize>('A2'), [w, setW] = useState(6), [h, setH] = useState(3);
   const [state, setState] = useState('Lagos'), [address, setAddress] = useState(''), [states, setStates] = useState<string[]>(['Lagos']);
   useEffect(() => { loadAreas().then((l) => setStates([...new Set(l.map((f) => f.properties.s))].sort()), () => {}); }, []);
+  const onSale = (Object.keys(NAMES) as Product[]).filter((p) => settings.sell[p]);
   const extra = (p: Product) => (p === 'poster' ? { posterSize: poster } : p === 'banner' ? { w, h } : {});
-  const items = (Object.keys(NAMES) as Product[]).filter((p) => qty[p]).map((p): CartItem => ({ product: p, qty: qty[p]!, ...extra(p) }));
+  const items = onSale.filter((p) => qty[p]).map((p): CartItem => ({ product: p, qty: qty[p]!, ...extra(p) }));
   const quote = useMemo(() => quoteCart(items, items.length ? state : '', settings), [qty, poster, w, h, state, settings]);
   const order = () => app.signedIn(() => void act(async () => { const { id } = await api('createShopOrder', { items, address, state, design }); app.go(`invoice-${id}`); }));
   return (
     <main className="shop">
       <section className="shop-head">
         <h1>Print shop</h1>
+        {!settings.open.shop && <p className="note">The print shop is closed right now. You can look, but not order.</p>}
         <p>Set your design once. See it on everything.</p>
         <div className="shop-design">
           <label className="field" htmlFor="s-name">Name on the print<input id="s-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => setDesign({ ...design, name: e.target.value })} /></label>
@@ -90,7 +92,7 @@ export function Shop() {
         </div>
         <div className="swatches" role="group" aria-label="Colours">{PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => setDesign({ ...design, bg, ink })}>A</button>)}</div>
       </section>
-      <ul className="goods">{(Object.keys(NAMES) as Product[]).map((p) => (
+      <ul className="goods">{onSale.map((p) => (
         <li key={p}>
           <Mock product={p} design={design} w={w} h={h} />
           <div><h2>{NAMES[p]}</h2><strong>{naira(cartLine({ product: p, qty: 1, ...extra(p) }, settings).unit)}</strong></div>
@@ -108,7 +110,7 @@ export function Shop() {
             <label className="field" htmlFor="s-addr">Delivery address<input id="s-addr" maxLength={200} autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
             <label className="field" htmlFor="s-state">State<select id="s-state" value={state} onChange={(e) => setState(e.target.value)}>{states.map((s) => <option key={s} value={s}>{shortState(s)}</option>)}</select></label>
           </div>
-          <button className="btn wide" disabled={busy} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
+          <button className="btn wide" disabled={busy || !settings.open.shop} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
         </>}
       </section>
     </main>

@@ -1,10 +1,16 @@
 import { handle } from '../server/app.ts';
-import { serverContext } from '../server/env.ts';
+import { serverContext, SetupError } from '../server/env.ts';
 
 export async function POST(req: Request) {
   // vercel.json sends /api/<operation> here as ?op=<operation>.
   const url = new URL(req.url);
   const op = url.searchParams.get('op');
   if (op) url.pathname = `/api/${op}`;
-  return handle(new Request(url, req), await serverContext());
+  try {
+    return await handle(new Request(url, req), await serverContext());
+  } catch (e) {
+    console.error(e);
+    const error = e instanceof SetupError ? e.message : 'GIBISBIG cannot reach its database. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.';
+    return Response.json({ error }, { status: 503 });
+  }
 }

@@ -24,7 +24,7 @@ const store = async (mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
     open.onsuccess = () => { const r = run(open.result.transaction('db', mode).objectStore('db')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); };
   } catch { ok(null); }
 });
-const SAVE = 'v1';
+const SAVE = 'v2';
 
 async function open(): Promise<Ctx> {
   const SQL = await initSqlJs();
@@ -53,9 +53,8 @@ async function seed(c: Ctx) {
   };
   const [hirer, worker, team] = [as({ t: null }), as({ t: null }), as({ t: null })];
   for (const [i, call] of [hirer, worker, team].entries()) await call('signUp', { phone: DEMO_PEOPLE[i].phone, name: DEMO_PEOPLE[i].name, pin: PIN, adult: true, adminKey: 'demo' });
-  const { settings } = await team('boot', {});
-  settings.bank = { bankName: 'Sample Bank', accountName: 'GIBISBIG (SAMPLE)', accountNumber: '0000000000' };
-  await team('adminSaveSettings', { settings });
+  await team('adminSaveSettings', { settings: { bank: { bankName: 'Sample Bank', accountName: 'GIBISBIG (SAMPLE)', accountNumber: '0000000000' } } });
+  await worker('saveAlerts', { km: 25, area: 'Ikeja', lat: 6.6, lng: 3.35 });
   const day = (n: number) => new Date(Date.now() + 3600_000 + n * 86400_000).toISOString().slice(0, 10);
   const base: CampaignSpec = {
     title: '', kind: 'business', people: 0, banners: 0, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,

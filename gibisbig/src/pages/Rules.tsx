@@ -5,10 +5,11 @@ export function Rules() {
   const { settings: s } = useApp();
   return (
     <main className="page prose">
-      <h1>How your money is held, and the rules</h1>
+      <h1>How it works, and the rules</h1>
+      <p>GIBISBIG supplies the people and the items your campaign needs: verified workers, banners, flags, posters, shirts and more, on one invoice.</p>
       <h2>If you are hiring</h2>
       <ul>
-        <li>You pay the full invoice by bank transfer before the campaign is shown to workers.</li>
+        <li>You pay the full invoice before the campaign is shown to workers.</li>
         <li>After the campaign you mark who came. Only those workers are paid.</li>
         <li>If a place was empty, or someone did not come, their pay and its {s.serviceFeePercent}% service fee are refunded to you. Prints already made are not refunded.</li>
         <li>You need the right permits for the place you choose. Many states and local governments charge for outdoor advertising.</li>
@@ -18,6 +19,7 @@ export function Rules() {
         <li>You must be 18 or older. Jobs are {naira(s.rates.hold)} an hour or more.</li>
         <li>You can join jobs right away, but you are paid only after your international ID and face are checked.</li>
         <li>Your ID photo and full ID number are deleted as soon as the check is done. We keep the last four digits and your face photo.</li>
+        <li>Turn on job alerts and we tell you when a campaign is posted within the distance you choose. We keep only your rough area, and you can stop alerts at any time.</li>
         <li>If a hirer marks you absent and you were there, contact us before the campaign is closed.</li>
       </ul>
       <h2>Political campaigns</h2>

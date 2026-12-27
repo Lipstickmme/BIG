@@ -22,6 +22,7 @@ export function App() {
   const [page, setPage] = useState(here);
   const [note, setNote] = useState<{ text: string; bad?: boolean; id: number } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [fresh, setFresh] = useState(0);
   const next = useRef<((u: User) => void) | null>(null);
 
   const load = useCallback(() => { setError(''); api<Boot>('boot').then(setBoot, (e) => setError(e.message)); }, []);
@@ -33,6 +34,15 @@ export function App() {
     return () => removeEventListener('hashchange', f);
   }, [load]);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 4500); return () => clearTimeout(t); }, [note]);
+
+  const me = boot?.user?.id;
+  useEffect(() => {
+    if (!me) { setFresh(0); return; }
+    const look = () => { if (document.visibilityState === 'visible') api<{ seen_at: string | null }[]>('alerts').then((l) => setFresh(l.filter((a) => !a.seen_at).length), () => {}); };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [me, page]);
 
   const app = useMemo<AppState | null>(() => boot && {
     ...boot,
@@ -60,15 +70,16 @@ export function App() {
       <header className="top">
         <a className="logo" href="#home"><Icon name="flag" size={34} />GIBISBIG</a>
         <nav aria-label="Main">
-          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span></a>)}
+          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && fresh > 0 && <b className="badge" aria-label={`${fresh} new near you`}>{fresh}</b>}</a>)}
         </nav>
         {name === 'studio' && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk</a> : <a className="btn small" href="#studio">Build a campaign</a>}
       </header>
+      {app.settings.notice && <p className="notice">{app.settings.notice}</p>}
       {view[name] ?? <Home />}
       {name !== 'studio' && <footer className="foot">
         <p className="logo">GIBISBIG</p>
         <p>Real people. Real streets. Your name, big.</p>
-        <p><a href="#rules">How your money is held, and the rules</a></p>
+        <p><a href="#rules">How it works, and the rules</a></p>
       </footer>}
       {asking && <SignIn onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
       <div aria-live="polite">{note && <p key={note.id} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>
