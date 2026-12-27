@@ -14,9 +14,15 @@ export interface Boot { settings: Settings; user: User | null; today: string; de
 export async function api<T = any>(op: string, body: unknown = {}): Promise<T> {
   if (DEMO) return (await import('./demo.ts')).demoCall(op, body);
   let r: Response;
+  const text = JSON.stringify(body);
   try {
-    r = await fetch(`/api/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw new Error('No connection. Check your network and try again.'); }
+    r = await fetch(`/api/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text,
+      // Older phones lack this and simply wait. Pictures can take a while to send on a slow network. Anything else should have answered long before this.
+      signal: AbortSignal.timeout?.(text.length > 50_000 ? 120_000 : 30_000) });
+  } catch (e) {
+    if ((e as Error).name === 'TimeoutError') throw new Error('This is taking too long. Check your network and try again.');
+    throw new Error('No connection. Check your network and try again.');
+  }
   const data = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' }));
   if (!r.ok) throw new Error(data.error);
   return data;

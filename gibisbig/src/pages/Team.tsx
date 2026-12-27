@@ -6,7 +6,7 @@ import { canPush, turnOnPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
-import { Chips, Dialog, niceDate, Photo, shortState, Stars, useAction, useApp } from '../ui.tsx';
+import { Chips, Dialog, Loading, niceDate, Photo, shortState, Stars, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 import { Chat } from './Support.tsx';
 import { settingNames, TeamSettings, toFix } from './TeamSettings.tsx';
@@ -19,13 +19,14 @@ const bank = (r: any) => (r.account_number ? `${r.bank_name} ${r.account_number}
 
 export function Team() {
   const app = useApp(); const [act, busy] = useAction();
-  const [d, setD] = useState<any>(null), [tab, setTab] = useState<Tab>(lastTab), [stop, setStop] = useState<any>(null), [why, setWhy] = useState('');
+  const [d, setD] = useState<any>(null), [tab, setTab] = useState<Tab>(lastTab), [stop, setStop] = useState<any>(null), [why, setWhy] = useState(''), [failed, setFailed] = useState('');
   useEffect(() => { lastTab = tab; }, [tab]);
   const load = async () => setD(await api('adminOverview'));
-  useEffect(() => { if (app.user?.is_admin) load().catch((e) => app.toast(e.message, true)); }, [app.user?.id]);
+  const open = () => { setFailed(''); load().catch((e) => setFailed(e.message)); };
+  useEffect(() => { if (app.user?.is_admin) open(); }, [app.user?.id]);
   if (!app.user) return <main className="page center"><Icon name="shield" size={96} /><h1>Team login</h1><p>For the GIBISBIG team only.</p><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in</button></main>;
   if (!app.user.is_admin) return <main className="page"><h1>Team desk</h1><p className="empty">This page is for the GIBISBIG team.</p></main>;
-  if (!d) return <main className="page"><p className="empty">Opening the desk…</p></main>;
+  if (!d) return <main className="page"><Loading text="Opening the desk…" error={failed} retry={open} /></main>;
   const does: Does = (op, body, msg) => act(async () => { await api(op, body); await load(); }, msg);
   const fixes = toFix(d.settings);
   return (
@@ -87,15 +88,16 @@ export function Team() {
 
 /** Loads a list page by page and starts again when the search changes. */
 function useList(op: string, filter: Record<string, string>) {
-  const app = useApp(); const [rows, setRows] = useState<any[] | null>(null), [more, setMore] = useState(false), [page, setPage] = useState(0), [again, setAgain] = useState(0);
+  const app = useApp(); const [rows, setRows] = useState<any[] | null>(null), [more, setMore] = useState(false), [page, setPage] = useState(0), [again, setAgain] = useState(0), [failed, setFailed] = useState('');
   const key = JSON.stringify(filter);
   useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => api(op, { ...filter, page: 0 }).then((r) => { if (live) { setRows(r.rows); setMore(r.more); setPage(0); } }, (e) => live && app.toast(e.message, true)), 250);
+    let live = true; setFailed('');
+    const t = setTimeout(() => api(op, { ...filter, page: 0 }).then((r) => { if (live) { setRows(r.rows); setMore(r.more); setPage(0); } }, (e) => live && setFailed(e.message)), 250);
     return () => { live = false; clearTimeout(t); };
   }, [key, again]);
   const next = () => api(op, { ...filter, page: page + 1 }).then((r) => { setRows((o) => [...(o ?? []), ...r.rows]); setMore(r.more); setPage(page + 1); }, (e) => app.toast(e.message, true));
-  return { rows, reload: () => setAgain((n) => n + 1), foot: more && <button className="btn ghost" onClick={next}>Show more</button> };
+  const reload = () => setAgain((n) => n + 1);
+  return { rows, reload, foot: !rows || failed ? <Loading text="Loading…" error={failed} retry={reload} /> : more && <button className="btn ghost" onClick={next}>Show more</button> };
 }
 
 function Tickets() {
@@ -164,9 +166,10 @@ function People() {
 }
 
 function Money() {
-  const app = useApp(); const [m, setM] = useState<any[] | null>(null);
-  useEffect(() => { api('adminMoney').then(setM, (e) => app.toast(e.message, true)); }, []);
-  if (!m) return <p className="empty">Adding it up…</p>;
+  const [m, setM] = useState<any[] | null>(null), [failed, setFailed] = useState('');
+  const load = () => { setFailed(''); api('adminMoney').then(setM, (e) => setFailed(e.message)); };
+  useEffect(load, []);
+  if (!m) return <Loading text="Adding it up…" error={failed} retry={load} />;
   const name = (x: string) => new Date(`${x}-15T12:00:00`).toLocaleDateString('en-NG', { month: 'short', year: 'numeric' });
   return <>
     <p>Money received is counted when you confirm it. Profit is counted when a campaign or order is finished, using the print cost you set.</p>
