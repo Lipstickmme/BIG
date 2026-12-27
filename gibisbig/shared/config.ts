@@ -88,6 +88,8 @@ export interface Settings {
 }
 
 /** Shown under the logo. index.html and the manifest repeat it, because they load before the app does. */
+/** Says what GIBISBIG is, right under the logo. The name itself stays GIBISBIG. */
+export const WHAT_IT_IS = 'The big market for hourly jobs';
 export const TAGLINE = 'Real people. Real buzz. Pay by the hour.';
 
 export const DEFAULT_SETTINGS: Settings = {
