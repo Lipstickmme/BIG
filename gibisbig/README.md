@@ -3,7 +3,6 @@
 Hire verified people to hold your banner, wave your flag, wear your shirt, dance or talk to customers, and see the
 campaign on a real street before you pay. Mobile first, works on laptops.
 
-This folder is a separate app. It shares nothing with the betting platform in the rest of the repository.
 
 ## Run it
 
