@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, type IdType, type Settings } from '../shared/config.ts';
+import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
 import { checkCampaign, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
@@ -46,10 +46,7 @@ type Handler = (c: Call) => Promise<unknown>;
 export async function getSettings(db: Db): Promise<Settings> {
   const [r] = await db.all(`select value from settings where key='settings'`);
   if (!r) return structuredClone(DEFAULT_SETTINGS);
-  const saved = JSON.parse(r.value);
-  const out: any = structuredClone(DEFAULT_SETTINGS);
-  for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...saved[k] } : saved[k];
-  return out;
+  return withDefaults(JSON.parse(r.value));
 }
 
 const audit = (actor: string, action: string, target: string, at: string): [string, unknown[]] =>
@@ -81,8 +78,10 @@ async function startSession(c: Call, userId: string) {
 }
 
 async function me(c: Call, id: string) {
-  const [u] = await c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number,alert_area,alert_lat,alert_lng,alert_km,email from users where id=?', [id]);
-  const [v] = await c.db.all('select id_type,id_last4,status,note from verifications where user_id=?', [id]);
+  const [[u], [v]] = await Promise.all([
+    c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number,alert_area,alert_lat,alert_lng,alert_km,email from users where id=?', [id]),
+    c.db.all('select id_type,id_last4,status,note from verifications where user_id=?', [id]),
+  ]);
   return { ...u, is_admin: !!u.is_admin, verification: v ?? null };
 }
 
@@ -292,7 +291,8 @@ const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your mess
 
 const ops: Record<string, Handler> = {
   async boot(c) {
-    return { settings: await getSettings(c.db), user: c.user ? await me(c, c.user.id) : null, today: c.today, demo: !!c.ctx.demo, emails: c.ctx.mail?.state ?? 'off' };
+    const [settings, user] = await Promise.all([getSettings(c.db), c.user ? me(c, c.user.id) : null]);
+    return { settings, user, today: c.today, demo: !!c.ctx.demo, emails: c.ctx.mail?.state ?? 'off' };
   },
 
   async signIn(c) {

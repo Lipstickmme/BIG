@@ -3,6 +3,8 @@ import { api, type Boot, type User } from './api.ts';
 import { Icon } from './icons.tsx';
 
 export interface AppState extends Boot {
+  /** False until the real prices are known. Only the top of the home page shows before that. */
+  ready: boolean;
   setUser: (u: User | null) => void;
   setSettings: (s: Boot['settings']) => void;
   /** Opens sign-in if needed, then runs `then` once the person is signed in. */
@@ -55,6 +57,18 @@ export function Chips<T extends string>({ label, value, options, onChange }: { l
   );
 }
 
+/** Turns true once the element is close to the screen, and stays true. Used to put off downloads nobody has scrolled to. */
+export function useNear<T extends HTMLElement>(margin = 500) {
+  const ref = useRef<T>(null), [near, setNear] = useState(false);
+  useEffect(() => {
+    if (near || !ref.current) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setNear(true); }, { rootMargin: `${margin}px` });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [near]);
+  return [ref, near] as const;
+}
+
 /** Counts up to a new amount, so a price change is felt as well as seen. */
 export function Count({ value, format }: { value: number; format: (n: number) => string }) {
   const [shown, setShown] = useState(value);
@@ -94,6 +108,11 @@ export const stored = {
   get<T>(key: string, fallback: T): T { try { const v = localStorage.getItem(key); return v ? { ...fallback, ...JSON.parse(v) } : fallback; } catch { return fallback; } },
   set(key: string, v: unknown) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage is optional */ } },
 };
+
+/** Readies the builder for a campaign of their own. A half-built one is kept, but one that came from a package is not what "from scratch" means. */
+export function startFresh() {
+  if (stored.get<{ from?: string }>('gibisbig-spec', {}).from) try { localStorage.removeItem('gibisbig-spec'); } catch { /* storage is optional */ }
+}
 
 /** Opens a WhatsApp chat with the team, with the first words already typed. Null when no number is set. */
 export const whatsapp = (number: string, text = 'Hello GIBISBIG, ') => {

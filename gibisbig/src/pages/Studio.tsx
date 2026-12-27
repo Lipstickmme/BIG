@@ -3,14 +3,14 @@ import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, P
 import { bannerPrice, checkCampaign, holdersFor, isExpress, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
 import { blankCampaign, inside, PACKAGES } from '../../shared/packages.ts';
 import { api, DEMO } from '../api.ts';
-import { AreaMap, centre, loadAreas, type Area } from '../AreaMap.tsx';
+import { AreaMap, AreaSelect } from '../AreaMap.tsx';
+import type { Area } from '../areas.ts';
+import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { Chips, Count, niceDate, readPicture, shortState, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
+import { Chips, Count, niceDate, readPicture, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
 
-export const PALETTE: [string, string][] = [['#ff6a00', '#ffffff'], ['#ffc800', '#241037'], ['#ff2e7e', '#ffffff'], ['#00a99d', '#ffffff'], ['#6b3df5', '#ffc800'], ['#1769ff', '#ffffff'], ['#d4121f', '#ffffff'], ['#0f8a3c', '#ffffff'], ['#ffffff', '#ff6a00'], ['#241037', '#ffc800']];
-export const DEFAULT_DESIGN: Design = { name: '', line: '', bg: '#ff6a00', ink: '#ffffff', art: {} };
 /** A part of the builder that stays folded until it is needed. The badge shows what is already in it. */
 function Group({ title, note, count, children }: { title: string; note: string; count: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -116,7 +116,7 @@ export function Studio() {
             <label className="field" htmlFor="d-name">{party ? 'Name on the banner' : charity ? 'Charity or sponsor name' : 'Business or campaign name'}<input id="d-name" maxLength={60} placeholder={party ? 'Ada' : charity ? 'Helping Hands Lagos' : 'Mama Tee Kitchen'} value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
             <label className="field" htmlFor="d-line">Short message<input id="d-line" maxLength={80} placeholder={party ? 'Happy birthday!' : charity ? 'Free food today' : 'Now open, come and chop!'} value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
           </div>
-          <div className="swatches" role="group" aria-label="Colours">
+          <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>
             {PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}
             <label className="mix">Background<input type="color" value={design.bg} onChange={(e) => look({ bg: e.target.value })} /></label>
             <label className="mix">Letters<input type="color" value={design.ink} onChange={(e) => look({ ink: e.target.value })} /></label>
@@ -214,20 +214,5 @@ export function Studio() {
         <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
       </div>
     </main>
-  );
-}
-
-export function AreaSelect({ value, onPick }: { value: Area | null; onPick: (a: Area) => void }) {
-  const [list, setList] = useState<Awaited<ReturnType<typeof loadAreas>>>([]);
-  const [state, setState] = useState(value?.state ?? 'Lagos');
-  useEffect(() => { loadAreas().then(setList, () => {}); }, []);
-  useEffect(() => { if (value?.state) setState(value.state); }, [value?.state]);
-  const states = useMemo(() => [...new Set(list.map((f) => f.properties.s))].sort(), [list]);
-  const lgas = list.filter((f) => f.properties.s === state).sort((a, b) => a.properties.n.localeCompare(b.properties.n));
-  return (
-    <div className="two">
-      <label className="field" htmlFor="a-state">State<select id="a-state" value={state} onChange={(e) => setState(e.target.value)}>{states.map((s) => <option key={s} value={s}>{shortState(s)}</option>)}</select></label>
-      <label className="field" htmlFor="a-lga">Area<select id="a-lga" value={value && value.state === state ? value.area : ''} onChange={(e) => { const f = lgas.find((x) => x.properties.n === e.target.value); if (f) onPick({ area: f.properties.n, state, ...centre(f) }); }}><option value="" disabled>Choose an area</option>{lgas.map((f) => <option key={f.properties.n}>{f.properties.n}</option>)}</select></label>
-    </div>
   );
 }

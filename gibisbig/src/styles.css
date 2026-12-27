@@ -81,7 +81,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--orange); }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; } .split img { height: 340px; } .split.white img { order: -1; } }
 
 .studio { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(400px, 1fr); }
-.studio-stage { position: sticky; top: 63px; height: calc(100dvh - 63px); }
+.studio-stage { position: sticky; z-index: 700; top: 63px; height: calc(100dvh - 63px); }
 .demo ~ .studio .studio-stage, .demo ~ .jobs .jobs-map { height: calc(100dvh - 109px); }
 .stage-top { position: absolute; top: 12px; left: 12px; right: 12px; }
 .power { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 99px; background: #fff; font-weight: 600; font-size: 15px; } .power i { display: flex; gap: 3px; } .power b { width: 12px; height: 18px; border-radius: 4px; background: var(--line); transition: background .3s; } .power b.lit { background: var(--orange); } .power b.lit:nth-child(n+4) { background: var(--pink); } .power strong { animation: pop .4s; white-space: nowrap; }
@@ -107,6 +107,8 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--orange); }
 .note { padding: 14px 16px; border-radius: 14px; background: #fff3d1; } .note p:last-child { margin: 0; } .empty { padding: 18px; border-radius: 14px; background: var(--warm); }
 
 .map { height: 340px; margin: 8px 0 14px; border-radius: var(--r); background: #cfeaf5; z-index: 0; isolation: isolate; font: inherit; }
+/* Twice, because the map's own styles arrive later. */
+.map.map { background: #cfeaf5; z-index: 0; font: inherit; } .map-wait { display: grid; place-items: center; font-weight: 600 !important; }
 .map-name { width: auto !important; height: auto !important; } .map-name span { position: absolute; translate: -50% -50%; font-size: 12.5px; font-weight: 600; white-space: nowrap; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; color: var(--ink); } .map-name.big span { font-size: 13px; }
 .map-pin b { position: absolute; bottom: 8px; left: 0; translate: -50% 0; padding: 5px 12px; border: 2px solid #fff; border-radius: 99px; background: var(--ink); color: #fff; font-size: 15px; white-space: nowrap; box-shadow: 0 3px 10px #0005; transition: scale .15s; } .map-pin b::after { content: ""; position: absolute; left: 50%; bottom: -8px; translate: -50% 0; border: 7px solid transparent; border-bottom: 0; border-top-color: var(--ink); } .map-pin:hover b, .map-pin.on b { background: var(--orange); color: var(--ink); scale: 1.12; } .map-pin:hover b::after, .map-pin.on b::after { border-top-color: var(--orange); }
 
@@ -170,6 +172,14 @@ textarea { display: block; width: 100%; margin-top: 5px; padding: 12px 14px; bor
 @media (prefers-reduced-motion: no-preference) {
   .i-spin-all { animation: spin 3s linear infinite; } .i-bob { animation: bob 2.4s ease-in-out infinite; } .i-late { animation-delay: -.9s; } .i-tilt { animation: tilt 3s ease-in-out infinite; } .i-wiggle { animation: tilt 2.2s ease-in-out infinite; } .i-wave { animation: wave 2s ease-in-out infinite; transform-origin: left center !important; } .i-pulse { animation: pulse 1.4s ease-in-out infinite; } .i-hop { animation: hop 1.8s cubic-bezier(.4, 0, .5, 1) infinite; } .i-spin { animation: spin 5s linear infinite; transform-origin: 50% 100% !important; } .i-lid { animation: lid 3s ease-in-out infinite; } .i-groove { animation: groove .9s ease-in-out infinite; } .i-draw { stroke-dasharray: 30; animation: draw 3s ease infinite; }
 }
+/* The help guide: a ring round the thing it explains, the rest a little darker, and a card beside it. */
+.guide-ring { position: fixed; left: 0; top: 0; border-radius: 20px; outline: 4px solid var(--yellow); box-shadow: 0 0 0 200vmax #24103780; pointer-events: none; }
+.hero .stage { z-index: 691; }
+.guide { position: fixed; z-index: 1001; left: 0; top: 0; width: min(360px, 100vw - 20px); padding: 16px 18px 14px; border-radius: 22px; background: #fff; box-shadow: 0 12px 40px #24103766; } .guide h3 { margin: 2px 0 4px; font: 400 23px/1.1 var(--display); } .guide p { margin: 0 0 10px; font-size: 16px; line-height: 1.4; } .guide small { color: var(--soft); font-weight: 600; } .guide-go { display: flex; align-items: center; gap: 8px; } .guide-go span { flex: 1; }
+.help { flex: none; width: 44px; height: 44px; padding: 0; border: 2px solid var(--orange); border-radius: 50%; background: #fff; color: #b64600; font: 400 22px/1 var(--display); } .top .logo { margin-right: auto; } @media (min-width: 801px) { .top .logo { margin-right: 0; } } @media (max-width: 800px) { .top { gap: 8px; } }
+.help[hidden] { display: none; } .sign-wait { width: 90px; } .swatch-tip { flex-basis: 100%; font-size: 14px; font-weight: 600; }
+.loading { width: 180px; height: 8px; border-radius: 9px; background: linear-gradient(90deg, var(--orange) 40%, #0000 0) 0 0 / 250% 100%, #ffe3cc; animation: load 1.1s ease-in-out infinite alternate; }
+@keyframes load { to { background-position: 100% 0; } }
 @keyframes bob { 50% { transform: translateY(-2.5px); } } @keyframes tilt { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg); } } @keyframes wave { 50% { transform: skewY(-7deg) scaleX(.93); } } @keyframes pulse { 50% { opacity: .25; } } @keyframes hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-6px); } } @keyframes spin { to { transform: rotate(360deg); } } @keyframes lid { 0%, 70%, 100% { transform: none; } 82% { transform: translateY(-5px) rotate(-7deg); } } @keyframes groove { 50% { transform: skewX(9deg) scaleY(.95); } } @keyframes draw { 0% { stroke-dashoffset: 30; } 30%, 100% { stroke-dashoffset: 0; } }
 @keyframes pop { 0% { scale: .6; } 60% { scale: 1.15; } } @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
