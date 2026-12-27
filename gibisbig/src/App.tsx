@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, DEMO, type Boot, type User } from './api.ts';
-import { Icon, type IconName } from './icons.tsx';
-import { AppContext, type AppState } from './ui.tsx';
+import { Icon, Logo, type IconName } from './icons.tsx';
+import { AppContext, whatsapp, type AppState } from './ui.tsx';
 import { SignIn } from './SignIn.tsx';
 import { Account } from './pages/Account.tsx';
 import { Home } from './pages/Home.tsx';
 import { Invoice } from './pages/Invoice.tsx';
 import { Jobs } from './pages/Jobs.tsx';
+import { Packages } from './pages/Packages.tsx';
 import { Partner } from './pages/Partner.tsx';
 import { Rules } from './pages/Rules.tsx';
 import { Shop } from './pages/Shop.tsx';
@@ -15,7 +16,7 @@ import { Support } from './pages/Support.tsx';
 import { Studio } from './pages/Studio.tsx';
 import { Team } from './pages/Team.tsx';
 
-const NAV: [string, string, IconName][] = [['studio', 'Create', 'megaphone'], ['jobs', 'Jobs', 'pin'], ['shop', 'Prints', 'shirt'], ['partner', 'Partner', 'link'], ['account', 'Me', 'user']];
+const NAV: [string, string, IconName][] = [['packages', 'Create', 'megaphone'], ['jobs', 'Jobs', 'pin'], ['shop', 'Prints', 'shirt'], ['partner', 'Partner', 'link'], ['account', 'Me', 'user']];
 const here = () => location.hash.slice(1) || 'home';
 
 export function App() {
@@ -59,32 +60,34 @@ export function App() {
 
   if (!app) return (
     <main className="wait">
-      <Icon name="flag" size={72} />
+      <Logo size={72} />
       <p>{error || 'Setting up GIBISBIG…'}</p>
       {error && <button className="btn" onClick={load}>Try again</button>}
     </main>
   );
+  const wa = whatsapp(app.settings.company.whatsapp);
   const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : page.startsWith('support-') ? ['support', page.slice(8)] : [page, ''];
   const view: Record<string, React.ReactNode> = {
-    studio: <Studio />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, invoice: <Invoice key={id} id={id} />,
+    studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, invoice: <Invoice key={id} id={id} />,
   };
   return (
     <AppContext.Provider value={app}>
       {DEMO && <DemoBar app={app} />}
       <header className="top">
-        <a className="logo" href="#home"><Icon name="flag" size={34} />GIBISBIG</a>
+        <a className="logo" href="#home"><Logo size={32} />GIBISBIG</a>
         <nav aria-label="Main">
-          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support > 0 && <b className="badge" aria-label="New reply from support">{news.support}</b>}</a>)}
+          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p || (p === 'packages' && ['studio', 'small'].includes(name)) ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support > 0 && <b className="badge" aria-label="New reply from support">{news.support}</b>}</a>)}
         </nav>
-        {['studio', 'small'].includes(name) && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk{news.team > 0 && <b className="badge in" aria-label={`${news.team} waiting for a reply`}>{news.team}</b>}</a> : <a className="btn small" href="#studio">Build a campaign</a>}
+        {['studio', 'small'].includes(name) && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk{news.team > 0 && <b className="badge in" aria-label={`${news.team} waiting for a reply`}>{news.team}</b>}</a> : <a className="btn small" href="#packages">Build a campaign</a>}
       </header>
       {app.settings.notice && <p className="notice">{app.settings.notice}</p>}
       {view[name] ?? <Home />}
       {!['studio', 'small'].includes(name) && <footer className="foot">
-        <p className="logo">GIBISBIG</p>
+        <p className="logo"><Logo size={36} colour="#ff6a00" />GIBISBIG</p>
         <p>Real people. Real streets. Your name, big.</p>
         <p><a href="#rules">How it works, and the rules</a></p>
         <p><a href="#support">Help and support</a></p>
+        {wa && <p><a href={wa} target="_blank" rel="noreferrer">WhatsApp {app.settings.company.whatsapp}</a></p>}
       </footer>}
       {asking && <SignIn onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
       <div aria-live="polite">{note && <p key={note.id} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>

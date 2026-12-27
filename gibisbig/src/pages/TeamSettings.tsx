@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ELECTIONS, ID_TYPES, PLACEHOLDERS, SOLD_LABEL, type Settings } from '../../shared/config.ts';
+import { PACKAGES } from '../../shared/packages.ts';
 import { naira } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Pin } from '../SignIn.tsx';
@@ -8,14 +9,17 @@ import { useAction } from '../ui.tsx';
 type Key = Exclude<keyof Settings, 'confirmed'>;
 const LABEL: Record<string, string> = {
   'prices.shirt': 'Shirt', 'prices.flagSmall': 'Small flag', 'prices.flagBig': 'Big flag', 'prices.posterA2': 'Poster A2', 'prices.posterA1': 'Poster A1', 'prices.posterA0': 'Poster A0', 'prices.bannerPerSqFt': 'Banner, per square foot', 'prices.bannerMinimum': 'Banner, lowest price', 'prices.cap': 'Cap', 'prices.bandana': 'Bandana', 'prices.flyerPack': '500 flyers', 'prices.mug': 'Gift mug', 'prices.mascotCostume': 'Mascot costume hire',
+  'prices.polo': 'Polo shirt', 'prices.hoodie': 'Hoodie', 'prices.tote': 'Tote bag', 'prices.apron': 'Apron', 'prices.fan': 'Hand fan', 'prices.umbrella': 'Umbrella', 'prices.bottle': 'Water bottle', 'prices.stickers': '100 stickers', 'prices.wristbands': '50 wristbands', 'prices.rollup': 'Roll-up stand', 'prices.car': 'Car branding', 'prices.supercar': 'Supercar branding', 'prices.truck': 'Truck branding', 'prices.bus': 'Bus branding',
+  'extras.food': 'Food pack with a drink', 'extras.charity': 'Charity food pack, given out', 'extras.dj': 'Mobile DJ, per hour', 'extras.sax': 'Saxophonist, per hour', 'extras.violin': 'Violinist, per hour', 'extras.band': 'Marching band of 5, per hour', 'extras.bouncer': 'Bouncer in full kit, per hour', 'extras.paint': 'Face and arm paint, per person', 'extras.cake': 'Cake', 'extras.balloons': 'Balloon arch', extrasCostPercent: 'What suppliers cost you, % of price',
   'rates.hold': 'Hold banner, flag or poster', 'rates.wear': 'Wear the shirt', 'rates.talk': 'Talk to customers', 'rates.dance': 'Dance', 'rates.mascot': 'Mascot',
   serviceFeePercent: 'Service fee, % of worker pay', printCostPercent: 'What printing costs you, % of price', referralPercent: 'Partner share, % of profit', 'logistics.lagos': 'Delivery in Lagos', 'logistics.other': 'Delivery in other states',
   'bank.bankName': 'Bank', 'bank.accountName': 'Account name', 'bank.accountNumber': 'Account number', 'solana.address': 'Solana wallet address', 'solana.nairaPerUsdc': 'Naira for 1 USDC',
-  'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
+  'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.whatsapp': 'WhatsApp number', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
   'small.on': 'Sell this package', 'small.price': 'Price, all in', 'small.hours': 'Hours held', 'small.printCost': 'What the banner costs you to make', 'small.lagosOnly': 'Lagos only', 'pass.on': 'Sell this pass', 'pass.price': 'Price', 'pass.days': 'Days before a refund', 'pass.sharePercent': 'Most places passes can take, %',
+  'express.on': 'Charge for late bookings', 'express.percent': 'Express fee, % of the order', 'express.hours': 'When it starts within this many hours',
   'cover.on': 'Charge the no-show cover', 'cover.fee': 'Cover fee for each campaign',
-  ...Object.fromEntries(Object.entries(ID_TYPES).map(([k, v]) => [`ids.${k}`, v])), ...Object.fromEntries(Object.entries(SOLD_LABEL).map(([k, v]) => [`sell.${k}`, v])),
+  ...Object.fromEntries(PACKAGES.map((p) => [`packages.${p.id}`, p.name])), ...Object.fromEntries(Object.entries(ID_TYPES).map(([k, v]) => [`ids.${k}`, v])), ...Object.fromEntries(Object.entries(SOLD_LABEL).map(([k, v]) => [`sell.${k}`, v])),
 };
 const waiting = (s: Settings) => PLACEHOLDERS.filter((p) => !s.confirmed.includes(p));
 
@@ -31,8 +35,11 @@ export function toFix(s: Settings): string[] {
 
 const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) => ReactNode); secret?: boolean }[] = [
   { title: 'Print prices', keys: ['prices'], text: 'In naira. New prices apply from the next invoice.' },
+  { title: 'Music, food, paint and party', keys: ['extras', 'extrasCostPercent'], text: 'The prices customers pay. The last box is how much of that you pay the performers and suppliers, and it is used to work out your profit and the partner share. Bouncers: guarding needs a licence from the NSCDC, so book them through a licensed guard company.' },
+  { title: 'Ready-made packages', keys: ['packages'], text: 'Tick the ones customers can pick. Their prices follow your prices and pay by themselves, so there is nothing to set here.' },
   { title: 'Worker pay per hour', keys: ['rates'], text: 'What each worker receives. Your service fee is added on top.' },
   { title: 'Small business package', keys: ['small'], text: (s) => { const cost = s.rates.hold * s.small.hours + s.small.printCost, left = s.small.price - cost - s.logistics.lagos, far = s.small.price - cost - s.logistics.other; return `One 3 × 2 ft banner and one person at rush hour. With your saved figures, a Lagos package leaves ${naira(left)} after worker pay, the banner and delivery${left > 0 ? `, and ${naira(left - Math.floor((left * s.referralPercent) / 100))} if a partner brought it` : ''}. Outside Lagos it ${far < 0 ? `loses ${naira(-far)}` : `leaves ${naira(far)}`}.`; } },
+  { title: 'Express bookings', keys: ['express'], text: 'Added when a campaign starts soon after it is booked, as its own line on the invoice. It is worked out on everything except the no-show cover, and it counts as profit.' },
   { title: 'No-show cover', keys: ['cover'], text: 'Customers pay this once for each campaign and it is not refunded. If a worker does not come, the first standby worker who takes the place is paid this fee on top of the normal pay. If nobody is needed, you keep it. The small business package includes it, so that price stays the same.' },
   { title: 'Next Job Pass for workers', keys: ['pass'], text: 'Workers pay to be booked on the next job near them. Alerts and joining jobs stay free. Nigeria’s Labour Act controls agencies that charge for finding work, and an international agreement Nigeria has signed says agencies should not charge workers. Get legal advice before you switch this on.' },
   { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent', 'logistics'] },
@@ -46,14 +53,14 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
 ];
 
 export function TeamSettings({ start, onSaved }: { start: Settings; onSaved: (s: Settings) => void }) {
-  return <div className="settings"><p>Each box saves on its own. Invoices already made keep their old prices. Items marked <em className="tag">confirm</em> are starting figures: change them, or press Save to accept them.</p>
+  return <div className="settings"><p>Tap a line to open it. Each one saves on its own. Invoices already made keep their old prices. Items marked <em className="tag">confirm</em> are starting figures: change them, or press Save to accept them.</p>
     {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}</div>;
 }
 
 function Section({ title, keys, text, secret, start, onSaved }: (typeof SECTIONS)[number] & { start: Settings; onSaved: (s: Settings) => void }) {
   const [act, busy] = useAction(); const [pin, setPin] = useState('');
   const [v, setV] = useState<any>(() => structuredClone(Object.fromEntries(keys.map((k) => [k, start[k]]))));
-  const wait = waiting(start);
+  const wait = waiting(start), todo = wait.filter((w) => keys.some((k) => w === k || w.startsWith(`${k}.`))).length;
   const row = (path: string, x: string | number | boolean, put: (n: unknown) => void) => {
     const id = `set-${path}`, name = <span>{LABEL[path]}{wait.includes(path) && <em className="tag">confirm</em>}</span>;
     if (typeof x === 'boolean') return <label className="check" htmlFor={id} key={path}><input id={id} type="checkbox" checked={x} onChange={(e) => put(e.target.checked)} />{name}</label>;
@@ -65,11 +72,11 @@ function Section({ title, keys, text, secret, start, onSaved }: (typeof SECTIONS
       const { settings } = await api('adminSaveSettings', { settings: v, pin });
       setV(structuredClone(Object.fromEntries(keys.map((k) => [k, settings[k]])))); setPin(''); onSaved(settings);
     }, `Saved: ${title}.`); }}>
-      <fieldset><legend>{title}</legend>{text && <p className="full">{typeof text === 'function' ? text(start) : text}</p>}
+      <details><summary>{title}{todo > 0 && <em className="tag">{todo} to confirm</em>}</summary><fieldset aria-label={title}>{text && <p className="full">{typeof text === 'function' ? text(start) : text}</p>}
         {keys.flatMap((k) => (typeof v[k] === 'object' ? Object.entries(v[k]).map(([n, x]) => row(`${k}.${n}`, x as string, (y) => setV({ ...v, [k]: { ...v[k], [n]: y } }))) : [row(k, v[k], (y) => setV({ ...v, [k]: y }))]))}
         {secret && !DEMO && <Pin id={`pin-${keys[0]}`} label="Your own 5 digit code" value={pin} onChange={setPin} />}
         <div className="full"><button className="btn small" disabled={busy}>Save</button></div>
-      </fieldset>
+      </fieldset></details>
     </form>
   );
 }

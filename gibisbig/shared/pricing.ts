@@ -1,5 +1,5 @@
 import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, MAX_PEOPLE, POSTER_SIZES, SOLD_LABEL } from './config.ts';
-import type { CampaignKind, Election, PosterSize, Settings, Sold } from './config.ts';
+import type { CampaignKind, Election, PackageId, PosterSize, Settings, Sold } from './config.ts';
 
 export interface CampaignSpec {
   /** Set for the fixed-price small business package. */
@@ -22,6 +22,26 @@ export interface CampaignSpec {
   caps: boolean;
   bandanas: boolean;
   flyerPacks: number;
+  /** Bought-in extras. `paint` puts brand colours on the face and arms of everyone but mascots. */
+  food: number;
+  djs: number;
+  cakes: number;
+  balloons: number;
+  saxes: number;
+  violins: number;
+  /** Marching bands of five players each. */
+  bands: number;
+  /** Food packs the crew gives away in the area. `food` is for the crew and guests. */
+  charity: number;
+  bouncers: number;
+  /** The customer's own vehicles, branded with the design. */
+  cars: number;
+  supercars: number;
+  trucks: number;
+  buses: number;
+  paint: boolean;
+  /** The ready-made package it started from, for the team's records. It does not change the price. */
+  from?: PackageId;
   hours: number;
   date: string;
   start: string;
@@ -32,18 +52,24 @@ export interface CampaignSpec {
   meeting: string;
 }
 
+/** What a campaign without any extras carries. Fills the gaps in drafts saved before extras existed. */
+export const NO_EXTRAS = { food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
+/** How many food packs one person can be asked to give out. */
+export const PACKS_EACH = 50;
+
 export type Role = 'banner' | 'flag' | 'poster' | 'dance' | 'talk' | 'mascot' | 'wear';
 export const ROLE_LABEL: Record<Role, string> = {
   banner: 'Hold a banner', flag: 'Wave a flag', poster: 'Hold a poster', dance: 'Dance',
   talk: 'Talk to customers', mascot: 'Wear the mascot', wear: 'Wear the shirt',
 };
 
-export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'people' | 'fee' | 'area' | 'cover' }
+export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'extra' | 'people' | 'fee' | 'area' | 'cover' | 'express' }
 export interface Quote {
   lines: Line[];
   roles: { role: Role; count: number; rate: number }[];
   people: number;
   print: number;
+  extras: number;
   labour: number;
   fee: number;
   logistics: number;
@@ -77,11 +103,11 @@ export const posterPrice = (size: PosterSize, set: Settings) => set.prices[`post
 
 function finish(lines: Line[], roles: Quote['roles'], set: Settings): Quote {
   const sum = (g: Line['group']) => lines.filter((l) => l.group === g).reduce((a, l) => a + l.amount, 0);
-  const [print, labour, fee, logistics, cover] = [sum('print'), sum('people'), sum('fee'), sum('area'), sum('cover')];
-  const margin = Math.round((print * (100 - set.printCostPercent)) / 100) + cover, profit = fee + margin;
+  const [print, extras, labour, fee, logistics, cover] = [sum('print'), sum('extra'), sum('people'), sum('fee'), sum('area'), sum('cover')];
+  const margin = Math.round((print * (100 - set.printCostPercent) + extras * (100 - set.extrasCostPercent)) / 100) + cover, profit = fee + margin;
   return {
-    lines, roles, people: roles.reduce((a, r) => a + r.count, 0), print, labour, fee, logistics,
-    total: print + labour + fee + logistics + cover, profit, margin, cover,
+    lines, roles, people: roles.reduce((a, r) => a + r.count, 0), print, extras, labour, fee, logistics,
+    total: print + extras + labour + fee + logistics + cover, profit, margin, cover,
     referral: Math.floor((profit * set.referralPercent) / 100),
   };
 }
@@ -98,7 +124,7 @@ export const RUSH_HOURS = { '07:00': 'Morning rush', '16:00': 'Evening rush' } a
 /** Fills in everything the small business package fixes, whatever was sent. */
 export const smallPackage = (s: CampaignSpec, set: Settings): CampaignSpec => ({
   ...s, pack: 'small', people: 1, banners: 1, bannerW: 3, bannerH: 2, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
-  shirts: false, caps: false, bandanas: false, flyerPacks: 0, hours: set.small.hours, start: Object.hasOwn(RUSH_HOURS, s.start) ? s.start : '07:00',
+  shirts: false, caps: false, bandanas: false, flyerPacks: 0, ...NO_EXTRAS, from: undefined, hours: set.small.hours, start: Object.hasOwn(RUSH_HOURS, s.start) ? s.start : '07:00',
 });
 function quoteSmall(s: CampaignSpec, set: Settings): Quote {
   const { price, hours, printCost } = set.small, labour = set.rates.hold * hours, logistics = s.state && s.state !== 'Lagos' ? set.logistics.other : set.logistics.lagos;
@@ -106,18 +132,31 @@ function quoteSmall(s: CampaignSpec, set: Settings): Quote {
   const margin = price - labour - printCost - logistics, cover = coverFee(set);
   return {
     lines: [{ label: `Small business package: 3 × 2 ft banner and one person for ${hours} hours`, qty: 1, unit: price - cover, amount: price - cover, group: 'area' }, ...coverLine(cover)],
-    roles: [{ role: 'banner', count: 1, rate: set.rates.hold }], people: 1, print: 0, labour, fee: 0, logistics, total: price, profit: margin, margin, cover,
+    roles: [{ role: 'banner', count: 1, rate: set.rates.hold }], people: 1, print: 0, extras: 0, labour, fee: 0, logistics, total: price, profit: margin, margin, cover,
     referral: Math.max(0, Math.floor((margin * set.referralPercent) / 100)),
   };
 }
 export function passQuote({ pass }: Settings): Quote {
   return {
     lines: [{ label: `Next Job Pass, ${pass.days} days`, qty: 1, unit: pass.price, amount: pass.price, group: 'area' }],
-    roles: [], people: 0, print: 0, labour: 0, fee: 0, logistics: 0, total: pass.price, profit: pass.price, margin: pass.price, cover: 0, referral: 0,
+    roles: [], people: 0, print: 0, extras: 0, labour: 0, fee: 0, logistics: 0, total: pass.price, profit: pass.price, margin: pass.price, cover: 0, referral: 0,
   };
 }
 
-export function quoteCampaign(s: CampaignSpec, set: Settings): Quote {
+/** Whether a campaign starts too soon for the normal price. Start times are Nigerian time, which is UTC+1 all year. */
+export const isExpress = (s: Pick<CampaignSpec, 'date' | 'start'>, { express }: Settings, now: number) => express.on && express.percent > 0 && Date.parse(`${s.date}T${s.start}:00+01:00`) - now < express.hours * 3600_000;
+
+/** Give `now` to add the express fee when the campaign is close. Without it, this is the normal price. */
+export function quoteCampaign(s: CampaignSpec, set: Settings, now?: number): Quote {
+  const q = normalQuote(s, set);
+  if (now === undefined || !isExpress(s, set, now)) return q;
+  const { percent, hours } = set.express, fee = Math.round(((q.total - q.cover) * percent) / 10_000) * 100, profit = q.profit + fee;
+  return {
+    ...q, lines: [...q.lines, { label: `Express, starts in under ${hours} hours (${percent}%)`, qty: 1, unit: fee, amount: fee, group: 'express' }],
+    total: q.total + fee, profit, margin: q.margin + fee, referral: Math.max(0, Math.floor((profit * set.referralPercent) / 100)),
+  };
+}
+function normalQuote(s: CampaignSpec, set: Settings): Quote {
   if (s.pack === 'small') return quoteSmall(s, set);
   const lines: Line[] = [];
   const add = (group: Line['group'], label: string, qty: number, unit: number) => {
@@ -133,6 +172,21 @@ export function quoteCampaign(s: CampaignSpec, set: Settings): Quote {
   add('print', 'Printed bandana', s.bandanas ? people - s.mascots : 0, set.prices.bandana);
   add('print', 'Pack of 500 flyers', s.flyerPacks, set.prices.flyerPack);
   add('print', 'Mascot costume hire', s.mascots, set.prices.mascotCostume);
+  add('print', 'Car branding', s.cars, set.prices.car);
+  add('print', 'Supercar branding', s.supercars, set.prices.supercar);
+  add('print', 'Truck branding', s.trucks, set.prices.truck);
+  add('print', 'Bus branding', s.buses, set.prices.bus);
+  const x = set.extras;
+  add('extra', `Mobile DJ with sound, ${s.hours} hours`, s.djs, x.dj * s.hours);
+  add('extra', `Saxophonist, ${s.hours} hours`, s.saxes, x.sax * s.hours);
+  add('extra', `Violinist, ${s.hours} hours`, s.violins, x.violin * s.hours);
+  add('extra', `Marching band of 5, ${s.hours} hours`, s.bands, x.band * s.hours);
+  add('extra', `Bouncer in full kit, ${s.hours} hours`, s.bouncers, x.bouncer * s.hours);
+  add('extra', 'Food pack with a drink', s.food, x.food);
+  add('extra', 'Charity food pack, given out by the crew', s.charity, x.charity);
+  add('extra', 'Celebration cake', s.cakes, x.cake);
+  add('extra', 'Balloon arch and decoration', s.balloons, x.balloons);
+  add('extra', 'Face and arm paint, per person', s.paint ? people - s.mascots : 0, x.paint);
   const rate: Record<Role, number> = {
     banner: set.rates.hold, flag: set.rates.hold, poster: set.rates.hold, wear: set.rates.wear,
     talk: set.rates.talk, dance: set.rates.dance, mascot: set.rates.mascot,
@@ -146,7 +200,7 @@ export function quoteCampaign(s: CampaignSpec, set: Settings): Quote {
   return finish(lines, list, set);
 }
 
-export const PRODUCTS = ['shirt', 'cap', 'bandana', 'flagSmall', 'flagBig', 'poster', 'banner', 'flyer', 'mug'] as const;
+export const PRODUCTS = ['shirt', 'cap', 'bandana', 'flagSmall', 'flagBig', 'poster', 'banner', 'flyer', 'mug', 'polo', 'hoodie', 'tote', 'apron', 'fan', 'umbrella', 'bottle', 'stickers', 'wristbands', 'rollup', 'car', 'supercar', 'truck', 'bus'] as const;
 export type Product = (typeof PRODUCTS)[number];
 export interface CartItem { product: Product; qty: number; w?: number; h?: number; posterSize?: PosterSize }
 
@@ -162,6 +216,20 @@ export function cartLine(i: CartItem, set: Settings): Line {
     banner: [`Banner ${i.w ?? 6} × ${i.h ?? 3} ft`, bannerPrice(i.w ?? 6, i.h ?? 3, set)] as [string, number],
     flyer: ['Pack of 500 flyers', p.flyerPack] as [string, number],
     mug: ['Printed gift mug', p.mug] as [string, number],
+    polo: ['Printed polo shirt', p.polo] as [string, number],
+    hoodie: ['Printed hoodie', p.hoodie] as [string, number],
+    tote: ['Printed tote bag', p.tote] as [string, number],
+    apron: ['Printed apron', p.apron] as [string, number],
+    fan: ['Printed hand fan', p.fan] as [string, number],
+    umbrella: ['Printed umbrella', p.umbrella] as [string, number],
+    bottle: ['Printed water bottle', p.bottle] as [string, number],
+    stickers: ['Pack of 100 stickers', p.stickers] as [string, number],
+    wristbands: ['Pack of 50 wristbands', p.wristbands] as [string, number],
+    rollup: ['Roll-up banner stand', p.rollup] as [string, number],
+    car: ['Car branding', p.car] as [string, number],
+    supercar: ['Supercar branding', p.supercar] as [string, number],
+    truck: ['Truck branding', p.truck] as [string, number],
+    bus: ['Bus branding', p.bus] as [string, number],
   }[i.product];
   return { label, qty: i.qty, unit, amount: unit * i.qty, group: 'print' };
 }
@@ -178,6 +246,7 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   if (!Object.hasOwn(CAMPAIGN_KINDS, s.kind)) return 'Choose who the campaign is for.';
   for (const k of ['people', 'banners', 'flags', 'posters', 'dancers', 'talkers', 'mascots', 'flyerPacks'] as const)
     if (!int(s[k], 0, MAX_PEOPLE)) return 'One of the amounts is not valid.';
+  if (!int(s.food, 0, 2000) || !int(s.djs, 0, 5) || !int(s.cakes, 0, 10) || !int(s.balloons, 0, 10) || !int(s.saxes, 0, 10) || !int(s.violins, 0, 10) || !int(s.bands, 0, 5) || !int(s.charity, 0, 5000) || !int(s.bouncers, 0, 50) || [s.cars, s.supercars, s.trucks, s.buses].some((n) => !int(n, 0, 20))) return 'One of the amounts is not valid.';
   if (!Object.hasOwn(POSTER_SIZES, s.posterSize) || !['small', 'big'].includes(s.flagSize)) return 'Choose a size.';
   if (!int(s.bannerW, 3, 60) || !int(s.bannerH, 2, 20)) return 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.';
   const people = peopleFor(s);
@@ -186,12 +255,13 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
     if (!set.small.on) return 'The small business package is not on sale right now.';
     if (set.small.lagosOnly && s.state && s.state !== 'Lagos') return 'The small business package is for Lagos only for now. Pick an area in Lagos.';
   }
-  const uses: [Sold, unknown][] = [['banner', s.banners], [s.flagSize === 'big' ? 'flagBig' : 'flagSmall', s.flags], ['poster', s.posters], ['mascot', s.mascots], ['shirt', s.shirts], ['cap', s.caps], ['bandana', s.bandanas], ['flyer', s.flyerPacks]];
+  const uses: [Sold, unknown][] = [['banner', s.banners], [s.flagSize === 'big' ? 'flagBig' : 'flagSmall', s.flags], ['poster', s.posters], ['mascot', s.mascots], ['shirt', s.shirts], ['cap', s.caps], ['bandana', s.bandanas], ['flyer', s.flyerPacks], ['food', s.food], ['charity', s.charity], ['dj', s.djs], ['sax', s.saxes], ['violin', s.violins], ['band', s.bands], ['bouncer', s.bouncers], ['car', s.cars], ['supercar', s.supercars], ['truck', s.trucks], ['bus', s.buses], ['cake', s.cakes], ['balloons', s.balloons], ['paint', s.paint]];
   const gone = !s.pack && uses.find(([k, n]) => n && !set.sell[k]);
   if (gone) return `${SOLD_LABEL[gone[0]]} are not available right now. Remove them to continue.`;
   const { minHours, maxHours, maxPeople } = set.limits;
   if (people > maxPeople) return `One campaign can have up to ${maxPeople} people. Contact us for more.`;
   if (!s.pack && !int(s.hours, minHours, maxHours)) return `Campaigns run for ${minHours} to ${maxHours} hours.`;
+  if (s.charity > people * PACKS_EACH) return `Add more people to give out the food: at least 1 for every ${PACKS_EACH} packs, so ${Math.ceil(s.charity / PACKS_EACH)} for ${s.charity} packs.`;
   if (!s.state || !s.area || typeof s.lat !== 'number' || typeof s.lng !== 'number') return 'Pick your campaign area on the map.';
   if (typeof s.meeting !== 'string' || s.meeting.length > 200) return 'Keep the meeting point under 200 letters.';
   if (!isDate(s.date) || s.date <= today) return 'Choose a date from tomorrow onwards.';
@@ -201,6 +271,9 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
     const polling = set.elections[s.election], last = lastCampaignDay(polling);
     if (s.date > last && s.date <= polling) return `The law ends campaigning 24 hours before polling day (${polling}). Choose ${last} or earlier.`;
     if (s.mascots > 0) return 'Masquerades are not allowed in political campaigns, so mascots are switched off. Remove the mascot to continue.';
+    if (s.bouncers > 0) return 'Bouncers cannot be booked for a political campaign. The Electoral Act restricts using security groups at campaigns. Remove the bouncers to continue.';
+    if (s.charity > 0) return 'Food cannot be given to the public at a political campaign, because it can count as buying votes. Remove the charity food packs to continue.';
+    if (s.food > people) return `At a political campaign, food packs are only for your crew: ${people} at most. Giving food to voters can count as bribery.`;
   }
   return null;
 }

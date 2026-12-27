@@ -23,7 +23,7 @@ const store = async (mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
     open.onsuccess = () => { const r = run(open.result.transaction('db', mode).objectStore('db')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); };
   } catch { ok(null); }
 });
-const SAVE = 'v4';
+const SAVE = 'v5';
 
 async function open(): Promise<Ctx> {
   const saved = await store('readonly', (s) => s.get(SAVE));
@@ -48,7 +48,7 @@ async function seed(c: Ctx) {
   const day = (n: number) => new Date(Date.now() + 3600_000 + n * 86400_000).toISOString().slice(0, 10);
   const base: CampaignSpec = {
     title: '', kind: 'business', people: 0, banners: 0, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
-    shirts: true, caps: false, bandanas: false, flyerPacks: 0, hours: 4, date: day(3), start: '09:00', area: '', state: 'Lagos', lat: 0, lng: 0, meeting: 'Meet the supervisor at the main gate.',
+    shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: day(3), start: '09:00', area: '', state: 'Lagos', lat: 0, lng: 0, meeting: 'Meet the supervisor at the main gate.',
   };
   const jobs: [Partial<CampaignSpec>, Partial<Design>, Place][] = [
     [{ title: 'Suya Express', banners: 1, dancers: 2, flags: 2, area: 'Ikeja', lat: 6.605, lng: 3.35, date: day(3) }, { line: 'Now open in Ikeja', bg: '#ff2e7e', ink: '#ffffff' }, 'junction'],
@@ -63,6 +63,16 @@ async function seed(c: Ctx) {
     const { id } = await hirer('createCampaign', { spec: s, design: d, thumb: await snapshot(s, d, place) });
     await team('adminConfirmPayment', { id });
   }
+  // One finished campaign, so the photos and the review have something to show.
+  const s = { ...base, title: 'Sample Bakery', banners: 1, dancers: 1, djs: 1, balloons: 1, area: 'Ikeja', lat: 6.6, lng: 3.35, date: day(1) }, d: Design = { name: s.title, line: 'Now open!', bg: '#ffc800', ink: '#241037', art: {} };
+  const photo = await snapshot(s, d, 'market'), { id } = await hirer('createCampaign', { spec: s, design: d, thumb: photo });
+  await team('adminConfirmPayment', { id });
+  await worker('takeJob', { id, role: 'dance' });
+  await worker('checkIn', { slot: (await worker('myWork', {})).find((w: any) => w.order_id === id).id });
+  await worker('addPhoto', { id, photo, lat: 6.61, lng: 3.35 });
+  await hirer('completeCampaign', { id });
+  await hirer('saveReview', { id, stars: 5, words: 'This is a sample review.', share: true });
+  await team('adminShowReview', { id, show: true });
 }
 
 const ready = () => (ctx ??= open());
