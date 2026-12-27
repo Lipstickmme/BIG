@@ -8,8 +8,8 @@ export interface Db {
   batch(stmts: [string, unknown[]][]): Promise<void>;
 }
 
-/** Change this whenever SCHEMA changes, so servers know to apply it. Add columns with `alter table` once there is double precision data. */
-export const SCHEMA_VERSION = '1';
+/** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
+export const SCHEMA_VERSION = '2';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -43,6 +43,8 @@ create index if not exists orders_status on orders(status, date);
 create table if not exists slots(
   id text primary key, order_id text not null references orders(id), role text not null, pay integer not null,
   worker_id text references users(id), status text not null check(status in ('open','taken','checked_in','approved','no_show','paid')),
+  -- extra is paid on top of pay, from the no-show cover fee. covered=1 is a no-show whose place was given to a standby worker.
+  extra integer not null default 0, covered integer not null default 0,
   taken_at text, checked_in_at text, paid_at text);
 create index if not exists slots_order on slots(order_id, status);
 create unique index if not exists slots_one_per_worker on slots(order_id, worker_id) where worker_id is not null;

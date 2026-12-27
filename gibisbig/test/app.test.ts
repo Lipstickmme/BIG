@@ -51,7 +51,7 @@ test('owner prices: shirt 8k, flags 13k and 14k, posters from 20k', () => {
   assert.equal(DEFAULT_SETTINGS.prices.flagBig, 14000);
   assert.equal(DEFAULT_SETTINGS.prices.posterA2, 20000);
   assert.equal(q.people, 4);
-  assert.equal(q.total, q.print + q.labour + q.fee + q.logistics);
+  assert.equal(q.total, q.print + q.labour + q.fee + q.logistics + q.cover);
   assert.equal(q.referral, Math.floor(q.profit * 0.4));
 });
 
@@ -105,7 +105,7 @@ test('full journey: invoice, funding, work, verification before pay, refund and 
   const o = await boss.ok('order', { id });
   assert.equal(o.refund_due, 3 * 1500 * 4 * 1.2, 'three empty places are refunded with their fee');
   const { earnings, people } = await partner.ok('partner');
-  const profit = 1500 * 4 * 0.2 + o.quote.print * 0.4;
+  const profit = 1500 * 4 * 0.2 + o.quote.print * 0.4 + 2000;
   assert.equal(people, 1);
   assert.equal(earnings[0].amount, Math.floor(profit * 0.4));
 });
@@ -264,8 +264,8 @@ test('small business package: 25,000 all in, one person, rush hour, Lagos', asyn
   assert.equal((await partner.ok('partner')).earnings[0].amount, margin * 0.4);
   const empty = (await boss.ok('createCampaign', { spec: { ...sent, date: '2027-03-03' } })).id; await team.ok('adminConfirmPayment', { id: empty });
   clock = new Date('2027-03-03T18:00:00Z'); await boss.ok('completeCampaign', { id: empty });
-  assert.equal((await boss.ok('order', { id: empty })).refund_due, 25000, 'nobody came, so all of it goes back');
-  assert.equal((await team.ok('adminMoney'))[0].profit, margin - 13000);
+  assert.equal((await boss.ok('order', { id: empty })).refund_due, 23000, 'nobody came, so all but the cover fee goes back');
+  assert.equal((await team.ok('adminMoney'))[0].profit, margin - 11000);
 });
 
 test('next job pass: books the next nearby job in turn, comes back if the job falls through, refunds if none comes', async () => {
@@ -334,4 +334,52 @@ test('support: a private conversation that both sides can answer and close', asy
   assert.equal((await a.ok('news')).support, 0);
   await team.ok('closeTicket', { id }); await a.ok('reply', { id, body: 'It has not come' });
   assert.equal((await a.ok('ticket', { id })).status, 'open');
+});
+
+test('no-show cover: its own line, a standby worker is paid the fee, and hours nobody worked are refunded', async () => {
+  const sent: string[] = [];
+  const { person, team } = await world({ push: { publicKey: async () => 'k', send: async (to, m) => { sent.push(m.title); return []; } } });
+  const [boss, a, b, c, near] = Array.from({ length: 5 }, person);
+  for (const [i, p] of [boss, a, b, c, near].entries()) await p.join(`0803000007${i}`);
+  const { id } = await boss.ok('createCampaign', { spec: { ...spec, banners: 0, flags: 3, people: 3 } });
+  const o = await boss.ok('order', { id });
+  assert.deepEqual(o.quote.lines.filter((l: any) => l.group === 'cover').map((l: any) => l.amount), [2000]);
+  await team.ok('adminConfirmPayment', { id });
+  await a.ok('takeJob', { id, role: 'flag' }); await b.ok('takeJob', { id, role: 'flag' }); await c.ok('takeJob', { id, role: 'flag' });
+  await near.ok('saveAlerts', { km: 10, area: 'Ikeja', lat: 6.6, lng: 3.35 });
+  await near.ok('savePhone', { endpoint: 'https://fcm.googleapis.com/fcm/send/n', p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) });
+  const slotOf = async (p: typeof a) => (await p.ok('myWork'))[0].id;
+  const [sa, sb, sc] = [await slotOf(a), await slotOf(b), await slotOf(c)];
+  clock = new Date('2027-03-02T07:30:00Z');
+  assert.equal((await boss.raw('sendStandby', { slot: sb })).status, 400, 'not before the start, 9:00 in Lagos');
+  clock = new Date('2027-03-02T08:20:00Z');
+  await a.ok('checkIn', { slot: sa });
+  assert.equal((await near.raw('sendStandby', { slot: sb })).status, 404);
+  await boss.ok('sendStandby', { slot: sb });
+  assert.equal((await boss.raw('sendStandby', { slot: sa })).status, 409, 'someone who is here cannot be replaced');
+  assert.deepEqual(sent, ['Needed now: Mama Put Kitchen']);
+  assert.equal((await b.raw('takeJob', { id, role: 'flag' })).status, 409, 'the absent worker cannot take it back');
+  // They arrive late: the place goes back to them. Then it happens again with someone else.
+  await boss.ok('setPresent', { slot: sb, present: true });
+  assert.equal((await near.ok('jobs')).length, 0);
+  await boss.ok('sendStandby', { slot: sc });
+  assert.deepEqual((await near.ok('jobs'))[0].roles, [{ role: 'flag', pay: 8000, open: 1 }]);
+  await near.ok('takeJob', { id, role: 'flag' });
+  assert.equal((await boss.raw('setPresent', { slot: sc, present: true })).status, 409);
+  await near.ok('checkIn', { slot: await slotOf(near) });
+  await boss.ok('completeCampaign', { id });
+  const done = await boss.ok('order', { id });
+  assert.equal(done.refund_due, 0, 'every place was filled');
+  assert.deepEqual((await team.ok('adminOverview')).payouts.map((p: any) => p.pay).sort(), [6000, 6000, 8000]);
+  assert.equal((await team.ok('adminMoney'))[0].profit, o.quote.profit - 2000);
+
+  // Nobody answers: that worker's pay and fee go back, the cover does not.
+  const { id: two } = await boss.ok('createCampaign', { spec: { ...spec, banners: 0, flags: 1, people: 1, date: '2027-03-03' } });
+  await team.ok('adminConfirmPayment', { id: two }); await a.ok('takeJob', { id: two, role: 'flag' });
+  clock = new Date('2027-03-03T09:00:00Z');
+  const slot = (await a.ok('myWork')).find((w: any) => w.order_id === two).id;
+  await boss.ok('sendStandby', { slot }); await boss.ok('completeCampaign', { id: two });
+  assert.equal((await boss.ok('order', { id: two })).refund_due, 6000 * 1.2, 'the place is refunded once');
+  await team.ok('adminSaveSettings', { settings: { cover: { on: false } } });
+  assert.equal((await boss.ok('order', { id: (await boss.ok('createCampaign', { spec: { ...spec, date: '2027-03-09' } })).id })).quote.cover, 0);
 });

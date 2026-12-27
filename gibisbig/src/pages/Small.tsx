@@ -35,7 +35,7 @@ export function Small() {
       <div className="studio-panel">
         <h1>Small business package</h1>
         <p className="price-tag">{naira(small.price)} <span>all in</span></p>
-        <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {small.hours} hours</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li></ul>
+        <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {small.hours} hours</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li>{settings.cover.on && <li>If your person does not come, we look for a standby</li>}</ul>
         <section>
           <h2>Your name on it</h2>
           <label className="field" htmlFor="m-name">Business name<input id="m-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>

@@ -14,6 +14,7 @@ const LABEL: Record<string, string> = {
   'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
   'small.on': 'Sell this package', 'small.price': 'Price, all in', 'small.hours': 'Hours held', 'small.printCost': 'What the banner costs you to make', 'small.lagosOnly': 'Lagos only', 'pass.on': 'Sell this pass', 'pass.price': 'Price', 'pass.days': 'Days before a refund', 'pass.sharePercent': 'Most places passes can take, %',
+  'cover.on': 'Charge the no-show cover', 'cover.fee': 'Cover fee for each campaign',
   ...Object.fromEntries(Object.entries(ID_TYPES).map(([k, v]) => [`ids.${k}`, v])), ...Object.fromEntries(Object.entries(SOLD_LABEL).map(([k, v]) => [`sell.${k}`, v])),
 };
 const waiting = (s: Settings) => PLACEHOLDERS.filter((p) => !s.confirmed.includes(p));
@@ -32,6 +33,7 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
   { title: 'Print prices', keys: ['prices'], text: 'In naira. New prices apply from the next invoice.' },
   { title: 'Worker pay per hour', keys: ['rates'], text: 'What each worker receives. Your service fee is added on top.' },
   { title: 'Small business package', keys: ['small'], text: (s) => { const cost = s.rates.hold * s.small.hours + s.small.printCost, left = s.small.price - cost - s.logistics.lagos, far = s.small.price - cost - s.logistics.other; return `One 3 × 2 ft banner and one person at rush hour. With your saved figures, a Lagos package leaves ${naira(left)} after worker pay, the banner and delivery${left > 0 ? `, and ${naira(left - Math.floor((left * s.referralPercent) / 100))} if a partner brought it` : ''}. Outside Lagos it ${far < 0 ? `loses ${naira(-far)}` : `leaves ${naira(far)}`}.`; } },
+  { title: 'No-show cover', keys: ['cover'], text: 'Customers pay this once for each campaign and it is not refunded. If a worker does not come, the first standby worker who takes the place is paid this fee on top of the normal pay. If nobody is needed, you keep it. The small business package includes it, so that price stays the same.' },
   { title: 'Next Job Pass for workers', keys: ['pass'], text: 'Workers pay to be booked on the next job near them. Alerts and joining jobs stay free. Nigeria’s Labour Act controls agencies that charge for finding work, and an international agreement Nigeria has signed says agencies should not charge workers. Get legal advice before you switch this on.' },
   { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent', 'logistics'] },
   { title: 'Bank account customers pay into', keys: ['bank'], secret: true },
