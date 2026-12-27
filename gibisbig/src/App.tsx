@@ -128,6 +128,7 @@ export function App() {
         <p><a href="#rules">How it works, and the rules</a></p>
         <p><a href="#support">Help and support</a></p>
         {wa && <p><a href={wa} target="_blank" rel="noreferrer">Chat with us on WhatsApp</a></p>}
+        <p className="small">Built by Underblock Software</p>
       </footer>}
       {asking && <SignIn team={name === 'team'} onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
       <div aria-live="polite">{note && <p key={note.id} popover="manual" ref={float} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>
