@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '5';
+export const SCHEMA_VERSION = '6';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -41,7 +41,9 @@ create table if not exists orders(
   pay_method text check(pay_method in ('bank','solana')), pay_usdc double precision, pay_ref text unique, cancel_reason text,
   refund_due integer not null default 0, refunded_at text,
   -- When the customer said the content creator may post. Adverts need approval from the regulator first.
-  post_ok text);
+  post_ok text,
+  -- USDC only: the amount, rate and wallet promised to the customer until a set time, and where a refund goes.
+  pay_quote text, refund_to text);
 create index if not exists orders_owner on orders(owner_id);
 create index if not exists orders_status on orders(status, date);
 create table if not exists slots(

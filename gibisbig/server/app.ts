@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
-import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
+import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -119,7 +119,20 @@ async function numberSafe<T>(make: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) try { return await make(); } catch (e) { if (i > 5 || !/unique/i.test(String((e as Error).message))) throw e; }
 }
 
-const parse = (o: Row): Row => ({ ...o, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
+const parse = (o: Row): Row => ({ ...o, pay_quote: o.pay_quote ? JSON.parse(o.pay_quote) : null, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
+
+/** The USDC amount on an unpaid invoice. It stays the same for a day, unless the team changes its wallet. */
+async function holdUsdc(c: Call, o: Row): Promise<UsdcQuote | null> {
+  const old: UsdcQuote | null = o.pay_quote ? JSON.parse(o.pay_quote) : null, set = await getSettings(c.db, c.today), usdc = usdcFor(o.total, set);
+  if (old && old.until > c.now && (!usdc || old.to === set.solana.address)) return usdc ? old : null;
+  if (!usdc) return null;
+  const quote: UsdcQuote = { usdc, rate: set.solana.nairaPerUsdc, to: set.solana.address, until: new Date(Date.parse(c.now) + USDC_HOLD_HOURS * 3600_000).toISOString() };
+  // Two open pages must not promise two amounts, so only the first one is kept.
+  const n = await c.db.run(`update orders set pay_quote=? where id=? and status='awaiting_payment' and coalesce(pay_quote,'')=?`, [JSON.stringify(quote), o.id, o.pay_quote ?? '']);
+  if (n === 1) return quote;
+  const [now] = await c.db.all('select pay_quote from orders where id=?', [o.id]);
+  return now?.pay_quote ? JSON.parse(now.pay_quote) : null;
+}
 
 interface StoredQuote extends Quote { terms: { service: number; printCost: number; referral: number } }
 const withTerms = (q: Quote, s: Settings): StoredQuote =>
@@ -436,7 +449,8 @@ const ops: Record<string, Handler> = {
   },
 
   async order(c) {
-    const o = parse(await orderFor(c));
+    const row = await orderFor(c), o = parse(row);
+    if (o.status === 'awaiting_payment' && o.owner_id === c.user!.id) o.pay_quote = await holdUsdc(c, row);
     const [owner] = await c.db.all('select name,phone from users where id=?', [o.owner_id]);
     const crew = await c.db.all(
       `select s.id,s.role,s.pay+s.extra pay,s.status,s.covered,s.extra,s.post,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
@@ -448,16 +462,30 @@ const ops: Record<string, Handler> = {
 
   async sentPayment(c) {
     const o = await orderFor(c); const solana = c.body.method === 'solana';
-    const usdc = solana ? usdcFor(o.total, await getSettings(c.db, c.today)) : null, ref = solana ? findSignature(str(c.body.ref, 300)) : null;
+    // What the customer was last shown is what they sent, even when the day ran out or the team changed something meanwhile.
+    const quote: UsdcQuote | null = solana ? (o.pay_quote ? JSON.parse(o.pay_quote) : await holdUsdc(c, o)) : null, ref = solana ? findSignature(str(c.body.ref, 300)) : null;
     if (solana) {
-      need(usdc, 'Solana payment is not available right now. Please pay by bank transfer.');
+      need(quote, 'USDC payment is not available right now. Contact us before you send anything.');
       need(ref, 'Paste the transaction signature or link from your wallet.');
       need(!(await c.db.all('select 1 from orders where pay_ref=? and id<>?', [ref, o.id])).length, 'That transaction was already used for another invoice.', 409);
     }
-    const n = await c.db.run(`update orders set status='payment_sent', sent_at=?, pay_method=?, pay_usdc=?, pay_ref=? where id=? and status='awaiting_payment'`,
-      [c.now, solana ? 'solana' : 'bank', usdc, ref, o.id]);
+    const n = await c.db.run(`update orders set status='payment_sent', sent_at=?, pay_method=?, pay_usdc=?, pay_ref=? where id=? and (status='awaiting_payment' or (status='payment_sent' and pay_method='solana' and ?=1))`,
+      [c.now, solana ? 'solana' : 'bank', quote?.usdc ?? null, ref, o.id, solana ? 1 : 0]);
     need(n === 1, 'This invoice has already moved on. Refresh to see it.', 409);
     await tellTeam(c, { title: `Payment to check: GB-${o.number}, ${naira(o.total)}`, body: `${c.user!.name} says the ${solana ? 'USDC' : 'bank transfer'} for “${o.title}” is sent. Check that the money arrived, then confirm it.`, url: `/#invoice-${o.id}`, open: 'Open the invoice', key: `sent/${o.id}` });
+    return {};
+  },
+
+  /** Where a USDC customer wants their refund. Never guessed from the payment: an exchange may have sent it from a shared wallet. */
+  async saveRefundWallet(c) {
+    const o = await orderFor(c), to = str(c.body.address, 100);
+    need(o.owner_id === user(c).id, 'Only the customer can choose where their refund goes.', 403);
+    need(o.pay_method === 'solana' && o.refund_due > 0 && !o.refunded_at, 'There is no USDC refund waiting on this invoice.', 409);
+    need(isAddress(to), 'That is not a Solana wallet address. Copy it again from your wallet.');
+    need(to !== (o.pay_quote && JSON.parse(o.pay_quote).to) && to !== (await getSettings(c.db, c.today)).solana.address, 'That is our own wallet. Paste the address of yours.');
+    await confirmPin(c, c.body.pin);
+    const n = await c.db.run('update orders set refund_to=? where id=? and refund_due>0 and refunded_at is null', [to, o.id]);
+    need(n === 1, 'That refund was already sent.', 409);
     return {};
   },
 
@@ -905,7 +933,7 @@ const ops: Record<string, Handler> = {
     return {
       settings: await getSettings(c.db, c.today),
       totals: t,
-      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
+      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,o.pay_quote,o.refund_to,o.created_at,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
         order by case o.status when 'payment_sent' then 0 when 'awaiting_payment' then 1 else 2 end, o.number desc limit 200`),
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
@@ -936,9 +964,12 @@ const ops: Record<string, Handler> = {
 
   async adminConfirmPayment(c) {
     const a = admin(c); const id = str(c.body.id, 40);
-    const { pass } = await getSettings(c.db, c.today), until = new Date(Date.parse(c.today) + pass.days * 86400_000).toISOString().slice(0, 10);
-    const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,'bank'), pass_at=case when type='pass' then ? end, pass_until=case when type='pass' then ? end
-      where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, c.now, until, id]);
+    const { pass, bank } = await getSettings(c.db, c.today), until = new Date(Date.parse(c.today) + pass.days * 86400_000).toISOString().slice(0, 10);
+    // Money the team saw before the customer said anything can only have been USDC when there is no bank account to pay into.
+    const [unpaid] = await c.db.all('select pay_quote from orders where id=? and pay_method is null', [id]);
+    const noBank: UsdcQuote | null = !bank.accountNumber && unpaid?.pay_quote ? JSON.parse(unpaid.pay_quote) : null;
+    const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,?), pay_usdc=coalesce(pay_usdc,?), pass_at=case when type='pass' then ? end, pass_until=case when type='pass' then ? end
+      where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, noBank ? 'solana' : 'bank', noBank ? noBank.usdc : null, c.now, until, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
     await c.db.batch([audit(a.id, 'confirm-payment', id, c.now)]);
     const [o] = await c.db.all('select owner_id,number,title,total,type,date from orders where id=?', [id]);
@@ -995,6 +1026,7 @@ const ops: Record<string, Handler> = {
 
   async adminRefund(c) {
     const a = admin(c); const id = str(c.body.id, 40);
+    need(!(await c.db.all(`select 1 from orders where id=? and pay_method='solana' and refund_to is null`, [id])).length, 'The customer has not said which wallet to refund yet. They can add it on their invoice.', 409);
     const n = await c.db.run(`update orders set refunded_at=? where id=? and refund_due>0 and refunded_at is null`, [c.now, id]);
     need(n === 1, 'That refund was already recorded.', 409);
     await c.db.batch([audit(a.id, 'refund', id, c.now)]);
@@ -1089,7 +1121,7 @@ const ops: Record<string, Handler> = {
        where id=? and status in ('awaiting_payment','payment_sent','funded') and not exists(select 1 from slots where order_id=orders.id and status='checked_in')`, [reason, o.id]);
     need(n === 1, 'That order can no longer be cancelled.', 409);
     await c.db.batch([audit(a.id, 'cancel', o.id, c.now)]);
-    await important(c, 'u.id=?', [o.owner_id], { title: `Cancelled: ${o.title}`, body: `We had to cancel GB-${o.number}. ${reason}${/[.!?]$/.test(reason) ? '' : '.'}${o.status === 'funded' ? ` ${naira(o.total)} will be refunded to you.` : ''}`, url: `/#invoice-${o.id}`, open: 'See your invoice', key: `cancel/${o.id}` });
+    await important(c, 'u.id=?', [o.owner_id], { title: `Cancelled: ${o.title}`, body: `We had to cancel GB-${o.number}. ${reason}${/[.!?]$/.test(reason) ? '' : '.'}${o.status === 'funded' ? ` ${naira(o.total)} will be refunded to you.${o.pay_method === 'solana' ? ' It goes back in USDC, so open your invoice and tell us which wallet to send it to.' : ''}` : ''}`, url: `/#invoice-${o.id}`, open: 'See your invoice', key: `cancel/${o.id}` });
     await important(c, `u.id in (select worker_id from slots where order_id=? and status='taken')`, [o.id], { title: `Job cancelled: ${o.title}`, body: `This job on ${o.date} is cancelled, so please do not go. There are other jobs on the map.`, url: '/#jobs', open: 'Find another job', key: `cancel-crew/${o.id}` });
     return {};
   },

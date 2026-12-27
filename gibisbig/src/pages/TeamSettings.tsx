@@ -32,8 +32,8 @@ const waiting = (s: Settings) => PLACEHOLDERS.filter((p) => !s.confirmed.include
 export function toFix(s: Settings): string[] {
   const left = waiting(s).filter((p) => !/^(bank|company)\./.test(p)).length;
   return [
-    !s.bank.accountNumber && !s.solana.address && 'Add your bank account. Invoices tell customers not to pay until you do.',
-    !s.company.phone && !s.company.email && 'Add a phone number or email, so customers can reach you.',
+    !s.bank.accountNumber && !s.solana.address && 'Add your bank account or a USDC wallet. Invoices tell customers not to pay until you do.',
+    !s.company.phone && !s.company.email && !s.company.whatsapp && 'Add a WhatsApp link, phone number or email, so customers can reach you.',
     left > 0 && `Check ${left} starting ${left === 1 ? 'price' : 'prices and rates'} marked “confirm”.`,
   ].filter((x): x is string => !!x);
 }
@@ -58,8 +58,8 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
     return `The starting price covers one person and one parcel, then it goes up as the order grows. A banner, a flag, a mascot suit or a pack of flyers is one parcel. Shirts, caps, posters and food travel ten to a parcel. With your saved figures, delivery in Lagos is ${like(1, 1)} for 1 person and 1 banner, ${like(5, 4)} for 5 people and 4 parcels, and ${like(30, 15)} for 30 people and 15 parcels. It counts as a cost, not profit.`;
   } },
   { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent'] },
-  { title: 'Bank account customers pay into', keys: ['bank'], secret: true },
-  { title: 'Pay with USDC on Solana', keys: ['solana'], secret: true, text: <>Customers see this choice once both boxes are filled. Clear the address to switch it off. Update the rate often, because it sets how much USDC they send. Only paste the public address here, never your secret phrase. Under Central Bank rules in force since November 2026, dollar stablecoins may not be used to price or settle naira bills in Nigeria unless the law allows it, so get legal advice before you switch this on.</> },
+  { title: 'Bank account customers pay into', keys: ['bank'], text: 'Invoices show bank transfer once all three boxes are filled.', secret: true },
+  { title: 'Pay with USDC on Solana', keys: ['solana'], secret: true, text: <>Customers see this choice once both boxes are filled. With no bank account saved, it is the only way to pay. Clear the address to switch it off. Update the rate often, because it sets how much USDC they send. Each invoice keeps its amount for 24 hours, so a new rate only changes the ones opened after that. Only paste the public address here, never your secret phrase. Under Central Bank rules in force since November 2026, dollar stablecoins may not be used to price or settle naira bills in Nigeria unless the law allows it, so get legal advice before you switch this on.</> },
   { title: 'Invoice letterhead and contact', keys: ['company'] },
   { title: 'Open or closed', keys: ['open', 'notice'] },
   { title: 'What is on sale', keys: ['sell'] },

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ID_TYPES } from '../../shared/config.ts';
-import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
+import { naira, ROLE_LABEL, usdcBack, type Role } from '../../shared/pricing.ts';
 import { txLink } from '../../shared/solana.ts';
 import { canPush, turnOnPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
@@ -28,7 +28,7 @@ export function Team() {
   if (!app.user.is_admin) return <main className="page"><h1>Team desk</h1><p className="empty">This page is for the GIBISBIG team.</p></main>;
   if (!d) return <main className="page"><Loading text="Opening the desk…" error={failed} retry={open} /></main>;
   const does: Does = (op, body, msg) => act(async () => { await api(op, body); await load(); }, msg);
-  const fixes = toFix(d.settings);
+  const fixes = toFix(d.settings), owed = [...d.payouts.map((p: any) => p.pay), ...d.referrals.map((p: any) => p.amount)].reduce((a, b) => a + b, 0);
   return (
     <main className="page team">
       <h1>Team desk</h1>
@@ -40,11 +40,11 @@ export function Team() {
         <h2>Payments and orders</h2>
         {!d.orders.length && <p className="empty">No open orders.</p>}
         <ul className="rows">{d.orders.map((o: any) => (
-          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${o.pay_usdc} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? 'the wallet they paid from' : bank(o)}</span>}<em>{o.status === 'awaiting_payment' ? 'Waiting for transfer' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
+          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${o.pay_usdc.toFixed(2)} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? o.refund_to ? <>{usdcBack(o).toFixed(2)} USDC on Solana to <span className="wallet">{o.refund_to}</span></> : `${usdcBack(o).toFixed(2)} USDC. Waiting for the customer to add their wallet` : bank(o)}</span>}{o.status === 'payment_sent' && o.pay_method === 'solana' && <span>Tap Check payment first. It must say Success, be from {niceDate(o.created_at.slice(0, 10))} or later, and show {o.pay_usdc.toFixed(2)} USDC or more going to <span className="wallet">{JSON.parse(o.pay_quote ?? 'null')?.to ?? 'your wallet'}</span></span>}<em>{o.status === 'awaiting_payment' ? 'Waiting for payment' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
             <div className="btns"><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a>{o.pay_ref && <a className="btn small ghost" href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">Check payment</a>}
               {['awaiting_payment', 'payment_sent'].includes(o.status) && <button className="btn small" disabled={busy} onClick={() => does('adminConfirmPayment', { id: o.id }, 'Payment confirmed. It is live.')}>Money received</button>}
               {o.status === 'funded' && o.type === 'shop' && <button className="btn small" disabled={busy} onClick={() => does('adminComplete', { id: o.id }, 'Marked as delivered.')}>Delivered</button>}
-              {o.refund_due > 0 && !o.refunded_at && <button className="btn small" disabled={busy} onClick={() => does('adminRefund', { id: o.id }, 'Refund recorded.')}>Refunded {naira(o.refund_due)}</button>}
+              {o.refund_due > 0 && !o.refunded_at && <button className="btn small" disabled={busy || (o.pay_method === 'solana' && !o.refund_to)} onClick={() => does('adminRefund', { id: o.id }, 'Refund recorded.')}>Refunded {o.pay_method === 'solana' ? `${usdcBack(o).toFixed(2)} USDC` : naira(o.refund_due)}</button>}
               {!['completed', 'cancelled'].includes(o.status) && <button className="text" onClick={() => setStop(o)}>Cancel order</button>}</div></li>
         ))}</ul>
 
@@ -60,6 +60,7 @@ export function Team() {
         ))}</ul>
 
         <h2>Pay workers</h2>
+        {owed > 0 && !d.settings.bank.accountNumber && d.settings.solana.nairaPerUsdc > 0 && <p className="note">Workers and partners are paid in naira. You owe {naira(owed)} now, about {Math.ceil(owed / d.settings.solana.nairaPerUsdc)} USDC at your rate. Sell that much USDC for naira first, then send each person a bank transfer.</p>}
         {!d.payouts.length && <p className="empty">No one is owed.</p>}
         <ul className="rows">{d.payouts.map((p: any) => (
           <li key={p.id}><div><strong>{p.name} · {naira(p.pay)}</strong><span>GB-{p.number} {p.title}, {ROLE_LABEL[p.role as Role]}</span><span>{bank(p)}</span>{p.post && <span><a href={p.post} target="_blank" rel="noreferrer">Watch their video</a></span>}{!!p.unposted && <em>{p.post_ok ? 'No video link yet' : 'Waiting for the customer to say yes to posting'}</em>}{p.verified !== 'approved' && <em>ID not verified yet</em>}</div><button className="btn small" disabled={busy || p.verified !== 'approved' || !p.account_number || !!p.unposted} onClick={() => does('adminPayWorker', { slot: p.id }, 'Marked as paid.')}>I have paid</button></li>

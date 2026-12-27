@@ -316,6 +316,13 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   return null;
 }
 
+/** What a customer was promised: this much USDC, at this rate, to this wallet, until this time. */
+export interface UsdcQuote { usdc: number; rate: number; to: string; until: string }
+/** How long an amount in USDC stands, so that a customer has time to buy some first. */
+export const USDC_HOLD_HOURS = 24;
+/** A refund goes back in USDC, as the same share of what was sent. A later change of rate makes no difference. */
+export const usdcBack = (o: { pay_usdc: number; refund_due: number; total: number }) => Math.round((o.pay_usdc * o.refund_due * 100) / o.total) / 100;
+
 /** What an invoice comes to in USDC, rounded up to the cent. Null when paying by Solana is switched off. */
 export const usdcFor = (total: number, { solana }: Settings) => (solana.address && solana.nairaPerUsdc > 0 ? Math.ceil((total * 100) / solana.nairaPerUsdc) / 100 : null);
 

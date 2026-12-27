@@ -1,14 +1,15 @@
 import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'react';
 import { payLink, txLink } from '../../shared/solana.ts';
-import { isOver, naira, ROLE_LABEL, RUSH_HOURS, rushLabel, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
+import { isOver, naira, ROLE_LABEL, RUSH_HOURS, rushLabel, usdcBack, type Line, type Role, type UsdcQuote } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { EmailCard } from '../Emails.tsx';
 import { Icon, Logo } from '../icons.tsx';
+import { Pin } from '../SignIn.tsx';
 import { NewTicket } from './Support.tsx';
 import { bookAgain, Chips, copy, niceDate, Photo, shortState, Stars, useAction, useApp, WhatsApp } from '../ui.tsx';
 
-export const STATUS: Record<string, string> = { awaiting_payment: 'Waiting for your transfer', payment_sent: 'Checking your transfer', funded: 'Paid', completed: 'Completed', cancelled: 'Cancelled' };
+export const STATUS: Record<string, string> = { awaiting_payment: 'Waiting for your payment', payment_sent: 'Checking your payment', funded: 'Paid', completed: 'Completed', cancelled: 'Cancelled' };
 const SLOT: Record<string, string> = { open: 'Place open', taken: 'Joined', checked_in: 'Present', approved: 'Worked', no_show: 'Did not come', paid: 'Worked and paid' };
 
 export function Invoice({ id }: { id: string }) {
@@ -17,10 +18,16 @@ export function Invoice({ id }: { id: string }) {
   const [way, setWay] = useState<'bank' | 'solana'>('bank'), [tx, setTx] = useState(''), [ask, setAsk] = useState(false);
   const load = () => api('order', { id }).then(setO, (e) => setError(e.message));
   useEffect(() => { setError(''); if (app.user) void load(); }, [app.user?.id]);
+  // Shows the new amount as soon as the old one runs out.
+  useEffect(() => {
+    if (o?.status !== 'awaiting_payment' || !o.pay_quote) return;
+    const t = setTimeout(() => void load(), Math.max(5000, Date.parse(o.pay_quote.until) - Date.now() + 2000));
+    return () => clearTimeout(t);
+  }, [o]);
   if (!app.user) return <main className="page"><h1>Your invoice</h1><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in to see it</button></main>;
   if (!o) return <main className="page"><p className="empty">{error || 'Opening your invoice…'}</p></main>;
-  const { bank, company, solana } = settings, bankReady = !!(bank.accountNumber && bank.bankName && bank.accountName), usdc = usdcFor(o.total, settings);
-  const ready = bankReady || usdc != null, method = usdc != null && (way === 'solana' || !bankReady) ? 'solana' : 'bank';
+  const { bank, company } = settings, quote: UsdcQuote | null = o.pay_quote, bankReady = !!(bank.accountNumber && bank.bankName && bank.accountName);
+  const ready = bankReady || !!quote, method = quote && (way === 'solana' || !bankReady) ? 'solana' : 'bank';
   const ref = `GB-${o.number}`, due = ['awaiting_payment', 'payment_sent'].includes(o.status), camp = o.type === 'campaign';
   const joined = o.crew.filter((c: any) => c.name), places = o.crew.filter((c: any) => !c.covered);
   const looking = o.crew.filter((c: any) => c.status === 'open' && o.crew.some((x: any) => c.id === `${x.id}s`)).length;
@@ -45,9 +52,9 @@ export function Invoice({ id }: { id: string }) {
           <tr className="total"><td>{due ? 'Total to pay' : ['funded', 'completed'].includes(o.status) ? 'Total paid' : 'Total'}</td><td>{naira(o.total)}</td></tr>
         </tbody></table>
         {o.status === 'cancelled' && o.cancel_reason && <p className="note">This order was cancelled: {o.cancel_reason}{o.refund_due > 0 && ` ${naira(o.refund_due)} ${o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}`}</p>}
-        {o.pay_ref && <p>Paid with {o.pay_usdc} USDC on Solana. <a href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">See the transaction</a></p>}
-        {o.status === 'awaiting_payment' && bankReady && usdc != null && <Chips label="How to pay" value={method} onChange={setWay} options={[['bank', 'Bank transfer'], ['solana', 'USDC on Solana']]} />}
-        {due && !(o.status === 'payment_sent' && o.pay_method === 'solana') && (ready ? method === 'solana' ? <PaySolana address={solana.address} usdc={usdc!} rate={solana.nairaPerUsdc} memo={ref} /> : (
+        {o.pay_ref && <p>{o.status === 'payment_sent' ? 'You sent' : 'Paid with'} {usd(o.pay_usdc)} USDC on Solana. <a href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">See the transaction</a></p>}
+        {o.status === 'awaiting_payment' && bankReady && quote && <Chips label="How to pay" value={method} onChange={setWay} options={[['bank', 'Bank transfer'], ['solana', 'USDC on Solana']]} />}
+        {due && !(o.status === 'payment_sent' && o.pay_method === 'solana') && (ready ? method === 'solana' ? <PaySolana quote={quote!} memo={ref} /> : (
           <section className="payto">
             <h2>Pay by bank transfer</h2>
             <p className="acct">{bank.accountNumber}<button className="btn small dark" onClick={() => act(() => copy(bank.accountNumber), 'Account number copied.')}>Copy</button></p>
@@ -59,9 +66,11 @@ export function Invoice({ id }: { id: string }) {
         <footer>Worker pay and refunds follow the <a href="#rules">GIBISBIG rules</a>.</footer>
       </article>
       <div className="actions">
-        {o.status === 'awaiting_payment' && method === 'solana' && <label className="field" htmlFor="tx">Transaction signature or link<input id="tx" autoComplete="off" placeholder="Copy it from your wallet after you send" value={tx} onChange={(e) => setTx(e.target.value)} /></label>}
-        {o.status === 'awaiting_payment' && ready && <button className="btn wide" disabled={busy || (method === 'solana' && !tx.trim())} onClick={() => does('sentPayment', { id, method, ref: tx }, 'Thank you. We will confirm once the money lands.')}>I have sent the transfer</button>}
+        {o.status === 'awaiting_payment' && method === 'solana' && <Proof tx={tx} setTx={setTx} />}
+        {o.status === 'awaiting_payment' && ready && <button className="btn wide" disabled={busy || (method === 'solana' && !tx.trim())} onClick={() => does('sentPayment', { id, method, ref: tx }, 'Thank you. We will confirm once the money lands.')}>{method === 'solana' ? 'I have sent the USDC' : 'I have sent the transfer'}</button>}
         {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : o.type === 'pass' ? 'pass starts' : 'order starts'} as soon as the team sees your payment.</p>}
+        {o.status === 'payment_sent' && o.pay_method === 'solana' && o.owner_id === app.user.id && <details><summary>Sent us the wrong link?</summary><Proof tx={tx} setTx={setTx} /><button className="btn small" disabled={busy || !tx.trim()} onClick={() => does('sentPayment', { id, method: 'solana', ref: tx }, 'Thank you. We will check this one instead.')}>Use this link instead</button></details>}
+        {o.pay_method === 'solana' && o.refund_due > 0 && !o.refunded_at && o.owner_id === app.user.id && <RefundWallet o={o} onSaved={load} />}
         {camp && o.status === 'completed' && o.owner_id === app.user.id && <button className="btn wide" onClick={() => app.go(bookAgain(o))}>Book this again</button>}
         {!DEMO && <button className="btn ghost wide" onClick={() => print()}>Print or save as PDF</button>}
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
@@ -135,17 +144,40 @@ function Plan({ o, onSaved }: { o: any; onSaved: () => Promise<unknown> }) {
   );
 }
 
-function PaySolana({ address, usdc, rate, memo }: { address: string; usdc: number; rate: number; memo: string }) {
+const usd = (n: number) => n.toFixed(2);
+const Proof = ({ tx, setTx }: { tx: string; setTx: (v: string) => void }) => (
+  <label className="field" htmlFor="tx">Transaction link or ID<input id="tx" autoComplete="off" placeholder="Paste it here after you send" value={tx} onChange={(e) => setTx(e.target.value)} />
+    <small>Open the payment in your wallet or exchange app and copy its link, signature or TxID.</small></label>
+);
+
+/** A USDC refund goes to a wallet the customer names, because an exchange may have sent the payment from a shared one. */
+function RefundWallet({ o, onSaved }: { o: any; onSaved: () => Promise<unknown> }) {
+  const { demo } = useApp(); const [act, busy] = useAction(); const [edit, setEdit] = useState(false), [address, setAddress] = useState(''), [pin, setPin] = useState('');
+  const back = `${usd(usdcBack(o))} USDC`;
+  if (o.refund_to && !edit) return <p className="note">Your refund of {back} will go to <span className="wallet">{o.refund_to}</span>. <button className="text" onClick={() => setEdit(true)}>Change the wallet</button></p>;
+  return (
+    <form className="note" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('saveRefundWallet', { id: o.id, address, pin }); await onSaved(); setEdit(false); setPin(''); }, 'Saved. We will send your refund there.'); }}>
+      <h3>Where should we send your {back}?</h3>
+      <label className="field" htmlFor="refund-to">Your Solana wallet address<input id="refund-to" required autoComplete="off" maxLength={100} value={address} onChange={(e) => setAddress(e.target.value)} />
+        <small>It must accept USDC on the Solana network. We cannot get money back from a wrong address.</small></label>
+      {!demo && <Pin id="refund-pin" label="Your 5 digit code" value={pin} onChange={setPin} />}
+      <button className="btn small" disabled={busy}>Send my refund here</button>
+    </form>
+  );
+}
+
+function PaySolana({ quote: { usdc, rate, to: address, until }, memo }: { quote: UsdcQuote; memo: string }) {
   const [act] = useAction(); const link = payLink(address, usdc, memo);
   const code = useMemo(() => { const q = qrcode(0, 'M'); q.addData(link); q.make(); return q.createDataURL(5, 12); }, [link]);
   return (
     <section className="payto solana">
       <div>
         <h2>Pay with USDC on Solana</h2>
-        <p className="acct">{usdc} USDC<button className="btn small dark" onClick={() => act(() => copy(String(usdc)), 'Amount copied.')}>Copy</button></p>
+        <p className="acct">{usd(usdc)} USDC<button className="btn small dark" onClick={() => act(() => copy(usd(usdc)), 'Amount copied.')}>Copy</button></p>
         <p className="wallet">{address}</p>
         <div className="btns"><button className="btn small dark" onClick={() => act(() => copy(address), 'Wallet address copied.')}>Copy address</button>{!DEMO && <a className="btn small ghost" href={link}>Open my wallet</a>}</div>
-        <p>Send USDC on the Solana network only. Other coins or networks can be lost for good. Rate: {naira(rate)} for 1 USDC.</p>
+        <p><strong>Send USDC on the Solana network only.</strong> Other coins or networks can be lost for good. If your app takes a fee, make sure {usd(usdc)} USDC still arrives.</p>
+        <p>This amount stands until {new Date(until).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}, Lagos time. After that it follows the new rate. Rate: {naira(rate)} for 1 USDC.</p>
         {DEMO && <p className="note">This is a preview. Do not send real money.</p>}
       </div>
       {!DEMO && <img src={code} alt="Scan with a Solana wallet to pay" />}
