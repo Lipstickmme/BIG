@@ -4,11 +4,16 @@ import { SCHEMA, SCHEMA_VERSION, type Db } from './db.ts';
 /** Turns the shared `?` placeholders into Postgres's $1, $2. The app's SQL never has a question mark inside quotes. */
 export const numbered = (sql: string) => { let n = 0; return sql.replace(/\?/g, () => `$${++n}`); };
 
+/** Brings databases made by an earlier version up to date. Safe to repeat. */
+const CHANGES = `alter table slots add column if not exists extra integer not null default 0;
+alter table slots add column if not exists covered integer not null default 0;`;
+
 /**
  * The same tables for Postgres. Supabase can publish tables in `public` to anyone holding its public key, so every
  * table is locked with row level security and no policies. The app itself connects as the owner, which is not affected.
  */
 export const POSTGRES_SCHEMA = `${SCHEMA.replace('integer primary key autoincrement', 'bigint generated always as identity primary key')}
+${CHANGES}
 ${[...SCHEMA.matchAll(/create table if not exists (\w+)/g)].map(([, t]) => `alter table ${t} enable row level security;`).join('\n')}
 do $$ declare r text; t text; begin
   foreach r in array array['anon','authenticated'] loop

@@ -131,18 +131,19 @@ function cleanDesign(d: any) {
 /** Marks who worked, works out the refund and the partner's share. One transaction; safe to repeat. */
 async function completeOrder(c: Call, o: Row, actor: string) {
   const q: StoredQuote = JSON.parse(o.quote);
-  const { service, referral } = q.terms;
+  const { service, referral } = q.terms, cover = q.cover ?? 0;
   const live = `(select status from orders where id=?)='funded'`;
   await c.db.batch([
     // Locks the order first, so a cancel or a late check-in cannot land halfway through.
     ['update orders set status=status where id=?', [o.id]],
     [`update slots set status='approved' where order_id=? and status='checked_in' and ${live}`, [o.id, o.id]],
     [`update slots set status='no_show' where order_id=? and status='taken' and ${live}`, [o.id, o.id]],
-    [`update orders set status='completed', completed_at=?, refund_due=coalesce((select sum(pay) from slots where order_id=? and status in ('open','no_show')),0)*(100+?)/100
+    [`update orders set status='completed', completed_at=?, refund_due=coalesce((select sum(pay) from slots where order_id=? and status in ('open','no_show') and covered=0),0)*(100+?)/100,
+        margin=margin-coalesce((select sum(extra) from slots where order_id=orders.id and status='approved'),0)
       where id=? and status='funded'`, [c.now, o.id, service, o.id]],
-    // The one-person package is refunded in full if nobody came, which leaves the banner and delivery as a loss.
-    ...(JSON.parse(o.spec).pack ? [[`update orders set refund_due=total, margin=margin-total+(select sum(pay) from slots where order_id=orders.id)
-      where id=? and status='completed' and completed_at=? and not exists(select 1 from slots where order_id=orders.id and status='approved')`, [o.id, c.now]] as [string, unknown[]]] : []),
+    // The one-person package is refunded if nobody came, apart from the cover fee, which leaves the banner and delivery as a loss.
+    ...(JSON.parse(o.spec).pack ? [[`update orders set refund_due=total-?, margin=margin-total+?+(select sum(pay) from slots where order_id=orders.id and covered=0)
+      where id=? and status='completed' and completed_at=? and not exists(select 1 from slots where order_id=orders.id and status='approved')`, [cover, cover, o.id, c.now]] as [string, unknown[]]] : []),
     [`insert into referral_earnings(order_id,partner_id,profit,amount,status,created_at)
       select id, partner, profit, profit*?/100, 'due', ? from (
         select o.id, u.referred_by partner, coalesce((select sum(pay) from slots where order_id=o.id and status='approved'),0)*o.service/100 + o.margin profit
@@ -156,7 +157,7 @@ async function completeOrder(c: Call, o: Row, actor: string) {
 async function seat(c: Call, orderId: string, workerId: string, roles: string[]): Promise<string | null> {
   for (let i = 0; i < 6; i++) {
     const [free] = await c.db.all(`select s.id from slots s join orders o on o.id=s.order_id where s.order_id=? and s.status='open' and o.status='funded'
-      and s.role in (${roles.map(() => '?').join(',')}) and not exists(select 1 from slots x where x.order_id=s.order_id and x.worker_id=?) order by random() limit 1`, [orderId, ...roles, workerId]);
+      and s.role in (${roles.map(() => '?').join(',')}) and not exists(select 1 from slots x where x.order_id=s.order_id and x.worker_id=?) order by s.extra desc, random() limit 1`, [orderId, ...roles, workerId]);
     if (!free) return null;
     const n = await c.db.run(`update slots set worker_id=?, status='taken', taken_at=? where id=? and status='open' and (select status from orders where id=slots.order_id)='funded'
       and not exists(select 1 from slots x where x.order_id=slots.order_id and x.worker_id=?)`, [workerId, c.now, free.id, workerId]).catch((e) => { if (/unique/i.test(e.message)) return 0; throw e; });
@@ -204,8 +205,8 @@ async function sweepPasses(c: Call) {
 }
 
 /** Tells workers who asked to hear about jobs this close to the campaign. */
-async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>) {
-  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,(select max(pay) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>, standby = false) {
+  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,(select max(pay+extra) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
   const open = !!o?.pay;
   if (booked.size && o) {
     await nudge(c, `u.id in (${[...booked].map(() => '?').join(',')})`, [...booked.keys()], { title: `You are booked: ${o.title}`, body: `Your pass got you a place in ${o.area} on ${o.date}. Tap to see the meeting point.`, url: '/#account' });
@@ -214,11 +215,13 @@ async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>
   const near = (await c.db.all('select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>?', [o.owner_id]))
     .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km && !booked.has(u.id));
   for (let i = 0; i < near.length; i += 200) await c.db.batch(near.slice(i, i + 200).map((u): [string, unknown[]] =>
-    ['insert into alerts(user_id,order_id,km,created_at) values(?,?,?,?) on conflict(user_id,order_id) do nothing', [u.id, o.id, Math.round(u.away), c.now]]));
+    ['insert into alerts(user_id,order_id,km,created_at) values(?,?,?,?) on conflict(user_id,order_id) do update set seen_at=null', [u.id, o.id, Math.round(u.away), c.now]]));
   if (!c.ctx.push || !near.length) return;
   const ids = new Set(near.map((u) => u.id));
   const phones = (await c.db.all('select p.user_id,p.endpoint,p.p256dh,p.auth from phones p join users u on u.id=p.user_id where u.alert_km is not null')).filter((p) => ids.has(p.user_id));
-  const gone = await c.ctx.push.send(phones as any, { title: `New job near you: ${o.title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
+  const gone = await c.ctx.push.send(phones as any, standby
+    ? { title: `Needed now: ${o.title}`, body: `Someone did not come. ${o.area}, today. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to take the place.`, url: '/#jobs' }
+    : { title: `New job near you: ${o.title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
   if (gone.length) await c.db.batch(gone.map((e) => ['delete from phones where endpoint=?', [e]]));
 }
 
@@ -361,7 +364,7 @@ const ops: Record<string, Handler> = {
   async myOrders(c) {
     return c.db.all(
       `select id,number,type,title,total,status,area,state,date,start,hours,thumb,created_at,refund_due,refunded_at,
-        (select count(*) from slots where order_id=orders.id) slots, (select count(*) from slots where order_id=orders.id and worker_id is not null) filled
+        (select count(*) from slots where order_id=orders.id and covered=0) slots, (select count(*) from slots where order_id=orders.id and covered=0 and worker_id is not null) filled
        from orders where owner_id=? order by number desc limit 100`, [user(c).id]);
   },
 
@@ -369,7 +372,7 @@ const ops: Record<string, Handler> = {
     const o = parse(await orderFor(c));
     const [owner] = await c.db.all('select name,phone from users where id=?', [o.owner_id]);
     const crew = await c.db.all(
-      `select s.id,s.role,s.pay,s.status,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
+      `select s.id,s.role,s.pay+s.extra pay,s.status,s.covered,s.extra,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
        left join verifications v on v.user_id=u.id where s.order_id=? order by s.worker_id is null, s.role`, [o.id]);
     return { ...o, owner, crew };
   },
@@ -400,9 +403,52 @@ const ops: Record<string, Handler> = {
     const [s] = await c.db.all('select s.id,o.owner_id,o.date from slots s join orders o on o.id=s.order_id where s.id=?', [str(c.body.slot, 40)]);
     need(s && (s.owner_id === u.id || u.is_admin), 'We could not find that worker.', 404);
     need(c.ctx.demo || s.date <= c.today, 'You can take attendance on the day of the campaign.');
+    if (c.body.present) {
+      // Someone marked as not coming did arrive, and no standby worker has taken the place yet.
+      const [old] = await c.db.all(`select order_id,role from slots where id=? and covered=1`, [s.id]);
+      if (old) {
+        await c.db.batch([
+          ['update orders set status=status where id=?', [old.order_id]],
+          [`update slots set status='checked_in', checked_in_at=?, covered=2 where id=? and covered=1 and (select status from orders where id=slots.order_id)='funded'`, [c.now, s.id]],
+          [`delete from slots where id=? and status='open' and exists(select 1 from slots x where x.id=? and x.covered=2)`, [`${s.id}s`, s.id]],
+          // Still there means a standby worker got in first, so nothing changes.
+          [`update slots set covered=case when exists(select 1 from slots x where x.id=?) then 1 else 0 end, status=case when exists(select 1 from slots x where x.id=?) then 'no_show' else status end where id=? and covered=2`, [`${s.id}s`, `${s.id}s`, s.id]],
+        ]);
+        const [now] = await c.db.all('select covered from slots where id=?', [s.id]);
+        need(!now.covered, 'A standby worker has already taken this place.', 409);
+        return {};
+      }
+    }
     const [from, to] = c.body.present ? ['taken', 'checked_in'] : ['checked_in', 'taken'];
     await c.db.run(`update slots set status=?, checked_in_at=? where id=? and status=? and (select status from orders where id=slots.order_id)='funded'`,
       [to, c.body.present ? c.now : null, s.id, from]);
+    return {};
+  },
+
+  /** Records that a worker did not come and offers the place to workers nearby. The first one sent is paid the cover fee as well. */
+  async sendStandby(c) {
+    const u = user(c);
+    const [s] = await c.db.all('select s.id,s.order_id,s.role,s.pay,s.worker_id,o.owner_id,o.date,o.start,o.hours,o.quote,o.title from slots s join orders o on o.id=s.order_id where s.id=?', [str(c.body.slot, 40)]);
+    need(s && (s.owner_id === u.id || u.is_admin), 'We could not find that worker.', 404);
+    const cover = JSON.parse(s.quote).cover ?? 0;
+    need(cover > 0, 'This campaign was booked without no-show cover.');
+    if (!c.ctx.demo) {
+      const starts = Date.parse(`${s.date}T${s.start}:00+01:00`), now = Date.parse(c.now);
+      need(now >= starts, 'You can ask for a standby worker once the campaign has started.');
+      need(now < starts + s.hours * 3600_000, 'The campaign time is over. Finish it, and the empty place is refunded.');
+    }
+    const id = `${s.id}s`;
+    need(id.length <= 40, 'We cannot replace this place again. Contact us.');
+    await c.db.batch([
+      ['update orders set status=status where id=?', [s.order_id]],
+      [`update slots set status='no_show', covered=1 where id=? and status='taken' and (select status from orders where id=slots.order_id)='funded'`, [s.id]],
+      [`insert into slots(id,order_id,role,pay,status,extra) select ?,order_id,role,pay,'open',case when exists(select 1 from slots x where x.order_id=slots.order_id and x.extra>0 and x.status<>'no_show') then 0 else ? end
+        from slots where id=? and status='no_show' and covered=1 on conflict(id) do nothing`, [id, cover, s.id]],
+    ]);
+    const [made] = await c.db.all('select 1 from slots where id=?', [id]);
+    need(made, 'That worker is already marked. Refresh to see.', 409);
+    await nudge(c, 'u.id=?', [s.worker_id], { title: `Marked absent: ${s.title}`, body: 'Your place was offered to someone else. If you are there, tell the person in charge or contact us.', url: '/#account' });
+    await tellWorkers(c, s.order_id, new Map(), true).catch((e) => console.error('alerts failed', e));
     return {};
   },
 
@@ -418,8 +464,8 @@ const ops: Record<string, Handler> = {
   async jobs(c) {
     const rows = await c.db.all(
       `select o.id,o.title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,o.thumb,o.kind,
-        s.role, s.pay, count(*) open from orders o join slots s on s.order_id=o.id
-       where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay order by o.date limit 600`, [c.today]);
+        s.role, s.pay+s.extra pay, count(*) open from orders o join slots s on s.order_id=o.id
+       where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>();
     for (const { role, pay, open, ...o } of rows) {
       if (!jobs.has(o.id)) jobs.set(o.id, { ...o, roles: [] });
@@ -520,7 +566,7 @@ const ops: Record<string, Handler> = {
 
   async myWork(c) {
     return c.db.all(
-      `select s.id,s.role,s.pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting
+      `select s.id,s.role,s.pay+s.extra pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting
        from slots s join orders o on o.id=s.order_id where s.worker_id=? order by o.date desc limit 200`, [user(c).id]);
   },
 
@@ -653,7 +699,7 @@ const ops: Record<string, Handler> = {
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
         order by case o.status when 'payment_sent' then 0 when 'awaiting_payment' then 1 else 2 end, o.number desc limit 200`),
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
-      payouts: await c.db.all(`select s.id,s.pay,s.role,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
+      payouts: await c.db.all(`select s.id,s.pay+s.extra pay,s.role,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
         join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 500`),
       referrals: await c.db.all(`select e.order_id,e.amount,e.profit,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number from referral_earnings e join orders o on o.id=e.order_id
         join users u on u.id=e.partner_id where e.status='due' order by e.created_at limit 200`),
@@ -763,6 +809,8 @@ const ops: Record<string, Handler> = {
     need(minHours >= 1 && maxHours <= 12 && minHours <= maxHours, 'Hours should be from 1 to 12, lowest first.');
     need(!out.pass.on || (out.pass.price > 0 && out.pass.days >= 1 && out.pass.days <= 90), 'Give the pass a price, and 1 to 90 days.');
     need(!out.small.on || (out.small.price > 0 && out.small.hours >= 1 && out.small.hours <= 8), 'Give the package a price, and 1 to 8 hours.');
+    need(!out.cover.on || out.cover.fee > 0, 'Give the no-show cover a price.');
+    need(!out.cover.on || !out.small.on || out.cover.fee < out.small.price, 'The no-show cover must cost less than the small business package, because the package includes it.');
     need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
     need(Object.values(out.elections).every((d: any) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d))), 'Choose both polling days.');
     need(Object.values(out.ids).some(Boolean), 'Accept at least one kind of ID.');
@@ -779,7 +827,7 @@ const ops: Record<string, Handler> = {
     admin(c); const { status, type } = c.body; const q = str(c.body.q, 60);
     const rows = await c.db.all(
       `select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.created_at,o.refund_due,o.refunded_at,o.pay_method,u.name owner,u.phone,
-        (select count(*) from slots where order_id=o.id) slots, (select count(*) from slots where order_id=o.id and worker_id is not null) filled
+        (select count(*) from slots where order_id=o.id and covered=0) slots, (select count(*) from slots where order_id=o.id and covered=0 and worker_id is not null) filled
        from orders o join users u on u.id=o.owner_id
        where (?='' or o.status=?) and (?='' or o.type=?) and (?='' or lower(o.title) like ? escape '\\' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or 'gb-'||o.number like ? escape '\\')
        order by o.number desc limit ? offset ?`,
@@ -853,7 +901,7 @@ const ops: Record<string, Handler> = {
       by(`select substr(funded_at,1,7) as month, count(*) orders, sum(total) amount from orders where funded_at is not null group by 1`),
       by(`select substr(o.completed_at,1,7) as month, sum(o.margin + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid')),0)*o.service/100) amount
           from orders o where o.status='completed' group by 1`),
-      by(`select substr(paid_at,1,7) as month, sum(pay) amount from slots where status='paid' group by 1`),
+      by(`select substr(paid_at,1,7) as month, sum(pay+extra) amount from slots where status='paid' group by 1`),
       by(`select substr(created_at,1,7) as month, sum(amount) amount from referral_earnings group by 1`),
       by(`select substr(refunded_at,1,7) as month, sum(refund_due) amount from orders where refunded_at is not null group by 1`),
     ]);
@@ -870,7 +918,7 @@ const ops: Record<string, Handler> = {
     const a = admin(c);
     const sheets: Record<string, string> = {
       orders: `select 'GB-'||o.number invoice,o.type,o.title,u.name customer,u.phone,o.total,o.status,o.state,o.area,o.date,o.pay_method paid_by,o.pay_usdc usdc,o.pay_ref transaction_id,o.created_at,o.funded_at,o.completed_at,o.refund_due,o.refunded_at from orders o join users u on u.id=o.owner_id order by o.number desc limit 5000`,
-      payouts: `select 'GB-'||o.number invoice,o.title,s.role,u.name worker,u.phone,s.pay amount,u.bank_name bank,u.account_number,u.account_name,coalesce(v.status,'not sent') id_check from slots s join orders o on o.id=s.order_id join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 5000`,
+      payouts: `select 'GB-'||o.number invoice,o.title,s.role,u.name worker,u.phone,s.pay+s.extra amount,u.bank_name bank,u.account_number,u.account_name,coalesce(v.status,'not sent') id_check from slots s join orders o on o.id=s.order_id join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 5000`,
       people: `select u.name,u.phone,u.created_at joined,coalesce(v.status,'none') id_check,(select count(*) from orders where owner_id=u.id) orders,(select count(*) from slots where worker_id=u.id and status in ('approved','paid')) jobs_worked,(select count(*) from slots where worker_id=u.id and status='no_show') jobs_missed from users u left join verifications v on v.user_id=u.id order by u.created_at desc limit 5000`,
     };
     const what = str(c.body.what, 20);

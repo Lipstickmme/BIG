@@ -38,7 +38,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   talk: 'Talk to customers', mascot: 'Wear the mascot', wear: 'Wear the shirt',
 };
 
-export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'people' | 'fee' | 'area' }
+export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'people' | 'fee' | 'area' | 'cover' }
 export interface Quote {
   lines: Line[];
   roles: { role: Role; count: number; rate: number }[];
@@ -51,6 +51,8 @@ export interface Quote {
   profit: number;
   /** Profit apart from the service fee, which depends on who turns up. */
   margin: number;
+  /** The no-show cover fee inside the total. Never refunded once the campaign runs. */
+  cover: number;
   referral: number;
 }
 
@@ -75,11 +77,11 @@ export const posterPrice = (size: PosterSize, set: Settings) => set.prices[`post
 
 function finish(lines: Line[], roles: Quote['roles'], set: Settings): Quote {
   const sum = (g: Line['group']) => lines.filter((l) => l.group === g).reduce((a, l) => a + l.amount, 0);
-  const [print, labour, fee, logistics] = [sum('print'), sum('people'), sum('fee'), sum('area')];
-  const margin = Math.round((print * (100 - set.printCostPercent)) / 100), profit = fee + margin;
+  const [print, labour, fee, logistics, cover] = [sum('print'), sum('people'), sum('fee'), sum('area'), sum('cover')];
+  const margin = Math.round((print * (100 - set.printCostPercent)) / 100) + cover, profit = fee + margin;
   return {
     lines, roles, people: roles.reduce((a, r) => a + r.count, 0), print, labour, fee, logistics,
-    total: print + labour + fee + logistics, profit, margin,
+    total: print + labour + fee + logistics + cover, profit, margin, cover,
     referral: Math.floor((profit * set.referralPercent) / 100),
   };
 }
@@ -88,6 +90,9 @@ const area = (state: string, set: Settings): Line => {
   const amount = state === 'Lagos' ? set.logistics.lagos : set.logistics.other;
   return { label: `Delivery and coordination, ${state}`, qty: 1, unit: amount, amount, group: 'area' };
 };
+
+const coverFee = ({ cover }: Settings) => (cover.on ? cover.fee : 0);
+const coverLine = (amount: number): Line[] => (amount > 0 ? [{ label: 'No-show cover, not refundable', qty: 1, unit: amount, amount, group: 'cover' }] : []);
 
 export const RUSH_HOURS = { '07:00': 'Morning rush', '16:00': 'Evening rush' } as const;
 /** Fills in everything the small business package fixes, whatever was sent. */
@@ -98,17 +103,17 @@ export const smallPackage = (s: CampaignSpec, set: Settings): CampaignSpec => ({
 function quoteSmall(s: CampaignSpec, set: Settings): Quote {
   const { price, hours, printCost } = set.small, labour = set.rates.hold * hours, logistics = s.state && s.state !== 'Lagos' ? set.logistics.other : set.logistics.lagos;
   // One price for everything, so the costs come out of it instead of being added to it. This can be a loss.
-  const margin = price - labour - printCost - logistics;
+  const margin = price - labour - printCost - logistics, cover = coverFee(set);
   return {
-    lines: [{ label: `Small business package: 3 × 2 ft banner and one person for ${hours} hours`, qty: 1, unit: price, amount: price, group: 'area' }],
-    roles: [{ role: 'banner', count: 1, rate: set.rates.hold }], people: 1, print: 0, labour, fee: 0, logistics, total: price, profit: margin, margin,
+    lines: [{ label: `Small business package: 3 × 2 ft banner and one person for ${hours} hours`, qty: 1, unit: price - cover, amount: price - cover, group: 'area' }, ...coverLine(cover)],
+    roles: [{ role: 'banner', count: 1, rate: set.rates.hold }], people: 1, print: 0, labour, fee: 0, logistics, total: price, profit: margin, margin, cover,
     referral: Math.max(0, Math.floor((margin * set.referralPercent) / 100)),
   };
 }
 export function passQuote({ pass }: Settings): Quote {
   return {
     lines: [{ label: `Next Job Pass, ${pass.days} days`, qty: 1, unit: pass.price, amount: pass.price, group: 'area' }],
-    roles: [], people: 0, print: 0, labour: 0, fee: 0, logistics: 0, total: pass.price, profit: pass.price, margin: pass.price, referral: 0,
+    roles: [], people: 0, print: 0, labour: 0, fee: 0, logistics: 0, total: pass.price, profit: pass.price, margin: pass.price, cover: 0, referral: 0,
   };
 }
 
@@ -137,6 +142,7 @@ export function quoteCampaign(s: CampaignSpec, set: Settings): Quote {
   const labour = lines.filter((l) => l.group === 'people').reduce((a, l) => a + l.amount, 0);
   add('fee', `Service fee, ${set.serviceFeePercent}% of worker pay`, 1, Math.round((labour * set.serviceFeePercent) / 100));
   if (s.state) lines.push(area(s.state, set));
+  lines.push(...coverLine(coverFee(set)));
   return finish(lines, list, set);
 }
 

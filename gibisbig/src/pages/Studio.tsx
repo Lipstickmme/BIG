@@ -151,7 +151,7 @@ export function Studio() {
         <section>
           <h2>Your bill</h2>
           <table className="bill"><tbody>
-            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{l.group !== 'fee' && l.group !== 'area' && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
+            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{['print', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
             {!spec.state && <tr><td>Delivery and coordination<small>Pick an area to see this</small></td><td>…</td></tr>}
           </tbody></table>
         </section>

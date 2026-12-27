@@ -66,6 +66,11 @@ GIBISBIG is added to the Home Screen.
 Small business package: one 3 × 2 ft banner and one person for three rush hours at one price. The price, hours and what the
 banner costs to make are in the Team desk. It is for Lagos only at first, because delivery elsewhere costs more than it earns.
 
+No-show cover: every campaign carries a fee that is not refunded (a draft of ₦2,000, set in the Team desk). Once the
+campaign has started, the customer or the team can mark someone as not coming. The place is offered to workers nearby, by
+alert, and the first standby worker to come is paid the fee on top of the normal pay. If nobody comes, that worker's pay and
+service fee are refunded. The fee is refunded only when the team cancels the whole campaign. Have a lawyer check the wording.
+
 Next Job Pass: a worker pays to be booked on the next holding, waving or wearing job near them, first come first served.
 Passes can take only part of each job's places, alerts and joining stay free, and a pass that finds nothing in time is
 refunded. **It is off until the team turns it on.** Section 71 of the Nigerian Labour Act requires the Minister's consent to

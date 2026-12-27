@@ -21,7 +21,8 @@ export function Invoice({ id }: { id: string }) {
   const { bank, company, solana } = settings, bankReady = !!(bank.accountNumber && bank.bankName && bank.accountName), usdc = usdcFor(o.total, settings);
   const ready = bankReady || usdc != null, method = usdc != null && (way === 'solana' || !bankReady) ? 'solana' : 'bank';
   const ref = `GB-${o.number}`, due = ['awaiting_payment', 'payment_sent'].includes(o.status), camp = o.type === 'campaign';
-  const joined = o.crew.filter((c: any) => c.name);
+  const joined = o.crew.filter((c: any) => c.name), places = o.crew.filter((c: any) => !c.covered);
+  const looking = o.crew.filter((c: any) => c.status === 'open' && o.crew.some((x: any) => c.id === `${x.id}s`)).length;
   const canFinish = camp && o.status === 'funded' && (app.demo || o.date <= app.today);
   const does = (op: string, body: object, done?: string) => act(async () => { await api(op, body); await load(); }, done);
   return (
@@ -72,12 +73,14 @@ export function Invoice({ id }: { id: string }) {
         <div className="compare">{Object.entries(o.design.art as Record<string, string>).map(([k, src]) => <figure key={k}><img src={src} alt={`Customer artwork for ${k}`} /><figcaption>{k === 'all' ? 'For everything' : `For ${k}`} {!DEMO && <a href={src} download={`${ref}-${k}`}>Download</a>}</figcaption></figure>)}</div>
       </section>}
       {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
-        <h2>Your crew: {joined.length} of {o.crew.length} joined</h2>
+        <h2>Your crew: {places.filter((c: any) => c.name).length} of {places.length} joined</h2>
         {!joined.length && <p className="empty">Your campaign is on the job map now. Names appear here as workers join.</p>}
         <ul>{joined.map((c: any) => (
-          <li key={c.id}><span><strong>{c.name}</strong><small>{ROLE_LABEL[c.role as Role]}{c.phone && ` · ${c.phone}`}{c.verified === 'approved' && ' · verified'}</small></span><span>{SLOT[c.status]}</span>
-            {canFinish && <button className="btn small ghost" disabled={busy} onClick={() => does('setPresent', { slot: c.id, present: c.status === 'taken' })}>{c.status === 'taken' ? 'Mark present' : 'Mark absent'}</button>}</li>
+          <li key={c.id}><span><strong>{c.name}</strong><small>{ROLE_LABEL[c.role as Role]}{c.phone && ` · ${c.phone}`}{c.verified === 'approved' && ' · verified'}</small></span><span>{c.covered ? 'Did not come, place offered' : SLOT[c.status]}</span>
+            {canFinish && <button className="btn small ghost" disabled={busy} onClick={() => does('setPresent', { slot: c.id, present: c.status !== 'checked_in' })}>{c.covered ? 'They came after all' : c.status === 'taken' ? 'Mark present' : 'Mark absent'}</button>}
+            {canFinish && c.status === 'taken' && o.quote.cover > 0 && <button className="text" disabled={busy} onClick={() => does('sendStandby', { slot: c.id }, 'We are telling workers nearby that this place is free.')}>Did not come, find a standby</button>}</li>
         ))}</ul>
+        {looking > 0 && o.status === 'funded' && <p className="note">Looking for {looking === 1 ? 'a standby worker' : `${looking} standby workers`} nearby. If nobody comes, that pay is refunded to you when you finish.</p>}
         {canFinish && <button className="btn wide" disabled={busy} onClick={() => does('completeCampaign', { id }, 'Campaign finished. Your crew will be paid.')}>Finish the campaign and pay the crew</button>}
         {o.status === 'funded' && !canFinish && <p className="small">On campaign day you can mark who came, then finish here.</p>}
         {o.status === 'completed' && o.refund_due > 0 && <p className="note">{naira(o.refund_due)} for empty places {o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}</p>}

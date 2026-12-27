@@ -12,7 +12,8 @@ export function Rules() {
         <li>You pay the full invoice before the campaign is shown to workers.</li>
         <li>After the campaign you mark who came. Only those workers are paid.</li>
         <li>If a place was empty, or someone did not come, their pay and its {s.serviceFeePercent}% service fee are refunded to you. Prints already made are not refunded.</li>
-        <li>With the small business package, you get the full price back if nobody came.</li>
+        <li>With the small business package, you get the full price back if nobody came{s.cover.on && ', apart from the no-show cover'}.</li>
+        {s.cover.on && <li>Every campaign includes a no-show cover fee of {naira(s.cover.fee)}. If a worker does not come, tell us from your invoice once the campaign has started, and we offer the place to workers nearby. The fee goes to the first standby worker who comes. We cannot promise that someone is free. If nobody comes, you still get that worker’s pay and service fee back, but not the cover fee. If we cancel your campaign, you get everything back.</li>}
         <li>You need the right permits for the place you choose. Many states and local governments charge for outdoor advertising.</li>
       </ul>
       <h2>If you are working</h2>
@@ -22,6 +23,7 @@ export function Rules() {
         <li>Your ID photo and full ID number are deleted as soon as the check is done. We keep the last four digits and your face photo.</li>
         <li>Turn on job alerts and we tell you when a campaign is posted within the distance you choose. We keep only your rough area, and you can stop alerts at any time.</li>
         {s.pass.on && <li>Joining jobs and job alerts are always free. The Next Job Pass is optional: it books the next nearby job that needs people to hold, wave or wear, when it is your turn. If none comes within {s.pass.days} days, you get your money back. If you are booked and do not turn up, the pass is used.</li>}
+        <li>If you join a job and do not come, you are not paid and your place goes to someone else.</li>
         <li>If a hirer marks you absent and you were there, contact us before the campaign is closed.</li>
       </ul>
       <h2>Political campaigns</h2>

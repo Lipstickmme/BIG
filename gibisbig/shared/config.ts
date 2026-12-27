@@ -38,6 +38,8 @@ export interface Settings {
   small: { on: boolean; price: number; hours: number; printCost: number; lagosOnly: boolean };
   /** A worker pays to be booked on the next job near them. `sharePercent` is the most of any campaign that passes may take. */
   pass: { on: boolean; price: number; days: number; sharePercent: number };
+  /** A fee on every campaign that is not refunded. It pays the first standby worker sent when someone does not turn up. */
+  cover: { on: boolean; fee: number };
   limits: { minHours: number; maxHours: number; maxPeople: number };
   /** Polling days. Bookings close 24 hours before them, see `lastCampaignDay`. */
   elections: { national: string; state: string };
@@ -80,6 +82,7 @@ export const DEFAULT_SETTINGS: Settings = {
   small: { on: true, price: 25000, hours: 3, printCost: 3000, lagosOnly: true },
   // Off until the owner has cleared charging workers with a lawyer. See README, Rules to check.
   pass: { on: false, price: 1000, days: 30, sharePercent: 50 },
+  cover: { on: true, fee: 2000 },
   limits: { minHours: 2, maxHours: 8, maxPeople: 500 },
   // INEC's revised timetable of 26 February 2026.
   elections: { national: '2027-01-16', state: '2027-02-06' },
@@ -96,7 +99,7 @@ export const PLACEHOLDERS = [
   'prices.cap', 'prices.bandana', 'prices.flyerPack', 'prices.mug', 'prices.mascotCostume',
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot',
   'serviceFeePercent', 'printCostPercent', 'logistics.lagos', 'logistics.other',
-  'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent',
+  'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
   'company.address', 'company.phone', 'company.email',
 ];

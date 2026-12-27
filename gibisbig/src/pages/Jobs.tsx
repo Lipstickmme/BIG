@@ -66,7 +66,7 @@ export function Jobs() {
         {open.kind === 'political' && <p className="note">This is a political campaign. You are paid to campaign, never to vote for anyone.</p>}
         <h3>Pick what you want to do</h3>
         <ul className="roles">{open.roles.map((r) => (
-          <li key={r.role}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy} onClick={() => take(open, r.role)}>Join</button></li>
+          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy} onClick={() => take(open, r.role)}>Join</button></li>
         ))}</ul>
         <p className="small">Paid after the job, once your ID and face are verified.</p>
       </Dialog>}
