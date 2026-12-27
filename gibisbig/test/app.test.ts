@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/config.ts';
 import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, type CampaignSpec } from '../shared/pricing.ts';
 import { handle, type Ctx } from '../server/app.ts';
-import { openLibsql } from '../server/libsql.ts';
+import { openLocal } from '../server/pglite.ts';
+import { openPostgres } from '../server/postgres.ts';
+import { openSqlite } from '../server/sqlite.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const spec: CampaignSpec = {
@@ -13,9 +15,19 @@ const spec: CampaignSpec = {
 };
 let clock = new Date('2027-03-01T10:00:00Z');
 
+/** The server runs on Postgres and the preview on SQLite, so the same tests run on both: DB=sqlite npm test. */
+const database = async () => {
+  if (process.env.DB === 'sqlite') return openSqlite(null);
+  if (!process.env.TEST_DATABASE_URL) return openLocal();
+  const db = await openPostgres(process.env.TEST_DATABASE_URL);
+  await db.run('truncate users, sessions, throttle, media, verifications, orders, slots, referral_earnings, phones, alerts, audit cascade');
+  await db.run(`delete from settings where key<>'schema'`);
+  return db;
+};
+
 async function world(extra: Partial<Ctx> = {}) {
   clock = new Date('2027-03-01T10:00:00Z');
-  const ctx: Ctx = { db: await openLibsql(':memory:'), secret: 'test-secret', adminPhones: ['+2348000000001'], adminKey: 'team-key', now: () => clock, ...extra };
+  const ctx: Ctx = { db: await database(), secret: 'test-secret', adminPhones: ['+2348000000001'], adminKey: 'team-key', now: () => clock, ...extra };
   const person = () => {
     let cookie = '';
     const raw = async (op: string, body: unknown = {}) => {
@@ -114,8 +126,7 @@ test('accounts: PIN lockout, reserved team numbers, private orders', async () =>
   const thief = person();
   for (let i = 0; i < 5; i++) assert.equal((await thief.raw('signIn', { phone: '+2348030000007', pin: '99999' })).status, 401);
   assert.equal((await thief.raw('signIn', { phone: '+2348030000007', pin: '48213' })).status, 429);
-  const { ctx, person: p2 } = await world(); void ctx;
-  assert.equal((await p2().raw('signUp', { phone: '08000000001', pin: '48213', name: 'Fake', adult: true })).status, 403);
+  assert.equal((await person().raw('signUp', { phone: '08000000001', pin: '48213', name: 'Fake', adult: true })).status, 403);
   const { id } = await a.ok('createCampaign', { spec });
   const nosy = person(); await nosy.join('08030000008');
   assert.equal((await nosy.raw('order', { id })).status, 404);
@@ -233,4 +244,94 @@ test('job alerts reach only workers within their distance, once the campaign is 
   assert.match(sent[0].title, /Mama Put Kitchen/);
   assert.deepEqual([(await near.ok('alerts')).length, (await far.ok('alerts')).length, (await off.ok('alerts')).length], [1, 0, 0]);
   await near.ok('seenAlerts'); assert.ok((await near.ok('alerts'))[0].seen_at);
+});
+
+test('small business package: 25,000 all in, one person, rush hour, Lagos', async () => {
+  const { person, team } = await world();
+  const partner = person(); const code = (await partner.join('08030000020')).user.ref_code;
+  const boss = person(); await boss.join('08030000021', { ref: code });
+  const sent = { ...spec, pack: 'small', flags: 40, dancers: 9, shirts: true, hours: 8, start: '11:30' };
+  assert.equal((await boss.raw('createCampaign', { spec: { ...sent, state: 'Oyo' } })).status, 400);
+  const { id } = await boss.ok('createCampaign', { spec: sent });
+  const o = await boss.ok('order', { id });
+  assert.deepEqual([o.total, o.crew.length, o.hours, o.start, o.spec.flags, o.crew[0].pay], [25000, 1, 3, '07:00', 0, 4500]);
+  await team.ok('adminConfirmPayment', { id });
+  const w = person(); await w.join('08030000022'); await w.ok('takeJob', { id, role: 'banner' });
+  clock = new Date('2027-03-02T06:30:00Z');
+  await w.ok('checkIn', { slot: (await w.ok('myWork'))[0].id }); await boss.ok('completeCampaign', { id });
+  const margin = 25000 - 4500 - 3000 - 10000;
+  assert.equal((await team.ok('adminMoney'))[0].profit, margin);
+  assert.equal((await partner.ok('partner')).earnings[0].amount, margin * 0.4);
+  const empty = (await boss.ok('createCampaign', { spec: { ...sent, date: '2027-03-03' } })).id; await team.ok('adminConfirmPayment', { id: empty });
+  clock = new Date('2027-03-03T18:00:00Z'); await boss.ok('completeCampaign', { id: empty });
+  assert.equal((await boss.ok('order', { id: empty })).refund_due, 25000, 'nobody came, so all of it goes back');
+  assert.equal((await team.ok('adminMoney'))[0].profit, margin - 13000);
+});
+
+test('next job pass: books the next nearby job in turn, comes back if the job falls through, refunds if none comes', async () => {
+  const { person, team } = await world();
+  const [first, second, boss] = [person(), person(), person()];
+  await first.join('08030000023'); await second.join('08030000024'); await boss.join('08030000025');
+  assert.equal((await first.raw('buyPass')).status, 400, 'off until the team turns it on');
+  await team.ok('adminSaveSettings', { settings: { pass: { on: true, price: 1500 } } });
+  assert.match((await first.raw('buyPass')).data.error, /job alerts first/);
+  for (const w of [first, second]) {
+    await w.ok('saveAlerts', { km: 25, area: 'Ikeja', lat: 6.6, lng: 3.35 });
+    const { id } = await w.ok('buyPass'); assert.equal((await w.ok('buyPass')).id, id, 'one at a time');
+    await team.ok('adminConfirmPayment', { id }); clock = new Date(clock.getTime() + 60_000);
+  }
+  assert.equal((await second.ok('myPass')).pass.ahead, 1);
+  const job = async (extra = {}) => { const { id } = await boss.ok('createCampaign', { spec: { ...spec, banners: 0, flags: 2, people: 2, ...extra } }); await team.ok('adminConfirmPayment', { id }); return id; };
+  await job({ area: 'Ibadan', state: 'Oyo', lat: 7.43, lng: 3.91 });
+  assert.equal((await first.ok('myWork')).length, 0, 'too far away');
+  const near = await job();
+  assert.equal((await first.ok('myWork'))[0].order_id, near);
+  assert.equal((await second.ok('myWork')).length, 0, 'half the places stay open to everyone');
+  assert.equal((await first.ok('myPass')).pass.title, 'Mama Put Kitchen');
+  await team.ok('adminCancel', { id: near, reason: 'Rain' });
+  assert.equal((await first.ok('myPass')).pass.title, null, 'back in the queue');
+  const again = await job({ date: '2027-03-03' });
+  assert.equal((await second.ok('myWork'))[0].order_id, again, 'the other person is now ahead');
+  clock = new Date('2027-03-03T09:00:00Z');
+  await second.ok('checkIn', { slot: (await second.ok('myWork'))[0].id });
+  assert.equal((await second.ok('myPass')).pass, null, 'used');
+  clock = new Date('2027-05-01T09:00:00Z');
+  await first.ok('signIn', { phone: '08030000023', pin: '48213' }); await team.ok('signIn', { phone: '08000000001', pin: '48213' });
+  assert.equal((await first.ok('myPass')).pass, null);
+  const due = (await team.ok('adminOverview')).orders.filter((o: any) => o.refund_due > 0 && o.type === 'pass');
+  assert.deepEqual(due.map((o: any) => o.refund_due), [1500]);
+});
+
+test('many people joining at once fill every place exactly once', async () => {
+  const { person, team } = await world();
+  const boss = person(); await boss.join('08030000030');
+  const { id } = await boss.ok('createCampaign', { spec: { ...spec, banners: 0, flags: 5, people: 5 } }); await team.ok('adminConfirmPayment', { id });
+  const crowd = await Promise.all(Array.from({ length: 8 }, async (_, i) => { const p = person(); await p.join(`080300000${40 + i}`); return p; }));
+  const got = await Promise.all(crowd.map((p) => p.raw('takeJob', { id, role: 'flag' })));
+  assert.equal(got.filter((g) => g.status === 200).length, 5);
+  const orders = await Promise.all(Array.from({ length: 6 }, () => boss.raw('createCampaign', { spec })));
+  assert.ok(orders.every((o) => o.status === 200), 'invoice numbers do not clash');
+});
+
+test('support: a private conversation that both sides can answer and close', async () => {
+  const sent: string[] = [];
+  const { person, team } = await world({ push: { publicKey: async () => 'k', send: async (to, m) => { sent.push(`${m.title}>${to.length}`); return []; } } });
+  const a = person(), nosy = person(); await a.join('08030000060'); await nosy.join('08030000061');
+  await a.ok('savePhone', { endpoint: 'https://fcm.googleapis.com/fcm/send/a', p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) });
+  assert.equal((await a.raw('newTicket', { topic: 'Pay', body: '  ' })).status, 400);
+  const { id } = await a.ok('newTicket', { topic: 'My pay', body: 'When will it come?' });
+  assert.equal((await nosy.raw('ticket', { id })).status, 404); assert.equal((await nosy.raw('reply', { id, body: 'hi' })).status, 404);
+  assert.equal((await nosy.raw('adminTickets')).status, 403);
+  assert.equal((await team.ok('news')).team, 1); assert.equal((await a.ok('news')).team, 0);
+  assert.equal((await team.ok('adminTickets', { status: 'open' })).rows[0].last, 'When will it come?');
+  await team.ok('ticket', { id }); assert.equal((await team.ok('news')).team, 0);
+  clock = new Date(clock.getTime() + 1000);
+  await team.ok('reply', { id, body: 'Tomorrow morning.' });
+  assert.deepEqual(sent, ['GIBISBIG replied>1']);
+  assert.equal((await a.ok('news')).support, 1);
+  const t = await a.ok('ticket', { id });
+  assert.deepEqual(t.messages.map((m: any) => [m.name, m.body]), [['User 60', 'When will it come?'], ['GIBISBIG', 'Tomorrow morning.']]);
+  assert.equal((await a.ok('news')).support, 0);
+  await team.ok('closeTicket', { id }); await a.ok('reply', { id, body: 'It has not come' });
+  assert.equal((await a.ok('ticket', { id })).status, 'open');
 });

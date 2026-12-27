@@ -10,7 +10,7 @@ export async function POST(req: Request) {
     return await handle(new Request(url, req), await serverContext());
   } catch (e) {
     console.error(e);
-    const error = e instanceof SetupError ? e.message : 'GIBISBIG cannot reach its database. Check TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.';
+    const error = e instanceof SetupError ? e.message : 'GIBISBIG cannot reach its database. Check DATABASE_URL in Vercel, including the password in it.';
     return Response.json({ error }, { status: 503 });
   }
 }

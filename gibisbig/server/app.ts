@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
-import { checkCampaign, peopleFor, PRODUCTS, quoteCampaign, quoteCart, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
+import { checkCampaign, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -56,7 +56,7 @@ async function throttle(c: Call, key: string, limit: number, minutes: number) {
   const reset = new Date(Date.parse(c.now) + minutes * 60_000).toISOString();
   await c.db.run(
     `insert into throttle(key,count,reset_at) values(?,1,?) on conflict(key) do update set
-       count = case when reset_at <= ? then 1 else count + 1 end, reset_at = case when reset_at <= ? then excluded.reset_at else reset_at end`,
+       count = case when throttle.reset_at <= ? then 1 else throttle.count + 1 end, reset_at = case when throttle.reset_at <= ? then excluded.reset_at else throttle.reset_at end`,
     [key, reset, c.now, c.now]);
   const [t] = await c.db.all('select count from throttle where key=?', [key]);
   need(t.count <= limit, `Too many tries. Please wait ${minutes} minutes and try again.`, 429);
@@ -98,11 +98,16 @@ async function confirmPin(c: Call, pin: unknown) {
   await c.db.run('delete from throttle where key=?', [`confirm:${u.id}`]);
 }
 /** Turns typed text into a safe "contains" search. */
-const like = (v: unknown) => `%${str(v, 60).replace(/[\\%_]/g, '\\$&')}%`;
+const like = (v: unknown) => `%${str(v, 60).toLowerCase().replace(/[\\%_]/g, '\\$&')}%`;
 const PAGE = 40;
 const pageOf = (c: Call) => (Number.isInteger(c.body.page) && c.body.page > 0 ? Math.min(c.body.page, 10_000) : 0) * PAGE;
 /** Turns a phone typed as 0803... into the +234803... it is stored as, so it can be searched. */
 const phoneLike = (v: unknown) => like(str(v, 30).replace(/[\s()-]/g, '').replace(/^0(?=\d)/, '+234'));
+
+/** Two orders made at the same moment can pick the same invoice number. The loser simply tries the next one. */
+async function numberSafe<T>(make: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) try { return await make(); } catch (e) { if (i > 5 || !/unique/i.test(String((e as Error).message))) throw e; }
+}
 
 const parse = (o: Row): Row => ({ ...o, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
 
@@ -126,36 +131,109 @@ function cleanDesign(d: any) {
 /** Marks who worked, works out the refund and the partner's share. One transaction; safe to repeat. */
 async function completeOrder(c: Call, o: Row, actor: string) {
   const q: StoredQuote = JSON.parse(o.quote);
-  const { service, printCost, referral } = q.terms;
+  const { service, referral } = q.terms;
   const live = `(select status from orders where id=?)='funded'`;
   await c.db.batch([
+    // Locks the order first, so a cancel or a late check-in cannot land halfway through.
+    ['update orders set status=status where id=?', [o.id]],
     [`update slots set status='approved' where order_id=? and status='checked_in' and ${live}`, [o.id, o.id]],
     [`update slots set status='no_show' where order_id=? and status='taken' and ${live}`, [o.id, o.id]],
     [`update orders set status='completed', completed_at=?, refund_due=coalesce((select sum(pay) from slots where order_id=? and status in ('open','no_show')),0)*(100+?)/100
       where id=? and status='funded'`, [c.now, o.id, service, o.id]],
-    [`insert or ignore into referral_earnings(order_id,partner_id,profit,amount,status,created_at)
+    // The one-person package is refunded in full if nobody came, which leaves the banner and delivery as a loss.
+    ...(JSON.parse(o.spec).pack ? [[`update orders set refund_due=total, margin=margin-total+(select sum(pay) from slots where order_id=orders.id)
+      where id=? and status='completed' and completed_at=? and not exists(select 1 from slots where order_id=orders.id and status='approved')`, [o.id, c.now]] as [string, unknown[]]] : []),
+    [`insert into referral_earnings(order_id,partner_id,profit,amount,status,created_at)
       select id, partner, profit, profit*?/100, 'due', ? from (
-        select o.id, u.referred_by partner, coalesce((select sum(pay) from slots where order_id=o.id and status='approved'),0)*?/100 + ?*(100-?)/100 profit
-        from orders o join users u on u.id=o.owner_id where o.id=? and o.status='completed' and u.referred_by is not null) where profit > 0`,
-      [referral, c.now, service, q.print, printCost, o.id]],
+        select o.id, u.referred_by partner, coalesce((select sum(pay) from slots where order_id=o.id and status='approved'),0)*o.service/100 + o.margin profit
+        from orders o join users u on u.id=o.owner_id where o.id=? and o.status='completed' and u.referred_by is not null) earned where profit > 0 on conflict(order_id) do nothing`,
+      [referral, c.now, o.id]],
     audit(actor, 'complete', o.id, c.now),
   ]);
 }
 
+/** Gives a worker one open place in one of the roles. Returns the place, or null when none is left. */
+async function seat(c: Call, orderId: string, workerId: string, roles: string[]): Promise<string | null> {
+  for (let i = 0; i < 6; i++) {
+    const [free] = await c.db.all(`select s.id from slots s join orders o on o.id=s.order_id where s.order_id=? and s.status='open' and o.status='funded'
+      and s.role in (${roles.map(() => '?').join(',')}) and not exists(select 1 from slots x where x.order_id=s.order_id and x.worker_id=?) order by random() limit 1`, [orderId, ...roles, workerId]);
+    if (!free) return null;
+    const n = await c.db.run(`update slots set worker_id=?, status='taken', taken_at=? where id=? and status='open' and (select status from orders where id=slots.order_id)='funded'
+      and not exists(select 1 from slots x where x.order_id=slots.order_id and x.worker_id=?)`, [workerId, c.now, free.id, workerId]).catch((e) => { if (/unique/i.test(e.message)) return 0; throw e; });
+    if (n === 1) return free.id;
+  }
+  return null;
+}
+
+const BUSY = `select s.worker_id from slots s join orders o on o.id=s.order_id where o.date=? and s.status in ('taken','checked_in') and o.status='funded' and s.worker_id is not null`;
+/** Work anyone can do without being asked first. Dancing, talking and mascots stay a choice. */
+const PASS_ROLES = ['banner', 'flag', 'poster', 'wear'];
+
+/** Books the people at the front of the pass queue onto a newly paid campaign near them. */
+async function servePasses(c: Call, orderId: string): Promise<Map<string, string>> {
+  const booked = new Map<string, string>();
+  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,date,(select count(*) from slots where order_id=orders.id) places from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  if (!o) return booked;
+  const { pass } = await getSettings(c.db);
+  // Rounded up, so a one-person job can go to a pass, while bigger jobs keep places for everyone else.
+  let left = Math.ceil((o.places * pass.sharePercent) / 100);
+  if (left < 1) return booked;
+  const busy = new Set((await c.db.all(BUSY, [o.date])).map((r) => r.worker_id));
+  const queue = await c.db.all(`select p.id,p.owner_id,u.alert_lat lat,u.alert_lng lng,u.alert_km km from orders p join users u on u.id=p.owner_id
+    where p.type='pass' and p.status='funded' and p.pass_slot is null and p.pass_until>=? and u.alert_km is not null and u.blocked=0 and u.id<>? order by p.pass_at, p.number`, [c.today, o.owner_id]);
+  for (const p of queue) {
+    if (left < 1) break;
+    if (busy.has(p.owner_id) || kmBetween(p as any, o as any) > p.km) continue;
+    const slot = await seat(c, o.id, p.owner_id, PASS_ROLES);
+    if (!slot) break;
+    await c.db.run('update orders set pass_slot=? where id=?', [slot, p.id]);
+    booked.set(p.owner_id, slot); left--;
+  }
+  return booked;
+}
+
+/** A pass whose job fell through goes back in the queue. One that ran out without a job is listed for a refund. */
+async function sweepPasses(c: Call) {
+  await c.db.batch([
+    [`update orders set pass_slot=null, pass_at=?, pass_until=case when pass_until<? then ? else pass_until end where type='pass' and status='funded' and pass_slot is not null and not exists(
+        select 1 from slots s join orders j on j.id=s.order_id where s.id=orders.pass_slot and s.worker_id=orders.owner_id and j.status<>'cancelled')`, [c.now, c.today, c.today]],
+    [`update orders set status='completed', completed_at=? where type='pass' and status='funded' and pass_slot is not null and exists(
+        select 1 from slots s where s.id=orders.pass_slot and s.status in ('checked_in','approved','no_show','paid'))`, [c.now]],
+    [`update orders set status='cancelled', refund_due=total, cancel_reason='No job came up near you in time.' where type='pass' and status='funded' and pass_slot is null and pass_until<?`, [c.today]],
+  ]);
+}
+
 /** Tells workers who asked to hear about jobs this close to the campaign. */
-async function tellWorkers(c: Call, orderId: string) {
-  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,(select max(pay) from slots where order_id=orders.id and status='open') pay from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
-  if (!o?.pay) return;
+async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>) {
+  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,(select max(pay) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  const open = !!o?.pay;
+  if (booked.size && o) {
+    await nudge(c, `u.id in (${[...booked].map(() => '?').join(',')})`, [...booked.keys()], { title: `You are booked: ${o.title}`, body: `Your pass got you a place in ${o.area} on ${o.date}. Tap to see the meeting point.`, url: '/#account' });
+  }
+  if (!open) return;
   const near = (await c.db.all('select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>?', [o.owner_id]))
-    .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km);
+    .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km && !booked.has(u.id));
   for (let i = 0; i < near.length; i += 200) await c.db.batch(near.slice(i, i + 200).map((u): [string, unknown[]] =>
-    ['insert or ignore into alerts(user_id,order_id,km,created_at) values(?,?,?,?)', [u.id, o.id, Math.round(u.away), c.now]]));
+    ['insert into alerts(user_id,order_id,km,created_at) values(?,?,?,?) on conflict(user_id,order_id) do nothing', [u.id, o.id, Math.round(u.away), c.now]]));
   if (!c.ctx.push || !near.length) return;
   const ids = new Set(near.map((u) => u.id));
   const phones = (await c.db.all('select p.user_id,p.endpoint,p.p256dh,p.auth from phones p join users u on u.id=p.user_id where u.alert_km is not null')).filter((p) => ids.has(p.user_id));
   const gone = await c.ctx.push.send(phones as any, { title: `New job near you: ${o.title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
   if (gone.length) await c.db.batch(gone.map((e) => ['delete from phones where endpoint=?', [e]]));
 }
+
+const phonesOf = (db: Db, where: string, args: unknown[]) => db.all(`select p.endpoint,p.p256dh,p.auth from phones p join users u on u.id=p.user_id where ${where}`, args);
+/** Sends a notification without ever holding up or failing the thing that caused it. */
+async function nudge(c: Call, where: string, args: unknown[], message: { title: string; body: string; url: string }) {
+  if (!c.ctx.push) return;
+  try { const to = await phonesOf(c.db, where, args); if (to.length) await c.ctx.push.send(to as any, message); } catch (e) { console.error('nudge failed', e); }
+}
+const ticketFor = async (c: Call) => {
+  const u = user(c); const [t] = await c.db.all('select t.*,u.name,u.phone from tickets t join users u on u.id=t.user_id where t.id=?', [str(c.body.id, 40)]);
+  need(t && (t.user_id === u.id || u.is_admin), 'We could not find that conversation.', 404);
+  return t;
+};
+const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your message first.'); return t; };
 
 const ops: Record<string, Handler> = {
   async boot(c) {
@@ -231,27 +309,28 @@ const ops: Record<string, Handler> = {
   // ---- Hirers ----
   async createCampaign(c) {
     const u = user(c);
-    const s = c.body.spec as CampaignSpec;
-    need(s && typeof s === 'object', 'Your campaign is empty.');
     const set = await getSettings(c.db);
+    need(c.body.spec && typeof c.body.spec === 'object', 'Your campaign is empty.');
+    const s: CampaignSpec = c.body.spec.pack === 'small' ? smallPackage(c.body.spec, set) : { ...c.body.spec, pack: undefined };
     const problem = checkCampaign(s, c.today, set);
     need(!problem, problem ?? '');
-    const q = withTerms(quoteCampaign(s, set), set);
+    const q = withTerms(quoteCampaign(s, set), s.pack ? { ...set, serviceFeePercent: 0 } : set);
     const thumb = isImage(c.body.thumb, 400_000) ? c.body.thumb : null;
     const id = newId();
     const clean: CampaignSpec = {
+      pack: s.pack,
       title: s.title.trim(), kind: s.kind, election: s.kind === 'political' ? s.election : undefined, people: peopleFor(s),
       banners: s.banners, bannerW: s.bannerW, bannerH: s.bannerH, flags: s.flags, flagSize: s.flagSize, posters: s.posters, posterSize: s.posterSize,
       dancers: s.dancers, talkers: s.talkers, mascots: s.mascots, shirts: !!s.shirts, caps: !!s.caps, bandanas: !!s.bandanas, flyerPacks: s.flyerPacks,
       hours: s.hours, date: s.date, start: s.start, area: str(s.area, 60), state: str(s.state, 60), lat: s.lat, lng: s.lng, meeting: s.meeting.trim(),
     };
-    await c.db.batch([
-      [`insert into orders(id,number,owner_id,type,title,spec,quote,total,status,area,state,lat,lng,date,start,hours,thumb,design,created_at)
-        values(?,(select coalesce(max(number),1000)+1 from orders),?,'campaign',?,?,?,?,'awaiting_payment',?,?,?,?,?,?,?,?,?,?)`,
-        [id, u.id, clean.title, JSON.stringify(clean), JSON.stringify(q), q.total, clean.area, clean.state, clean.lat, clean.lng, clean.date, clean.start, clean.hours, thumb, cleanDesign(c.body.design), c.now]],
+    await numberSafe(() => c.db.batch([
+      [`insert into orders(id,number,owner_id,type,title,spec,quote,total,status,area,state,lat,lng,date,start,hours,thumb,design,created_at,kind,meeting,margin,service)
+        values(?,(select coalesce(max(number),1000)+1 from orders),?,'campaign',?,?,?,?,'awaiting_payment',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [id, u.id, clean.title, JSON.stringify(clean), JSON.stringify(q), q.total, clean.area, clean.state, clean.lat, clean.lng, clean.date, clean.start, clean.hours, thumb, cleanDesign(c.body.design), c.now, clean.kind, clean.meeting, q.margin, q.terms.service]],
       ...q.roles.flatMap((r) => Array.from({ length: r.count }, (): [string, unknown[]] =>
         [`insert into slots(id,order_id,role,pay,status) values(?,?,?,?,'open')`, [newId(), id, r.role, r.rate * clean.hours]])),
-    ]);
+    ]));
     return { id };
   },
 
@@ -272,10 +351,10 @@ const ops: Record<string, Handler> = {
     const q = withTerms(quoteCart(items, state, set), set);
     const id = newId();
     const spec = { address, items: items.map(({ product, qty, w, h, posterSize }) => ({ product, qty, w, h, posterSize })) };
-    await c.db.run(
-      `insert into orders(id,number,owner_id,type,title,spec,quote,total,status,state,design,created_at)
-       values(?,(select coalesce(max(number),1000)+1 from orders),?,'shop','Print order',?,?,?,'awaiting_payment',?,?,?)`,
-      [id, u.id, JSON.stringify(spec), JSON.stringify(q), q.total, state, cleanDesign(c.body.design), c.now]);
+    await numberSafe(() => c.db.run(
+      `insert into orders(id,number,owner_id,type,title,spec,quote,total,status,state,design,created_at,margin)
+       values(?,(select coalesce(max(number),1000)+1 from orders),?,'shop','Print order',?,?,?,'awaiting_payment',?,?,?,?)`,
+      [id, u.id, JSON.stringify(spec), JSON.stringify(q), q.total, state, cleanDesign(c.body.design), c.now, q.margin]));
     return { id };
   },
 
@@ -338,7 +417,7 @@ const ops: Record<string, Handler> = {
   // ---- Workers ----
   async jobs(c) {
     const rows = await c.db.all(
-      `select o.id,o.title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,o.thumb,json_extract(o.spec,'$.kind') kind,
+      `select o.id,o.title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,o.thumb,o.kind,
         s.role, s.pay, count(*) open from orders o join slots s on s.order_id=o.id
        where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>();
@@ -347,6 +426,31 @@ const ops: Record<string, Handler> = {
       jobs.get(o.id).roles.push({ role, pay, open });
     }
     return [...jobs.values()];
+  },
+
+  /** Buys a place at the front of the queue: the next job near this worker is booked for them. */
+  async buyPass(c) {
+    const u = user(c); const set = await getSettings(c.db);
+    need(set.pass.on && set.pass.price > 0, 'The Next Job Pass is not on sale right now.');
+    const mine: Row = await me(c, u.id);
+    need(mine.alert_km, 'Turn on job alerts first, so we know your area.');
+    await sweepPasses(c);
+    const [old] = await c.db.all(`select id from orders where owner_id=? and type='pass' and status in ('awaiting_payment','payment_sent','funded') order by number desc limit 1`, [u.id]);
+    if (old) return { id: old.id };
+    const q = withTerms(passQuote(set), { ...set, serviceFeePercent: 0, referralPercent: 0 }), id = newId();
+    await numberSafe(() => c.db.run(
+      `insert into orders(id,number,owner_id,type,title,spec,quote,total,status,created_at,margin) values(?,(select coalesce(max(number),1000)+1 from orders),?,'pass','Next Job Pass',?,?,?,'awaiting_payment',?,?)`,
+      [id, u.id, JSON.stringify({ days: set.pass.days }), JSON.stringify(q), q.total, c.now, q.margin]));
+    return { id };
+  },
+
+  async myPass(c) {
+    const u = user(c); await sweepPasses(c);
+    const [p] = await c.db.all(`select o.id,o.status,o.pass_until,j.title,j.area,j.date from orders o left join slots s on s.id=o.pass_slot left join orders j on j.id=s.order_id
+      where o.owner_id=? and o.type='pass' and o.status in ('awaiting_payment','payment_sent','funded') order by o.number desc limit 1`, [u.id]);
+    if (!p) return { pass: null };
+    const [q] = await c.db.all(`select count(*) n from orders where type='pass' and status='funded' and pass_slot is null and pass_at<(select pass_at from orders where id=?)`, [p.id]);
+    return { pass: { ...p, ahead: q.n } };
   },
 
   /** Saves where a worker wants to hear about jobs, or stops it when `km` is null. */
@@ -402,12 +506,8 @@ const ops: Record<string, Handler> = {
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
     const busy = await c.db.all(`select 1 from slots s join orders o on o.id=s.order_id where s.worker_id=? and o.date=? and s.status in ('taken','checked_in') and o.status='funded'`, [u.id, o.date]);
     need(!busy.length, 'You already have a job on that day.', 409);
-    const n = await c.db.run(
-      `update slots set worker_id=?, status='taken', taken_at=? where status='open' and id=(select s.id from slots s join orders o on o.id=s.order_id
-        where s.order_id=? and s.role=? and s.status='open' and o.status='funded'
-        and not exists(select 1 from slots x where x.order_id=s.order_id and x.worker_id=?) limit 1)`,
-      [u.id, c.now, o.id, str(c.body.role, 20), u.id]);
-    need(n === 1, 'Someone just took the last place. Try another role or job.', 409);
+    const n = await seat(c, o.id, u.id, [str(c.body.role, 20)]);
+    need(n, 'Someone just took the last place. Try another role or job.', 409);
     return {};
   },
 
@@ -420,7 +520,7 @@ const ops: Record<string, Handler> = {
 
   async myWork(c) {
     return c.db.all(
-      `select s.id,s.role,s.pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,json_extract(o.spec,'$.meeting') meeting
+      `select s.id,s.role,s.pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting
        from slots s join orders o on o.id=s.order_id where s.worker_id=? order by o.date desc limit 200`, [user(c).id]);
   },
 
@@ -474,9 +574,75 @@ const ops: Record<string, Handler> = {
     return { people: r.n, earnings };
   },
 
+  // ---- Support ----
+  /** What is new for this person, for the small counters in the menu. */
+  async news(c) {
+    const u = user(c);
+    const [n] = await c.db.all(
+      `select (select count(*) from alerts a join orders o on o.id=a.order_id where a.user_id=? and a.seen_at is null and o.status='funded' and o.date>=?) jobs,
+        (select count(*) from tickets where user_id=? and for_user=1) support, (select count(*) from tickets where for_team=1 and status='open') team`, [u.id, c.today, u.id]);
+    return { jobs: n.jobs, support: n.support, team: u.is_admin ? n.team : 0 };
+  },
+
+  async newTicket(c) {
+    const u = user(c); const topic = str(c.body.topic, 80), body = words(c.body.body), about = str(c.body.order, 40);
+    need(topic, 'Say what it is about.');
+    if (about) { const [o] = await c.db.all('select owner_id from orders where id=?', [about]); need(o?.owner_id === u.id, 'We could not find that order.', 404); }
+    await throttle(c, `ticket:${u.id}`, 10, 1440);
+    const id = newId();
+    await numberSafe(() => c.db.batch([
+      [`insert into tickets(id,number,user_id,order_id,topic,status,created_at,updated_at) values(?,(select coalesce(max(number),100)+1 from tickets),?,?,?,'open',?,?)`, [id, u.id, about || null, topic, c.now, c.now]],
+      ['insert into messages(id,ticket_id,user_id,from_team,body,created_at) values(?,?,?,0,?,?)', [newId(), id, u.id, body, c.now]],
+    ]));
+    await nudge(c, 'u.is_admin=1', [], { title: `New support message: ${topic}`, body: body.slice(0, 120), url: '/#team' });
+    return { id };
+  },
+
+  async myTickets(c) {
+    return c.db.all('select id,number,topic,status,updated_at,for_user from tickets where user_id=? order by updated_at desc limit 50', [user(c).id]);
+  },
+
+  async ticket(c) {
+    const t = await ticketFor(c), mine = t.user_id === c.user!.id;
+    const messages = await c.db.all('select m.id,m.from_team,m.body,m.created_at,u.name from messages m join users u on u.id=m.user_id where m.ticket_id=? order by m.created_at, m.id limit 500', [t.id]);
+    if (mine ? t.for_user : t.for_team) await c.db.run(`update tickets set ${mine ? 'for_user' : 'for_team'}=0 where id=? and updated_at=?`, [t.id, t.updated_at]);
+    // Customers see "GIBISBIG", not which member of the team wrote.
+    return { id: t.id, number: t.number, topic: t.topic, status: t.status, order_id: t.order_id, mine, ...(mine ? {} : { name: t.name, phone: t.phone }), messages: messages.map((m) => ({ ...m, name: mine && m.from_team ? 'GIBISBIG' : m.name })) };
+  },
+
+  /** A new message opens a closed conversation again. */
+  async reply(c) {
+    const t = await ticketFor(c), body = words(c.body.body), team = t.user_id === c.user!.id ? 0 : 1;
+    await throttle(c, `reply:${c.user!.id}`, 120, 60);
+    await c.db.batch([
+      ['insert into messages(id,ticket_id,user_id,from_team,body,created_at) values(?,?,?,?,?,?)', [newId(), t.id, c.user!.id, team, body, c.now]],
+      [`update tickets set status='open', updated_at=?, for_user=?, for_team=? where id=?`, [c.now, team, team ? 0 : 1, t.id]],
+    ]);
+    await (team ? nudge(c, 'u.id=?', [t.user_id], { title: 'GIBISBIG replied', body: body.slice(0, 120), url: `/#support-${t.id}` })
+      : nudge(c, 'u.is_admin=1', [], { title: `Support: ${t.topic}`, body: body.slice(0, 120), url: '/#team' }));
+    return {};
+  },
+
+  async closeTicket(c) {
+    const t = await ticketFor(c);
+    await c.db.run(`update tickets set status='closed', for_team=0 where id=?`, [t.id]);
+    return {};
+  },
+
   // ---- Team ----
+  async adminTickets(c) {
+    admin(c); const q = str(c.body.q, 60), status = str(c.body.status, 10);
+    const rows = await c.db.all(
+      `select t.id,t.number,t.topic,t.status,t.updated_at,t.for_team,u.name,u.phone,o.number order_number,
+        (select body from messages where ticket_id=t.id order by created_at desc, id desc limit 1) last
+       from tickets t join users u on u.id=t.user_id left join orders o on o.id=t.order_id
+       where (?='' or t.status=?) and (?='' or lower(t.topic) like ? escape '\\' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\')
+       order by t.for_team desc, t.updated_at desc limit ? offset ?`, [status, status, q, like(q), like(q), phoneLike(q), PAGE + 1, pageOf(c)]);
+    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, last: String(r.last ?? '').slice(0, 140) })), more: rows.length > PAGE };
+  },
+
   async adminOverview(c) {
-    admin(c);
+    admin(c); await sweepPasses(c);
     const [t] = await c.db.all(`select
       coalesce(sum(case when status in ('funded') then total end),0) held, coalesce(sum(case when status in ('funded','completed') then total end),0) received,
       coalesce(sum(case when status='funded' then 1 else 0 end),0) live from orders`);
@@ -512,17 +678,19 @@ const ops: Record<string, Handler> = {
 
   async adminConfirmPayment(c) {
     const a = admin(c); const id = str(c.body.id, 40);
-    const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,'bank') where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, id]);
+    const { pass } = await getSettings(c.db), until = new Date(Date.parse(c.today) + pass.days * 86400_000).toISOString().slice(0, 10);
+    const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,'bank'), pass_at=case when type='pass' then ? end, pass_until=case when type='pass' then ? end
+      where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, c.now, until, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
     await c.db.batch([audit(a.id, 'confirm-payment', id, c.now)]);
     // The payment is confirmed either way: a problem telling workers must not undo it or look like a failure.
-    await tellWorkers(c, id).catch((e) => console.error('alerts failed', e));
+    await servePasses(c, id).catch((e) => { console.error('passes failed', e); return new Map<string, string>(); }).then((booked) => tellWorkers(c, id, booked)).catch((e) => console.error('alerts failed', e));
     return {};
   },
 
   async adminComplete(c) {
     const a = admin(c); const o = await orderFor(c);
-    need(o.status === 'funded', 'That order is not running.', 409);
+    need(o.status === 'funded' && o.type !== 'pass', 'That order is not running.', 409);
     await completeOrder(c, o, a.id);
     return {};
   },
@@ -578,7 +746,7 @@ const ops: Record<string, Handler> = {
         const v = from[k], at = path + k;
         if (typeof base[k] === 'object') { need(v && typeof v === 'object', 'Those settings are not valid.'); fill(base[k], v, `${at}.`); continue; }
         if (typeof base[k] === 'number') {
-          const max = ['printCostPercent', 'referralPercent'].includes(k) ? 100 : 10_000_000;
+          const max = ['printCostPercent', 'referralPercent', 'sharePercent'].includes(k) ? 100 : 10_000_000;
           need(Number.isInteger(v) && v >= 0 && v <= max, max === 100 ? 'Percentages go from 0 to 100.' : 'Prices must be whole numbers.');
         } else if (typeof base[k] === 'boolean') need(typeof v === 'boolean', 'Those settings are not valid.');
         const next = typeof base[k] === 'string' ? str(v, at === 'notice' ? 240 : 160) : v;
@@ -593,6 +761,8 @@ const ops: Record<string, Handler> = {
     need(!out.solana.address || isAddress(out.solana.address), 'That is not a Solana wallet address. Copy it again from your wallet.');
     need(!out.solana.address || out.solana.nairaPerUsdc > 0, 'Add how many naira one USDC is worth.');
     need(minHours >= 1 && maxHours <= 12 && minHours <= maxHours, 'Hours should be from 1 to 12, lowest first.');
+    need(!out.pass.on || (out.pass.price > 0 && out.pass.days >= 1 && out.pass.days <= 90), 'Give the pass a price, and 1 to 90 days.');
+    need(!out.small.on || (out.small.price > 0 && out.small.hours >= 1 && out.small.hours <= 8), 'Give the package a price, and 1 to 8 hours.');
     need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
     need(Object.values(out.elections).every((d: any) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d))), 'Choose both polling days.');
     need(Object.values(out.ids).some(Boolean), 'Accept at least one kind of ID.');
@@ -611,7 +781,7 @@ const ops: Record<string, Handler> = {
       `select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.created_at,o.refund_due,o.refunded_at,o.pay_method,u.name owner,u.phone,
         (select count(*) from slots where order_id=o.id) slots, (select count(*) from slots where order_id=o.id and worker_id is not null) filled
        from orders o join users u on u.id=o.owner_id
-       where (?='' or o.status=?) and (?='' or o.type=?) and (?='' or o.title like ? escape '\\' or u.name like ? escape '\\' or u.phone like ? escape '\\' or 'GB-'||o.number like ? escape '\\')
+       where (?='' or o.status=?) and (?='' or o.type=?) and (?='' or lower(o.title) like ? escape '\\' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or 'gb-'||o.number like ? escape '\\')
        order by o.number desc limit ? offset ?`,
       [str(status, 20), str(status, 20), str(type, 20), str(type, 20), q, like(q), like(q), phoneLike(q), like(q), PAGE + 1, pageOf(c)]);
     return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
@@ -641,7 +811,7 @@ const ops: Record<string, Handler> = {
         (select count(*) from slots where worker_id=u.id and status='no_show') missed,
         (select count(*) from users x where x.referred_by=u.id) brought
        from users u left join verifications v on v.user_id=u.id
-       where (?='' or u.name like ? escape '\\' or u.phone like ? escape '\\') ${Object.hasOwn(only, kind) ? only[kind] : ''}
+       where (?='' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\') ${Object.hasOwn(only, kind) ? only[kind] : ''}
        order by u.created_at desc, u.id limit ? offset ?`, [q, like(q), phoneLike(q), PAGE + 1, pageOf(c)]);
     return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
   },
@@ -680,13 +850,12 @@ const ops: Record<string, Handler> = {
     admin(c);
     const by = (sql: string) => c.db.all(sql);
     const [received, finished, workers, partners, refunds] = await Promise.all([
-      by(`select substr(funded_at,1,7) month, count(*) orders, sum(total) amount from orders where funded_at is not null group by 1`),
-      by(`select substr(o.completed_at,1,7) month, sum(json_extract(o.quote,'$.print')*(100-json_extract(o.quote,'$.terms.printCost'))/100
-           + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid')),0)*json_extract(o.quote,'$.terms.service')/100) amount
+      by(`select substr(funded_at,1,7) as month, count(*) orders, sum(total) amount from orders where funded_at is not null group by 1`),
+      by(`select substr(o.completed_at,1,7) as month, sum(o.margin + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid')),0)*o.service/100) amount
           from orders o where o.status='completed' group by 1`),
-      by(`select substr(paid_at,1,7) month, sum(pay) amount from slots where status='paid' group by 1`),
-      by(`select substr(created_at,1,7) month, sum(amount) amount from referral_earnings group by 1`),
-      by(`select substr(refunded_at,1,7) month, sum(refund_due) amount from orders where refunded_at is not null group by 1`),
+      by(`select substr(paid_at,1,7) as month, sum(pay) amount from slots where status='paid' group by 1`),
+      by(`select substr(created_at,1,7) as month, sum(amount) amount from referral_earnings group by 1`),
+      by(`select substr(refunded_at,1,7) as month, sum(refund_due) amount from orders where refunded_at is not null group by 1`),
     ]);
     const months = [...new Set([received, finished, workers, partners, refunds].flat().map((r) => r.month as string))].sort().reverse().slice(0, 24);
     const pick = (l: Row[], m: string) => l.find((r) => r.month === m)?.amount ?? 0;

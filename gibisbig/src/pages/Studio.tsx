@@ -80,6 +80,7 @@ export function Studio() {
 
       <div className="studio-panel">
         <h1>Build your campaign</h1>
+        {settings.small.on && <p className="small">Just starting? <a href="#small">One banner and one person at rush hour, {naira(settings.small.price)}</a>.</p>}
 
         <section id="your-name">
           <h2>Your name on it</h2>

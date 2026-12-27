@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ELECTIONS, ID_TYPES, PLACEHOLDERS, SOLD_LABEL, type Settings } from '../../shared/config.ts';
+import { naira } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Pin } from '../SignIn.tsx';
 import { useAction } from '../ui.tsx';
@@ -12,6 +13,7 @@ const LABEL: Record<string, string> = {
   'bank.bankName': 'Bank', 'bank.accountName': 'Account name', 'bank.accountNumber': 'Account number', 'solana.address': 'Solana wallet address', 'solana.nairaPerUsdc': 'Naira for 1 USDC',
   'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
+  'small.on': 'Sell this package', 'small.price': 'Price, all in', 'small.hours': 'Hours held', 'small.printCost': 'What the banner costs you to make', 'small.lagosOnly': 'Lagos only', 'pass.on': 'Sell this pass', 'pass.price': 'Price', 'pass.days': 'Days before a refund', 'pass.sharePercent': 'Most places passes can take, %',
   ...Object.fromEntries(Object.entries(ID_TYPES).map(([k, v]) => [`ids.${k}`, v])), ...Object.fromEntries(Object.entries(SOLD_LABEL).map(([k, v]) => [`sell.${k}`, v])),
 };
 const waiting = (s: Settings) => PLACEHOLDERS.filter((p) => !s.confirmed.includes(p));
@@ -26,9 +28,11 @@ export function toFix(s: Settings): string[] {
   ].filter((x): x is string => !!x);
 }
 
-const SECTIONS: { title: string; keys: Key[]; text?: ReactNode; secret?: boolean }[] = [
+const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) => ReactNode); secret?: boolean }[] = [
   { title: 'Print prices', keys: ['prices'], text: 'In naira. New prices apply from the next invoice.' },
   { title: 'Worker pay per hour', keys: ['rates'], text: 'What each worker receives. Your service fee is added on top.' },
+  { title: 'Small business package', keys: ['small'], text: (s) => { const cost = s.rates.hold * s.small.hours + s.small.printCost, left = s.small.price - cost - s.logistics.lagos, far = s.small.price - cost - s.logistics.other; return `One 3 × 2 ft banner and one person at rush hour. With your saved figures, a Lagos package leaves ${naira(left)} after worker pay, the banner and delivery${left > 0 ? `, and ${naira(left - Math.floor((left * s.referralPercent) / 100))} if a partner brought it` : ''}. Outside Lagos it ${far < 0 ? `loses ${naira(-far)}` : `leaves ${naira(far)}`}.`; } },
+  { title: 'Next Job Pass for workers', keys: ['pass'], text: 'Workers pay to be booked on the next job near them. Alerts and joining jobs stay free. Nigeria’s Labour Act controls agencies that charge for finding work, and an international agreement Nigeria has signed says agencies should not charge workers. Get legal advice before you switch this on.' },
   { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent', 'logistics'] },
   { title: 'Bank account customers pay into', keys: ['bank'], secret: true },
   { title: 'Pay with USDC on Solana', keys: ['solana'], secret: true, text: <>Customers see this choice once both boxes are filled. Clear the address to switch it off. Update the rate often, because it sets how much USDC they send. Only paste the public address here, never your secret phrase. Under Central Bank rules in force since November 2026, dollar stablecoins may not be used to price or settle naira bills in Nigeria unless the law allows it, so get legal advice before you switch this on.</> },
@@ -59,7 +63,7 @@ function Section({ title, keys, text, secret, start, onSaved }: (typeof SECTIONS
       const { settings } = await api('adminSaveSettings', { settings: v, pin });
       setV(structuredClone(Object.fromEntries(keys.map((k) => [k, settings[k]])))); setPin(''); onSaved(settings);
     }, `Saved: ${title}.`); }}>
-      <fieldset><legend>{title}</legend>{text && <p className="full">{text}</p>}
+      <fieldset><legend>{title}</legend>{text && <p className="full">{typeof text === 'function' ? text(start) : text}</p>}
         {keys.flatMap((k) => (typeof v[k] === 'object' ? Object.entries(v[k]).map(([n, x]) => row(`${k}.${n}`, x as string, (y) => setV({ ...v, [k]: { ...v[k], [n]: y } }))) : [row(k, v[k], (y) => setV({ ...v, [k]: y }))]))}
         {secret && !DEMO && <Pin id={`pin-${keys[0]}`} label="Your own 5 digit code" value={pin} onChange={setPin} />}
         <div className="full"><button className="btn small" disabled={busy}>Save</button></div>
