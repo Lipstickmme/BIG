@@ -1,0 +1,170 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, MAX_HOURS, MIN_HOURS, POSTER_SIZES } from '../../shared/config.ts';
+import { bannerPrice, checkCampaign, holdersFor, naira, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
+import { api } from '../api.ts';
+import { AreaMap, centre, loadAreas, type Area } from '../AreaMap.tsx';
+import { Icon, type IconName } from '../icons.tsx';
+import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
+import { Stage } from '../Stage.tsx';
+import { Chips, Count, readPicture, shortState, Stepper, stored, useAction, useApp } from '../ui.tsx';
+
+export const PALETTE: [string, string][] = [['#ff6a00', '#ffffff'], ['#ffc800', '#241037'], ['#ff2e7e', '#ffffff'], ['#00a99d', '#ffffff'], ['#6b3df5', '#ffc800'], ['#1769ff', '#ffffff'], ['#d4121f', '#ffffff'], ['#0f8a3c', '#ffffff'], ['#ffffff', '#ff6a00'], ['#241037', '#ffc800']];
+export const DEFAULT_DESIGN: Design = { name: '', line: '', bg: '#ff6a00', ink: '#ffffff', art: {} };
+const blank = (today: string): CampaignSpec => ({
+  title: '', kind: 'business', election: 'national', people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
+  shirts: false, caps: false, bandanas: false, flyerPacks: 0, hours: 4, date: new Date(Date.parse(today) + 4 * 86400_000).toISOString().slice(0, 10), start: '09:00', area: '', state: '', lat: null, lng: null, meeting: '',
+});
+const POWER: [number, string][] = [[2, 'Warming up'], [5, 'Turning heads'], [10, 'Street talk'], [25, 'Traffic stopper'], [60, 'Talk of the town'], [Infinity, 'Absolutely BIG']];
+
+const Tile = ({ icon, name, price, count, on, children }: { icon: IconName; name: string; price: string; count: number; on: (n: number) => void; children?: ReactNode }) => (
+  <div className={`tile${count ? ' on' : ''}`}>
+    <button type="button" className="tile-add" onClick={() => on(count + 1)} aria-label={`Add: ${name}`}><Icon name={icon} size={52} /><strong>{name}</strong><small>{price}</small></button>
+    <Stepper label={name} value={count} onChange={on} />
+    {children}
+  </div>
+);
+const Wear = ({ icon, name, price, on, toggle }: { icon: IconName; name: string; price: number; on: boolean; toggle: () => void }) => (
+  <button type="button" className="wear" aria-pressed={on} onClick={toggle}><Icon name={icon} size={44} /><strong>{name}</strong><small>{naira(price)} each</small></button>
+);
+
+export function Studio() {
+  const app = useApp(); const { settings, today } = app;
+  const [act, busy] = useAction();
+  const [spec, setSpec] = useState<CampaignSpec>(() => { const s = stored.get('gibisbig-spec', blank(today)); return s.date > today ? s : { ...s, date: blank(today).date }; });
+  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
+  const [place, setPlace] = useState<Place>('junction');
+  const [slot, setSlot] = useState<ArtSlot>('all');
+  const set = (p: Partial<CampaignSpec>) => setSpec((s) => ({ ...s, ...p }));
+  const look = (p: Partial<Design>) => setDesign((d) => ({ ...d, ...p }));
+  useEffect(() => stored.set('gibisbig-spec', spec), [spec]);
+  useEffect(() => stored.set('gibisbig-design', { ...design, art: {} }), [design]);
+
+  const quote = useMemo(() => quoteCampaign(spec, settings), [spec, settings]);
+  const people = peopleFor(spec), roles = rolesFor(spec), busyHands = people - roles.wear;
+  const area: Area | null = spec.lat != null && spec.lng != null ? { area: spec.area, state: spec.state, lat: spec.lat, lng: spec.lng } : null;
+  const political = spec.kind === 'political';
+  const step = POWER.findIndex(([n]) => people <= n);
+  const p = settings.prices, r = settings.rates;
+
+  const submit = () => {
+    const full = { ...spec, title: design.name };
+    const problem = checkCampaign(full, today);
+    if (problem) { app.toast(problem, true); document.getElementById(!design.name.trim() ? 'your-name' : problem.includes('Masq') || problem.includes('person') ? 'your-crew' : 'your-area')?.scrollIntoView({ behavior: 'smooth' }); return; }
+    app.signedIn(() => void act(async () => {
+      const thumb = await snapshot(full, design, place);
+      const { id } = await api('createCampaign', { spec: full, design, thumb });
+      app.go(`invoice-${id}`);
+    }));
+  };
+  const upload = (f?: File) => f && act(async () => { const url = await readPicture(f); setDesign((d) => ({ ...d, art: { ...d.art, [slot]: url } })); }, 'Your artwork is on.');
+
+  return (
+    <main className="studio">
+      <section className="studio-stage">
+        <Stage spec={spec} design={design} place={place} label={`Preview: ${people} people, ${spec.banners} banners, ${spec.flags} flags and ${spec.posters} posters at a ${PLACES[place].label.toLowerCase()}`} />
+        <div className="stage-top"><Chips label="Background" value={place} onChange={setPlace} options={(Object.keys(PLACES) as Place[]).map((k) => [k, PLACES[k].label])} /></div>
+        <div className="power" aria-label={`Crew of ${people}: ${POWER[step][1]}`}>
+          <span>{people} {people === 1 ? 'person' : 'people'}</span><i>{POWER.map((_, i) => <b key={i} className={i <= step ? 'lit' : ''} />)}</i><strong key={step}>{POWER[step][1]}</strong>
+        </div>
+      </section>
+
+      <div className="studio-panel">
+        <h1>Build your campaign</h1>
+
+        <section id="your-name">
+          <h2>Your name on it</h2>
+          <div className="two">
+            <label className="field" htmlFor="d-name">Business or campaign name<input id="d-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
+            <label className="field" htmlFor="d-line">Short message<input id="d-line" maxLength={80} placeholder="Now open, come and chop!" value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
+          </div>
+          <div className="swatches" role="group" aria-label="Colours">
+            {PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}
+            <label className="mix">Background<input type="color" value={design.bg} onChange={(e) => look({ bg: e.target.value })} /></label>
+            <label className="mix">Letters<input type="color" value={design.ink} onChange={(e) => look({ ink: e.target.value })} /></label>
+          </div>
+          <div className="upload">
+            <label className="btn ghost">Upload my design<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            <label>for <select value={slot} onChange={(e) => setSlot(e.target.value as ArtSlot)}><option value="all">everything</option><option value="banner">banners</option><option value="flag">flags</option><option value="poster">posters</option><option value="shirt">shirts</option></select></label>
+            {Object.keys(design.art).length > 0 && <button type="button" className="text" onClick={() => look({ art: {} })}>Remove uploads</button>}
+          </div>
+        </section>
+
+        <section id="your-crew">
+          <h2>Tap to add. Watch them appear.</h2>
+          <div className="tiles">
+            <Tile icon="people" name="People" price={`${naira(r.wear)} per hour`} count={people} on={(n) => set({ people: Math.max(busyHands, n) })}><small className="hint">{roles.wear ? `${roles.wear} free to hold something` : 'Everyone has a job'}</small></Tile>
+            <Tile icon="banner" name="Banner" price={naira(bannerPrice(spec.bannerW, spec.bannerH, settings))} count={spec.banners} on={(n) => set({ banners: n })}><small className="hint">Needs {holdersFor(spec.bannerW, spec.bannerH)} people each</small></Tile>
+            <Tile icon="flag" name="Flag" price={naira(spec.flagSize === 'big' ? p.flagBig : p.flagSmall)} count={spec.flags} on={(n) => set({ flags: n })}><Chips label="Flag size" value={spec.flagSize} onChange={(flagSize) => set({ flagSize })} options={[['small', FLAG_SIZES.small.note], ['big', FLAG_SIZES.big.note]]} /></Tile>
+            <Tile icon="poster" name="Poster" price={naira(posterPrice(spec.posterSize, settings))} count={spec.posters} on={(n) => set({ posters: n })}><Chips label="Poster size" value={spec.posterSize} onChange={(posterSize) => set({ posterSize })} options={(['A2', 'A1', 'A0'] as const).map((k) => [k, POSTER_SIZES[k].label])} /></Tile>
+            <Tile icon="dance" name="Dancer" price={`${naira(r.dance)} per hour`} count={spec.dancers} on={(n) => set({ dancers: n })} />
+            <Tile icon="talk" name="Talker" price={`${naira(r.talk)} per hour`} count={spec.talkers} on={(n) => set({ talkers: n })}><small className="hint">Chats to customers</small></Tile>
+            {!political && <Tile icon="mascot" name="Mascot" price={`${naira(r.mascot)} per hour + suit`} count={spec.mascots} on={(n) => set({ mascots: n })} />}
+            <Tile icon="flyer" name="500 flyers" price={naira(p.flyerPack)} count={spec.flyerPacks} on={(n) => set({ flyerPacks: n })} />
+          </div>
+          <h3>Banner size</h3>
+          <div className="sizes" role="group" aria-label="Banner size">
+            {BANNER_SIZES.map(([w, h]) => (
+              <button type="button" key={`${w}x${h}`} aria-pressed={spec.bannerW === w && spec.bannerH === h} onClick={() => set({ bannerW: w, bannerH: h, banners: Math.max(1, spec.banners) })}>
+                <i style={{ width: 8 + w * 1.9, height: 5 + h * 2.6, background: design.bg }} /><strong>{w} × {h} ft</strong><small>{holdersFor(w, h)} people</small><small>{naira(bannerPrice(w, h, settings))}</small>
+              </button>
+            ))}
+          </div>
+          <div className="custom">Your own size
+            <Stepper label="Banner width in feet" value={spec.bannerW} min={3} max={60} onChange={(bannerW) => set({ bannerW })} /> ft wide
+            <Stepper label="Banner height in feet" value={spec.bannerH} min={2} max={20} onChange={(bannerH) => set({ bannerH })} /> ft tall
+          </div>
+          <h3>Dress the crew</h3>
+          <div className="wears">
+            <Wear icon="shirt" name="Shirts" price={p.shirt} on={spec.shirts} toggle={() => set({ shirts: !spec.shirts })} /><Wear icon="cap" name="Caps" price={p.cap} on={spec.caps} toggle={() => set({ caps: !spec.caps })} /><Wear icon="bandana" name="Bandanas" price={p.bandana} on={spec.bandanas} toggle={() => set({ bandanas: !spec.bandanas })} />
+          </div>
+        </section>
+
+        <section id="your-area">
+          <h2>Where and when</h2>
+          <p>Tap the map to choose your area.</p>
+          <AreaMap value={area} onPick={(a) => set(a)} />
+          <AreaSelect value={area} onPick={(a) => set(a)} />
+          <div className="two">
+            <label className="field" htmlFor="c-date">Date<input id="c-date" type="date" value={spec.date} onChange={(e) => set({ date: e.target.value })} /></label>
+            <label className="field" htmlFor="c-start">Start time<input id="c-start" type="time" value={spec.start} onChange={(e) => set({ start: e.target.value })} /></label>
+          </div>
+          <label className="field" htmlFor="c-hours">How long: <strong>{spec.hours} hours</strong><input id="c-hours" type="range" min={MIN_HOURS} max={MAX_HOURS} value={spec.hours} onChange={(e) => set({ hours: +e.target.value })} /></label>
+          <label className="field" htmlFor="c-meet">Meeting point (only your crew sees this)<input id="c-meet" maxLength={200} placeholder="In front of the main gate" value={spec.meeting} onChange={(e) => set({ meeting: e.target.value })} /></label>
+          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0 } : {}) })}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          {political && <div className="note">
+            <label className="field" htmlFor="c-elec">Which election?<select id="c-elec" value={spec.election} onChange={(e) => set({ election: e.target.value as CampaignSpec['election'] })}>{Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+            <p>The last campaign day for this election is <strong>{ELECTIONS[spec.election ?? 'national'].lastDay}</strong>. The law also bans masquerades at political campaigns, so mascots are off. Workers are paid to campaign, never to vote.</p>
+          </div>}
+        </section>
+
+        <section>
+          <h2>Your bill</h2>
+          <table className="bill"><tbody>
+            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{l.group !== 'fee' && l.group !== 'area' && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
+            {!spec.state && <tr><td>Delivery and coordination<small>Pick an area to see this</small></td><td>…</td></tr>}
+          </tbody></table>
+        </section>
+      </div>
+
+      <div className="paybar">
+        <div><small>{area ? `${spec.area}, ${shortState(spec.state)}` : 'Pick an area for the full price'}</small><strong><Count value={quote.total} format={naira} /></strong></div>
+        <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
+      </div>
+    </main>
+  );
+}
+
+export function AreaSelect({ value, onPick }: { value: Area | null; onPick: (a: Area) => void }) {
+  const [list, setList] = useState<Awaited<ReturnType<typeof loadAreas>>>([]);
+  const [state, setState] = useState(value?.state ?? 'Lagos');
+  useEffect(() => { loadAreas().then(setList, () => {}); }, []);
+  useEffect(() => { if (value?.state) setState(value.state); }, [value?.state]);
+  const states = useMemo(() => [...new Set(list.map((f) => f.properties.s))].sort(), [list]);
+  const lgas = list.filter((f) => f.properties.s === state).sort((a, b) => a.properties.n.localeCompare(b.properties.n));
+  return (
+    <div className="two">
+      <label className="field" htmlFor="a-state">State<select id="a-state" value={state} onChange={(e) => setState(e.target.value)}>{states.map((s) => <option key={s} value={s}>{shortState(s)}</option>)}</select></label>
+      <label className="field" htmlFor="a-lga">Area<select id="a-lga" value={value && value.state === state ? value.area : ''} onChange={(e) => { const f = lgas.find((x) => x.properties.n === e.target.value); if (f) onPick({ area: f.properties.n, state, ...centre(f) }); }}><option value="" disabled>Choose an area</option>{lgas.map((f) => <option key={f.properties.n}>{f.properties.n}</option>)}</select></label>
+    </div>
+  );
+}
