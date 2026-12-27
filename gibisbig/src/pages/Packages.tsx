@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Settings } from '../../shared/config.ts';
 import { addsFor, addTo, inside, PACKAGES, packageSpec, packagesOnSale, type Add, type Package } from '../../shared/packages.ts';
-import { bannerPrice, naira, quoteCampaign, type CampaignSpec } from '../../shared/pricing.ts';
+import { bannerPrice, hoursText, naira, quoteCampaign, type CampaignSpec } from '../../shared/pricing.ts';
 import { art, DEFAULT_DESIGN } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
+import { Offer, Stamp } from '../Promo.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Count, startFresh, Stepper, stored, useApp, useNear } from '../ui.tsx';
 
@@ -88,10 +89,11 @@ export function PackageCards({ swipe }: { swipe?: boolean }) {
   return (
     <ul className={swipe ? 'packs swipe' : 'packs'}>
       {settings.small.on && <li><article>
+        <Stamp />
         <img src={art('pack_small')} alt="" width="640" height="400" loading="lazy" />
         <div className="pack-in"><h3 className="pack-name">Small business</h3><p>One person holding your banner in your area at rush hour.</p>
-          <small>3 × 2 ft banner, 1 person, {settings.small.hours} hours</small>
-          <p className="pack-price"><b>{naira(settings.small.price)}</b> all in{settings.small.lagosOnly && ', in Lagos'}</p>
+          <small>3 × 2 ft banner, 1 person, {hoursText(settings.small.hours)}</small>
+          <p className="pack-price"><b>{naira(settings.small.price)}</b> all in{settings.small.lagosOnly && ', in Lagos'} <Offer /></p>
           <p className="small">One fixed price. Want more people or items? Pick any other package and add to it.</p>
           <div className="pack-go"><a className="btn" href="#small">Book this</a></div></div>
       </article></li>}
