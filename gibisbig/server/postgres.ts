@@ -7,7 +7,9 @@ export const numbered = (sql: string) => { let n = 0; return sql.replace(/\?/g, 
 /** Brings databases made by an earlier version up to date. Safe to repeat. */
 const CHANGES = `alter table slots add column if not exists extra integer not null default 0;
 alter table slots add column if not exists covered integer not null default 0;
-alter table users add column if not exists email text;`;
+alter table users add column if not exists email text;
+alter table orders add column if not exists post_ok text;
+alter table slots add column if not exists post text;`;
 
 /**
  * The same tables for Postgres. Supabase can publish tables in `public` to anyone holding its public key, so every

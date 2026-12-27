@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
-import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
+import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -141,22 +141,24 @@ function cleanDesign(d: any) {
 /** Marks who worked, works out the refund and the partner's share. One transaction; safe to repeat. */
 async function completeOrder(c: Call, o: Row, actor: string) {
   const q: StoredQuote = JSON.parse(o.quote);
-  const { service, referral } = q.terms, cover = q.cover ?? 0;
+  const { service, referral } = q.terms, cover = q.cover ?? 0, cut = Math.round(Number(q.creatorCut) || 0);
   const live = `(select status from orders where id=?)='funded'`;
   await c.db.batch([
     // Locks the order first, so a cancel or a late check-in cannot land halfway through.
     ['update orders set status=status where id=?', [o.id]],
     [`update slots set status='approved' where order_id=? and status='checked_in' and ${live}`, [o.id, o.id]],
     [`update slots set status='no_show' where order_id=? and status='taken' and ${live}`, [o.id, o.id]],
-    [`update orders set status='completed', completed_at=?, refund_due=coalesce((select sum(pay) from slots where order_id=? and status in ('open','no_show') and covered=0),0)*(100+?)/100,
+    [`update orders set status='completed', completed_at=?, refund_due=coalesce((select sum(pay) from slots where order_id=? and status in ('open','no_show') and covered=0 and role<>'create'),0)*(100+?)/100
+          +coalesce((select sum(pay+${cut}) from slots where order_id=orders.id and status in ('open','no_show') and covered=0 and role='create'),0),
         margin=margin-coalesce((select sum(extra) from slots where order_id=orders.id and status='approved'),0)
+          -${cut}*(select count(*) from slots where order_id=orders.id and status in ('open','no_show') and covered=0 and role='create')
       where id=? and status='funded'`, [c.now, o.id, service, o.id]],
     // The one-person package is refunded if nobody came, apart from the cover fee, which leaves the banner and delivery as a loss.
     ...(JSON.parse(o.spec).pack ? [[`update orders set refund_due=total-?, margin=margin-total+?+(select sum(pay) from slots where order_id=orders.id and covered=0)
       where id=? and status='completed' and completed_at=? and not exists(select 1 from slots where order_id=orders.id and status='approved')`, [cover, cover, o.id, c.now]] as [string, unknown[]]] : []),
     [`insert into referral_earnings(order_id,partner_id,profit,amount,status,created_at)
       select id, partner, profit, profit*?/100, 'due', ? from (
-        select o.id, u.referred_by partner, coalesce((select sum(pay) from slots where order_id=o.id and status='approved'),0)*o.service/100 + o.margin profit
+        select o.id, u.referred_by partner, coalesce((select sum(pay) from slots where order_id=o.id and status='approved' and role<>'create'),0)*o.service/100 + o.margin profit
         from orders o join users u on u.id=o.owner_id where o.id=? and o.status='completed' and u.referred_by is not null) earned where profit > 0 on conflict(order_id) do nothing`,
       [referral, c.now, o.id]],
     audit(actor, 'complete', o.id, c.now),
@@ -175,6 +177,10 @@ async function seat(c: Call, orderId: string, workerId: string, roles: string[])
   }
   return null;
 }
+
+/** A content creator who may not be paid yet. Pay waits for the video link, but only a week when the customer never says it can go up. */
+const UNPOSTED = `s.role='create' and s.post is null and (o.post_ok is not null or o.completed_at is null or o.completed_at>?)`;
+const weekBefore = (c: Call) => new Date(Date.parse(c.now) - 7 * 86400000).toISOString();
 
 const BUSY = `select s.worker_id from slots s join orders o on o.id=s.order_id where o.date=? and s.status in ('taken','checked_in') and o.status='funded' and s.worker_id is not null`;
 /** Work anyone can do without being asked first. Dancing, talking and mascots stay a choice. */
@@ -383,7 +389,7 @@ const ops: Record<string, Handler> = {
       title: s.title.trim(), kind: s.kind, election: s.kind === 'political' ? s.election : undefined, people: peopleFor(s),
       banners: s.banners, bannerW: s.bannerW, bannerH: s.bannerH, flags: s.flags, flagSize: s.flagSize, posters: s.posters, posterSize: s.posterSize,
       dancers: s.dancers, talkers: s.talkers, mascots: s.mascots, shirts: !!s.shirts, caps: !!s.caps, bandanas: !!s.bandanas, flyerPacks: s.flyerPacks,
-      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, from: PACKAGES.find((p) => p.id === s.from)?.id,
+      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, creators: s.creators, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, from: PACKAGES.find((p) => p.id === s.from)?.id,
       hours: s.hours, date: s.date, start: s.start, area: str(s.area, 60), state: str(s.state, 60), lat: s.lat, lng: s.lng, meeting: s.meeting.trim(),
     };
     await numberSafe(() => c.db.batch([
@@ -433,7 +439,7 @@ const ops: Record<string, Handler> = {
     const o = parse(await orderFor(c));
     const [owner] = await c.db.all('select name,phone from users where id=?', [o.owner_id]);
     const crew = await c.db.all(
-      `select s.id,s.role,s.pay+s.extra pay,s.status,s.covered,s.extra,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
+      `select s.id,s.role,s.pay+s.extra pay,s.status,s.covered,s.extra,s.post,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
        left join verifications v on v.user_id=u.id where s.order_id=? order by s.worker_id is null, s.role`, [o.id]);
     const photos = await c.db.all('select id,km,created_at from photos where order_id=? order by created_at', [o.id]);
     const [review] = await c.db.all('select stars,words,share,shown from reviews where order_id=?', [o.id]);
@@ -701,6 +707,7 @@ const ops: Record<string, Handler> = {
     const [o] = await c.db.all(`select id,owner_id,date,start,hours,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
     need(o && o.date >= c.today && !isOver(o as any, Date.parse(c.now)), 'That job is no longer open.', 404);
     need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
+    need(c.body.role !== 'create' || c.body.post === true, 'Tick the box to agree how the video is made and posted.');
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
     const busy = await c.db.all(`select 1 from slots s join orders o on o.id=s.order_id where s.worker_id=? and o.date=? and s.status in ('taken','checked_in') and o.status='funded'`, [u.id, o.date]);
     need(!busy.length, 'You already have a job on that day.', 409);
@@ -718,7 +725,7 @@ const ops: Record<string, Handler> = {
 
   async myWork(c) {
     const rows = await c.db.all(
-      `select s.id,s.role,s.pay+s.extra pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting,o.spec,s.taken_at
+      `select s.id,s.role,s.pay+s.extra pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting,o.spec,s.taken_at,s.post,o.post_ok
        from slots s join orders o on o.id=s.order_id where s.worker_id=? order by o.date desc limit 200`, [user(c).id]);
     return rows.map(({ spec, taken_at, ...w }) => ({ ...w, changed: (JSON.parse(spec).changed ?? '') > (taken_at ?? '') }));
   },
@@ -731,6 +738,29 @@ const ops: Record<string, Handler> = {
     const n = await c.db.run(`update slots set status='checked_in', checked_in_at=? where id=? and worker_id=? and status='taken'
       and (select status from orders where id=slots.order_id)='funded'`, [c.now, str(c.body.slot, 40), u.id]);
     need(n === 1, 'You are already checked in.', 409);
+    return {};
+  },
+
+  /** The customer says the video may go up. Until then the creator is asked to wait. */
+  async approvePost(c) {
+    const o = await orderFor(c);
+    const n = await c.db.run(`update orders set post_ok=? where id=? and post_ok is null and status in ('funded','completed') and exists(select 1 from slots where order_id=orders.id and role='create')`, [c.now, o.id]);
+    need(n === 1, 'This is already done, or this campaign has no content creator.', 409);
+    await nudge(c, `u.id in (select worker_id from slots where order_id=? and role='create' and status<>'no_show')`, [o.id], { title: `You can post: ${o.title}`, body: 'The customer is happy for your video to go up. Post it, then share the link under Me.', url: '/#account' });
+    return {};
+  },
+
+  /** A content creator hands in the link to their video. It can be corrected until they are paid. */
+  async sharePost(c) {
+    const u = user(c), post = tiktokLink(str(c.body.link, 500));
+    const [s] = await c.db.all(`select s.id,s.status,s.post,o.id order_id,o.owner_id,o.title,o.post_ok,o.status order_status from slots s join orders o on o.id=s.order_id where s.id=? and s.worker_id=? and s.role='create'`, [str(c.body.slot, 40), u.id]);
+    need(s, 'We could not find that job.', 404);
+    need(['checked_in', 'approved'].includes(s.status) && ['funded', 'completed'].includes(s.order_status), 'Check in at the campaign first, then share your video.', 409);
+    need(s.post_ok, 'Please wait. The customer has not said the video can go up yet.', 409);
+    need(post, 'Paste the link to your TikTok video. In TikTok, tap Share, then Copy link.');
+    need(!(await c.db.all('select 1 from slots where post=? and id<>?', [post, s.id])).length, 'That video was already used for another job.', 409);
+    await c.db.run(`update slots set post=? where id=? and status in ('checked_in','approved')`, [post, s.id]);
+    if (s.post !== post) await nudge(c, 'u.id=?', [s.owner_id], { title: `Your video is up: ${s.title}`, body: 'Your content creator shared the link. Tap to watch it.', url: `/#invoice-${s.order_id}` });
     return {};
   },
 
@@ -881,8 +911,8 @@ const ops: Record<string, Handler> = {
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
       reviews: await c.db.all(`select r.order_id,r.stars,r.words,r.shown,o.title,o.number,o.type,u.name,(select id from photos where order_id=o.id order by created_at,id limit 1) photo
         from reviews r join orders o on o.id=r.order_id join users u on u.id=o.owner_id where r.share=1 and r.shown<2 order by r.shown, r.created_at desc limit 50`),
-      payouts: await c.db.all(`select s.id,s.pay+s.extra pay,s.role,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
-        join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 500`),
+      payouts: await c.db.all(`select s.id,s.pay+s.extra pay,s.role,s.post,o.post_ok,case when ${UNPOSTED} then 1 else 0 end unposted,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
+        join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 500`, [weekBefore(c)]),
       referrals: await c.db.all(`select e.order_id,e.amount,e.profit,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number from referral_earnings e join orders o on o.id=e.order_id
         join users u on u.id=e.partner_id where e.status='due' order by e.created_at limit 200`),
     };
@@ -942,6 +972,8 @@ const ops: Record<string, Handler> = {
 
   async adminPayWorker(c) {
     const a = admin(c); const id = str(c.body.slot, 40);
+    const [wait] = await c.db.all(`select o.post_ok from slots s join orders o on o.id=s.order_id where s.id=? and ${UNPOSTED}`, [id, weekBefore(c)]);
+    need(!wait, wait?.post_ok ? 'This content creator has not shared the link to their video yet.' : 'The customer has not said yes to posting yet. If they never do, you can pay the creator a week after the campaign.', 409);
     const n = await c.db.run(
       `update slots set status='paid', paid_at=? where id=? and status='approved' and exists(select 1 from users u join verifications v on v.user_id=u.id
         where u.id=slots.worker_id and v.status='approved' and u.account_number is not null)`, [c.now, id]);
@@ -1005,6 +1037,7 @@ const ops: Record<string, Handler> = {
     need(/^\d{4}-\d\d-\d\d$/.test(promo.date) && !Number.isNaN(Date.parse(promo.date)), 'Choose the day the price goes up.');
     need(!promo.on || promo.date > c.today, 'Choose a later day for the price to go up, or untick the stamp.');
     need(!promo.on || promo.price > out.small.price, 'The new price must be higher than the package price, or untick the stamp.');
+    need(!out.sell.creator || (out.creator.price > 0 && out.creator.pay > 0 && out.creator.pay <= out.creator.price), 'Give content creators a price, and pay that is not more than the price.');
     need(!out.express.on || (out.express.percent > 0 && out.express.hours >= 1 && out.express.hours <= 168), 'Give the express fee a percentage, and 1 to 168 hours.');
     need(!out.cover.on || out.cover.fee > 0, 'Give the no-show cover a price.');
     need(!out.cover.on || !out.small.on || out.cover.fee < out.small.price, 'The no-show cover must cost less than the small business package, because the package includes it.');
@@ -1111,7 +1144,7 @@ const ops: Record<string, Handler> = {
     const by = (sql: string) => c.db.all(sql);
     const [received, finished, workers, partners, refunds] = await Promise.all([
       by(`select substr(funded_at,1,7) as month, count(*) orders, sum(total) amount from orders where funded_at is not null group by 1`),
-      by(`select substr(o.completed_at,1,7) as month, sum(o.margin + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid')),0)*o.service/100) amount
+      by(`select substr(o.completed_at,1,7) as month, sum(o.margin + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid') and role<>'create'),0)*o.service/100) amount
           from orders o where o.status='completed' group by 1`),
       by(`select substr(paid_at,1,7) as month, sum(pay+extra) amount from slots where status='paid' group by 1`),
       by(`select substr(created_at,1,7) as month, sum(amount) amount from referral_earnings group by 1`),

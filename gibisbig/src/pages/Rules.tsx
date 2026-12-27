@@ -12,6 +12,7 @@ export function Rules() {
         <li>You pay the full invoice before the campaign is shown to workers.</li>
         <li>After the campaign you mark who came. Only those workers are paid.</li>
         <li>If a place was empty, or someone did not come, their pay and its {s.serviceFeePercent}% service fee are refunded to you. Prints already made, and food, music, cake, paint and decoration already booked, are not refunded.</li>
+        {s.sell.creator && <li>A content creator films your campaign and posts one video on their own TikTok, marked as paid promotion. Nobody can promise views. If they do not come, you get the full price for them back. You must get any approval the advert needs from ARCON before you say yes to posting. TikTok does not allow paid posts for things such as alcohol, gambling, tobacco, medicine and most money products.</li>}
         <li>On the day, workers can send you photos. You see the time, and how far from your area they were taken when the worker shares it.</li>
         <li>Reviews come only from customers with a finished order. We put yours on our home page only if you tick the box.</li>
         <li>Birthday and celebration bookings show on the job map as “Surprise celebration”, without the name or the picture.</li>
@@ -29,6 +30,7 @@ export function Rules() {
         {s.pass.on && <li>Joining jobs and job alerts are always free. The Next Job Pass is optional: it books the next nearby job that needs people to hold, wave or wear, when it is your turn. If none comes within {s.pass.days} days, you get your money back. If you are booked and do not turn up, the pass is used.</li>}
         <li>Some crews wear paint on the face and arms. The job says so before you join, and nobody is painted without agreeing.</li>
         <li>Photos you send from a job go to the customer, and can appear on our home page if the customer agrees. Contact us if you are in one and want it removed.</li>
+        {s.sell.creator && <li>Content creators post one public video, after the customer says yes, with TikTok’s “Branded content” label on, and keep it up for at least 30 days. Ask people before you film their faces. You are paid once you share the link, or a week after the campaign if the customer never says yes.</li>}
         <li>If you join a job and do not come, you are not paid and your place goes to someone else.</li>
         <li>If a hirer marks you absent and you were there, contact us before the campaign is closed.</li>
       </ul>

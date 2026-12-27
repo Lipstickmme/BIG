@@ -23,7 +23,7 @@ const store = async (mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
     open.onsuccess = () => { const r = run(open.result.transaction('db', mode).objectStore('db')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); };
   } catch { ok(null); }
 });
-const SAVE = 'v6';
+const SAVE = 'v7';
 
 async function open(): Promise<Ctx> {
   const saved = await store('readonly', (s) => s.get(SAVE));
@@ -48,10 +48,10 @@ async function seed(c: Ctx) {
   const day = (n: number) => new Date(Date.now() + 3600_000 + n * 86400_000).toISOString().slice(0, 10);
   const base: CampaignSpec = {
     title: '', kind: 'business', people: 0, banners: 0, bannerW: 10, bannerH: 4, flags: 0, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
-    shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: day(3), start: '09:00', area: '', state: 'Lagos', lat: 0, lng: 0, meeting: 'Meet the supervisor at the main gate.',
+    shirts: true, caps: false, bandanas: false, flyerPacks: 0, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, creators: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false, hours: 4, date: day(3), start: '09:00', area: '', state: 'Lagos', lat: 0, lng: 0, meeting: 'Meet the supervisor at the main gate.',
   };
   const jobs: [Partial<CampaignSpec>, Partial<Design>, Place][] = [
-    [{ title: 'Suya Express', banners: 1, dancers: 2, flags: 2, area: 'Ikeja', lat: 6.605, lng: 3.35, date: day(3) }, { line: 'Now open in Ikeja', bg: '#ff2e7e', ink: '#ffffff' }, 'junction'],
+    [{ title: 'Suya Express', banners: 1, dancers: 2, flags: 2, creators: 1, area: 'Ikeja', lat: 6.605, lng: 3.35, date: day(3) }, { line: 'Now open in Ikeja', bg: '#ff2e7e', ink: '#ffffff' }, 'junction'],
     [{ title: 'FreshWash Laundry', posters: 4, talkers: 2, caps: true, area: 'Surulere', lat: 6.497, lng: 3.35, date: day(4), hours: 5 }, { line: 'First wash free', bg: '#00a99d', ink: '#ffffff' }, 'market'],
     [{ title: 'Campus Data Plug', flags: 6, mascots: 1, area: 'Lagos Mainland', lat: 6.516, lng: 3.388, date: day(6) }, { line: 'Student data deals', bg: '#6b3df5', ink: '#ffc800' }, 'campus'],
     [{ title: 'Builders Guild', kind: 'professional', banners: 1, bannerW: 20, bannerH: 8, flags: 4, area: 'Eti Osa', lat: 6.445, lng: 3.51, date: day(8), hours: 6 }, { line: 'Annual convention', bg: '#ffc800', ink: '#241037' }, 'rally'],

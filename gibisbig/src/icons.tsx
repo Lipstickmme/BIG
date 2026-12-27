@@ -24,6 +24,7 @@ const art = {
   link: <g className="i-wiggle"><circle cx="12" cy="24" r="7" fill={Y} /><circle cx="36" cy="12" r="7" fill={P} /><circle cx="36" cy="36" r="7" fill={T} /><path d="m18 21 12-6M18 27l12 6" /></g>,
   receipt: <g className="i-bob"><path fill={W} d="M10 5h28v38l-5-4-4 4-5-4-5 4-4-4-5 4z" /><path stroke={O} d="M17 14h14M17 21h14" /><path stroke={P} d="M17 28h8" /></g>,
   camera: <><path fill={V} d="M5 14h9l3-5h14l3 5h9v26H5z" /><circle cx="24" cy="26" r="8" fill={W} /><circle className="i-pulse" cx="24" cy="26" r="3.500" fill={P} /></>,
+  creator: <><rect x="13" y="4" width="22" height="40" rx="5" fill={V} /><path d="M21 39h6" stroke={W} /><path className="i-pulse" fill={Y} d="M20 15v14l11-7z" /></>,
   dj: <><rect x="5" y="20" width="38" height="20" rx="4" fill={V} /><g className="i-spin-all"><circle cx="16" cy="30" r="6.500" fill={Y} /><path d="M16 30v-4" /></g><g className="i-spin-all"><circle cx="32" cy="30" r="6.500" fill={P} /><path d="M32 30v-4" /></g><path className="i-pulse" stroke={O} d="M17 13V6l12-2v7" /></>,
   sax: <g className="i-wiggle"><path fill={Y} d="M14 7h7l1 4-3 1 6 19c1 4 5 4 6 0l1-9h11c-2 5-3 8-4 13-2 9-14 10-18 1L14 12z" /><path stroke={P} d="M20 19h.1M22 25h.1M25 31h.1" strokeWidth="4" /></g>,
   violin: <><g className="i-wiggle"><path fill={O} d="M24 18c5-3 9 1 7 6-1 3 0 4 1 7 2 7-3 12-8 12s-10-5-8-12c1-3 2-4 1-7-2-5 2-9 7-6z" /><path d="M24 4v32M20 6h8M21 37h6" /></g><path className="i-tilt" stroke={P} d="M8 38 42 16" /></>,

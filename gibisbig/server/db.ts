@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '4';
+export const SCHEMA_VERSION = '5';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -39,7 +39,9 @@ create table if not exists orders(
   area text, state text, lat double precision, lng double precision, date text, start text, hours integer, thumb text, design text,
   created_at text not null, sent_at text, funded_at text, completed_at text,
   pay_method text check(pay_method in ('bank','solana')), pay_usdc double precision, pay_ref text unique, cancel_reason text,
-  refund_due integer not null default 0, refunded_at text);
+  refund_due integer not null default 0, refunded_at text,
+  -- When the customer said the content creator may post. Adverts need approval from the regulator first.
+  post_ok text);
 create index if not exists orders_owner on orders(owner_id);
 create index if not exists orders_status on orders(status, date);
 create table if not exists slots(
@@ -47,7 +49,9 @@ create table if not exists slots(
   worker_id text references users(id), status text not null check(status in ('open','taken','checked_in','approved','no_show','paid')),
   -- extra is paid on top of pay, from the no-show cover fee. covered=1 is a no-show whose place was given to a standby worker.
   extra integer not null default 0, covered integer not null default 0,
-  taken_at text, checked_in_at text, paid_at text);
+  taken_at text, checked_in_at text, paid_at text,
+  -- A content creator's link to the video they posted.
+  post text);
 create index if not exists slots_order on slots(order_id, status);
 create unique index if not exists slots_one_per_worker on slots(order_id, worker_id) where worker_id is not null;
 create table if not exists referral_earnings(

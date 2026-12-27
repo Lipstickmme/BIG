@@ -76,6 +76,7 @@ export function Invoice({ id }: { id: string }) {
         <p className="inks"><i style={{ background: o.design.bg }} />Background {o.design.bg} <i style={{ background: o.design.ink }} />Letters {o.design.ink}</p>
         <div className="compare">{Object.entries(o.design.art as Record<string, string>).map(([k, src]) => <figure key={k}><img src={src} alt={`Customer artwork for ${k}`} /><figcaption>{k === 'all' ? 'For everything' : `For ${k}`} {!DEMO && <a href={src} download={`${ref}-${k}`}>Download</a>}</figcaption></figure>)}</div>
       </section>}
+      {camp && ['funded', 'completed'].includes(o.status) && o.crew.some((c: any) => c.role === 'create') && <Videos o={o} busy={busy} approve={() => does('approvePost', { id }, 'Thank you. We have told your content creator.')} />}
       {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
         <h2>Photos from the street</h2>
         {!o.photos.length && <p className="empty">{o.status === 'completed' ? 'No photos were sent for this campaign.' : 'On the day, your crew sends photos here as they work.'}</p>}
@@ -97,6 +98,20 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'completed' && o.refund_due > 0 && <p className="note">{naira(o.refund_due)} for empty places {o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}</p>}
       </section>}
     </main>
+  );
+}
+
+/** The content creator's video: the customer says when it may go up, then sees the link here. */
+function Videos({ o, busy, approve }: { o: any; busy: boolean; approve: () => void }) {
+  const [ok, setOk] = useState(false), posts = o.crew.filter((c: any) => c.role === 'create' && c.post);
+  return (
+    <section className="crew"><h2>Your TikTok {o.spec.creators === 1 ? 'video' : 'videos'}</h2>
+      {posts.length > 0 && <ul>{posts.map((c: any) => <li key={c.id}><span><strong>Posted by {c.name}</strong></span><a className="btn small" href={c.post} target="_blank" rel="noreferrer">Watch on TikTok</a></li>)}</ul>}
+      {o.post_ok ? !posts.length && <p>You said yes to posting. The link shows here once the video is up.</p> : <>
+        <p>Your content creator waits for your yes before posting. Adverts in Nigeria need approval from the regulator, ARCON, first.</p>
+        <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />I have the approval this advert needs, and I am happy for it to be posted.</label>
+        <button className="btn small" disabled={busy || !ok} onClick={approve}>Yes, they can post</button></>}
+    </section>
   );
 }
 

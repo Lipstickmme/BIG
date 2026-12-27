@@ -36,6 +36,7 @@ export function Account() {
           <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}{w.changed && w.status === 'taken' && w.order_status === 'funded' && <span className="moved">The customer changed the time or meeting point after you joined.</span>}<em>{w.order_status === 'cancelled' ? 'This campaign was cancelled' : WORK[w.status]}</em></div>
           {w.status === 'taken' && w.order_status === 'funded' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
           {['checked_in', 'approved'].includes(w.status) && w.order_status !== 'cancelled' && (app.demo || w.date === app.today) && <Snap id={w.order_id} />}
+          {w.role === 'create' && w.order_status !== 'cancelled' && ['taken', 'checked_in', 'approved', 'paid'].includes(w.status) && <Post w={w} onSaved={load} />}
         </li>
       ))}</ul>
     </>,
@@ -60,6 +61,22 @@ export function Account() {
       <p className="spaced"><a className="btn ghost" href="#support">Help and support</a></p>
       <ChangeCode />
     </main>
+  );
+}
+
+/** Where a content creator hands in the link to their video. They are paid once it is here. */
+function Post({ w, onSaved }: { w: any; onSaved: () => Promise<unknown> }) {
+  const [act, busy] = useAction(); const [link, setLink] = useState(''), [edit, setEdit] = useState(false), id = `post-${w.id}`;
+  if (w.post && !edit) return <p className="small post"><a href={w.post} target="_blank" rel="noreferrer">Your video</a> is shared. Keep it up for at least 30 days. {w.status !== 'paid' && <button className="text" onClick={() => setEdit(true)}>Change the link</button>}</p>;
+  if (w.status === 'paid') return null;
+  if (!w.post_ok) return <p className="small post">Film on the day, but do not post yet. We tell you here when the customer says yes.</p>;
+  if (w.status === 'taken') return <p className="small post">The customer says you can post. Check in on the day, then share your link here.</p>;
+  return (
+    <form className="post" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('sharePost', { slot: w.id, link }); await onSaved(); setEdit(false); }, 'Thank you. The customer can see your video.'); }}>
+      <label className="field" htmlFor={id}>Link to your TikTok video<input id={id} required inputMode="url" autoComplete="off" maxLength={500} placeholder="https://vm.tiktok.com/..." value={link} onChange={(e) => setLink(e.target.value)} /></label>
+      <p className="small">Turn on TikTok’s “Branded content” label when you post. You are paid once the link is here.</p>
+      <button className="btn small" disabled={busy}>Share the link</button>
+    </form>
   );
 }
 

@@ -89,6 +89,12 @@ Express: a campaign that starts within 48 hours of booking pays a percentage mor
 Food and politics: a political campaign can have food packs for its own crew only, no charity food and no bouncers. See
 sections 96 and 125 of the Electoral Act 2026. Charity food drives are paid for by whoever books them.
 
+Content creators: they take a place on a campaign like the rest of the crew (role `create`), but have their own price and pay in
+the Team desk, no service fee, and no shirt or cap. The customer says when the video may go up (`approvePost`), the creator shares
+the TikTok link (`sharePost`), and only then can they be paid, or a week after the campaign if the customer never answers. An empty
+place is refunded at the full customer price. Political campaigns cannot book them: TikTok bans paid political posts. ARCON,
+Nigeria's advertising regulator, says adverts by content creators need its approval first; the customer confirms they have it.
+
 Rules to check with a lawyer: guarding needs a licence under the Private Guard Companies Act, so bouncers should come from
 a licensed company. Branded vehicles in Lagos need a Mobile Advert Permit from LASAA.
 
