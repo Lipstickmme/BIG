@@ -56,7 +56,7 @@ export function Home({ wait }: { wait: React.ReactNode }) {
         <h2>From idea to street in four moves</h2>
         <ol className="moves">
           <li><Icon name="megaphone" size={56} /><h3>Build it</h3><p>Add people, prints and dancers. The picture and the price change as you tap.</p></li>
-          <li><Icon name="receipt" size={56} /><h3>Pay by transfer</h3><p>You get a proper invoice with the account to pay into. We then line up the people and make your prints.</p></li>
+          <li><Icon name="receipt" size={56} /><h3>Pay the invoice</h3><p>You get a proper invoice that shows how to pay. We then line up the people and make your prints.</p></li>
           <li><Icon name="pin" size={56} /><h3>Crew turns up</h3><p>Workers near your area join, check in and show your name to the street.</p></li>
           <li><Icon name="wallet" size={56} /><h3>They get paid</h3><p>You confirm who worked. Verified workers are paid, and empty places are refunded.</p></li>
         </ol>

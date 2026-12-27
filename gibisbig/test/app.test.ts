@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/config.ts';
-import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, tiktokLink, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
+import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, tiktokLink, usdcBack, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
 import { addsFor, addTo, PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
 import { getSettings, handle, type Ctx } from '../server/app.ts';
 import { createMailer } from '../server/mail.ts';
@@ -755,4 +755,54 @@ test('WhatsApp is a link: an old saved number never shows again, and only a What
   assert.equal((await person().ok('boot')).settings.company.whatsapp, 'https://wa.me/message/ABCD1234EFGH');
   assert.equal((await save('')).status, 200);
   assert.equal((await person().ok('boot')).settings.company.whatsapp, '', 'empty hides the buttons');
+});
+
+test('USDC with no bank account: the amount holds for a day, a wrong link can be corrected, and refunds go back in USDC to a wallet the customer names', async () => {
+  const { person, team } = await world();
+  const wallet = 'So11111111111111111111111111111111111111112', mine = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const one = '5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW', two = one.replace('5VERv8', '5VERv9');
+  const rate = (nairaPerUsdc: number) => team.ok('adminSaveSettings', { pin: '48213', settings: { solana: { address: wallet, nairaPerUsdc } } });
+  await rate(1500);
+  const a = person(), other = person(); await a.join('08030000221'); await other.join('08030000222');
+  const make = async () => (await a.ok('createShopOrder', { items: [{ product: 'shirt', qty: 3 }], address: '12 Allen Avenue', state: 'Lagos' })).id;
+  const id = await make(), total = (await a.ok('order', { id })).total, at = (n: number) => Math.ceil((total * 100) / n) / 100;
+  const first = (await a.ok('order', { id })).pay_quote;
+  assert.deepEqual([first.usdc, first.rate, first.to], [at(1500), 1500, wallet]);
+  await rate(1400);
+  clock = new Date(clock.getTime() + 23 * 3600_000);
+  assert.deepEqual((await a.ok('order', { id })).pay_quote, first, 'a new rate does not change an amount already promised');
+  clock = new Date(clock.getTime() + 2 * 3600_000);
+  assert.equal((await a.ok('order', { id })).pay_quote.usdc, at(1400), 'the new rate counts once the day is over');
+  await a.ok('sentPayment', { id, method: 'solana', ref: one });
+  await a.ok('sentPayment', { id, method: 'solana', ref: `https://solscan.io/tx/${two}` });
+  const sent = await a.ok('order', { id });
+  assert.deepEqual([sent.pay_usdc, sent.pay_ref], [at(1400), two]);
+  await team.ok('adminConfirmPayment', { id });
+  assert.equal((await a.raw('sentPayment', { id, method: 'solana', ref: one })).status, 409, 'fixed once confirmed');
+
+  assert.equal((await a.raw('saveRefundWallet', { id, address: mine, pin: '48213' })).status, 409, 'nothing to refund yet');
+  await rate(2000);
+  await team.ok('adminCancel', { id, reason: 'Printer broke' });
+  assert.match((await team.raw('adminRefund', { id })).data.error, /which wallet/);
+  assert.equal((await a.raw('saveRefundWallet', { id, address: 'my wallet', pin: '48213' })).status, 400);
+  assert.match((await a.raw('saveRefundWallet', { id, address: wallet, pin: '48213' })).data.error, /our own/);
+  assert.equal((await a.raw('saveRefundWallet', { id, address: mine, pin: '11111' })).status, 403);
+  assert.equal((await other.raw('saveRefundWallet', { id, address: mine, pin: '48213' })).status, 404);
+  assert.equal((await team.raw('saveRefundWallet', { id, address: mine, pin: '48213' })).status, 403, 'not even the team');
+  await a.ok('saveRefundWallet', { id, address: mine, pin: '48213' });
+  const back = await a.ok('order', { id });
+  assert.deepEqual([usdcBack(back), back.refund_to], [at(1400), mine], 'the amount they sent, whatever the rate is now');
+  assert.equal(usdcBack({ pay_usdc: 30, refund_due: 10000, total: 40000 }), 7.5);
+  await team.ok('adminRefund', { id });
+  assert.equal((await a.raw('saveRefundWallet', { id, address: mine, pin: '48213' })).status, 409);
+
+  // The team saw the money before the customer sent the link. Without a bank account it can only be USDC.
+  const early = await make(); await a.ok('order', { id: early });
+  await team.ok('adminConfirmPayment', { id: early });
+  const e = await a.ok('order', { id: early });
+  assert.deepEqual([e.pay_method, e.pay_usdc], ['solana', at(2000)]);
+  await team.ok('adminSaveSettings', { pin: '48213', settings: { bank: { bankName: 'GTBank', accountName: 'GIBISBIG', accountNumber: '0123456789' } } });
+  const later = await make(); await a.ok('order', { id: later });
+  await team.ok('adminConfirmPayment', { id: later });
+  assert.equal((await a.ok('order', { id: later })).pay_method, 'bank');
 });

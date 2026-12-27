@@ -118,7 +118,10 @@ Support: customers and workers write from Help and support, and the team answers
 messages within seconds while the conversation is open, and by phone notification if they allowed it.
 
 USDC on Solana: the customer pays the wallet set in the Team desk at the naira rate set there, then pastes the
-transaction signature. The team opens it on Solscan to check the amount, coin and wallet before confirming. Central Bank
+transaction signature. The amount, rate and wallet are fixed for 24 hours (`pay_quote`). The team opens the transaction on
+Solscan to check the amount, coin, wallet and date before confirming. With no bank account saved, it is the only way to pay.
+Refunds go back in USDC as the same share of what was sent, to a wallet the customer names on the invoice (`refund_to`).
+Workers and partners are still paid in naira by hand, so the team sells USDC first. Central Bank
 of Nigeria rules from November 2026 restrict pricing or settling naira bills in dollar stablecoins, so take legal advice
 before adding a wallet.
 

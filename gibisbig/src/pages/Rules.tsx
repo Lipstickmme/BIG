@@ -12,6 +12,7 @@ export function Rules() {
         <li>You pay the full invoice before the campaign is shown to workers.</li>
         <li>After the campaign you mark who came. Only those workers are paid.</li>
         <li>If a place was empty, or someone did not come, their pay and its {s.serviceFeePercent}% service fee are refunded to you. Prints already made, and food, music, cake, paint and decoration already booked, are not refunded.</li>
+        {s.solana.address && <li>If you pay in USDC, your refund comes back in USDC, at the rate you paid. You tell us which wallet to send it to on your invoice. Workers are still paid in naira.</li>}
         {s.sell.creator && <li>A content creator films your campaign and posts one video on their own TikTok, marked as paid promotion. Nobody can promise views. If they do not come, you get the full price for them back. You must get any approval the advert needs from ARCON before you say yes to posting. TikTok does not allow paid posts for things such as alcohol, gambling, tobacco, medicine and most money products.</li>}
         <li>On the day, workers can send you photos. You see the time, and how far from your area they were taken when the worker shares it.</li>
         <li>Reviews come only from customers with a finished order. We put yours on our home page only if you tick the box.</li>
