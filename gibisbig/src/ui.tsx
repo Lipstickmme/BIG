@@ -70,6 +70,11 @@ export function Chips<T extends string>({ label, value, options, onChange }: { l
   );
 }
 
+/** Stands in for something that is loading, and becomes the reason and a way to try again if it fails. */
+export const Loading = ({ text, error, retry }: { text: string; error: string; retry: () => void }) => (
+  <p className="empty" role="status">{error || text}{error && <> <button className="text" onClick={retry}>Try again</button></>}</p>
+);
+
 /** Turns true once the element is close to the screen, and stays true. Used to put off downloads nobody has scrolled to. */
 export function useNear<T extends HTMLElement>(margin = 500) {
   const ref = useRef<T>(null), [near, setNear] = useState(false);

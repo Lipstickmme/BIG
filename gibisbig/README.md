@@ -143,3 +143,4 @@ People and street pictures were generated with Higgsfield and show nobody real.
 - Browsers keep pictures for a week. To replace one sooner, save it under a new name.
 - `vercel.json` runs the server in Dublin (`dub1`), beside the Supabase database in eu-west-1. If the database moves, move this too.
 - The help tips are in `src/Guide.tsx`. Each one points at a CSS selector, and is left out when nothing matches it.
+- The database driver sends one query at a time on each connection (`max_pipeline: 1`). Supabase's pooler can go silent otherwise, and every page then waits forever.

@@ -38,7 +38,11 @@ export async function openPostgres(address: string): Promise<Db> {
   url.search = '';
   const sql = postgres(url.href, {
     // Supabase's transaction pooler does not keep prepared statements between queries.
-    prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10, ssl: local ? false : 'require', types: { number }, onnotice: () => {},
+    prepare: false, max: 5, idle_timeout: 20,
+    // The pooler (Supavisor before 2.10) never answers when a second query is sent on a connection before the first one is done,
+    // and every later query then waits behind it. One at a time each, and give up on a silent database instead of hanging.
+    max_pipeline: 1, query_timeout: 15,
+    connect_timeout: 10, ssl: local ? false : 'require', types: { number }, onnotice: () => {},
   });
   const ready = await sql.unsafe(`select to_regclass('public.settings') is not null as there`);
   const version = ready[0].there ? (await sql.unsafe(`select value from settings where key='schema'`))[0]?.value : null;
