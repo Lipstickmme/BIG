@@ -20,7 +20,8 @@ export function Team() {
   const [d, setD] = useState<any>(null), [tab, setTab] = useState<Tab>('today'), [stop, setStop] = useState<any>(null), [why, setWhy] = useState('');
   const load = async () => setD(await api('adminOverview'));
   useEffect(() => { if (app.user?.is_admin) load().catch((e) => app.toast(e.message, true)); }, [app.user?.id]);
-  if (!app.user?.is_admin) return <main className="page"><h1>Team desk</h1><p className="empty">This page is for the GIBISBIG team.</p></main>;
+  if (!app.user) return <main className="page center"><Icon name="shield" size={96} /><h1>Team login</h1><p>For the GIBISBIG team only.</p><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in</button></main>;
+  if (!app.user.is_admin) return <main className="page"><h1>Team desk</h1><p className="empty">This page is for the GIBISBIG team.</p></main>;
   if (!d) return <main className="page"><p className="empty">Opening the desk…</p></main>;
   const does: Does = (op, body, msg) => act(async () => { await api(op, body); await load(); }, msg);
   const fixes = toFix(d.settings);

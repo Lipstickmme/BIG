@@ -43,6 +43,9 @@ export function Studio() {
   const [spec, setSpec] = useState<CampaignSpec>(() => { const s = stored.get('gibisbig-spec', blankCampaign(today)); return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
   const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
   const [place, setPlace] = useState<Place>(() => { const p = stored.get<{ place: Place }>('gibisbig-look', { place: 'junction' }).place; return PLACES[p] ? p : 'junction'; });
+  // Set by "Customise more" on a package card.
+  const [jump] = useState(() => stored.get<{ jump?: string }>('gibisbig-look', {}).jump);
+  useEffect(() => { if (jump) setTimeout(() => document.getElementById(jump)?.scrollIntoView(), 80); }, []);
   const [slot, setSlot] = useState<ArtSlot>('all');
   // A saved draft may hold things the team has since taken off sale.
   useEffect(() => setSpec((s) => {
@@ -105,7 +108,7 @@ export function Studio() {
 
       <div className="studio-panel">
         <h1>{pack ? pack.name : 'Build your campaign'}</h1>
-        <p className="small">{pack ? 'Everything is already added. Put your name on it, pick your area, and change anything you like. ' : 'Not sure where to start? '}<a href="#packages">{pack ? 'See other packages' : 'Pick a ready-made package'}</a></p>
+        <p className="small">{pack ? 'Your package is loaded. Put your name on it, add what you like, and pick your area. ' : 'Not sure where to start? '}<a href="#packages">{pack ? 'See other packages' : 'Pick a ready-made package'}</a></p>
 
         <section id="your-name">
           <h2>{party ? 'Their name on it' : 'Your name on it'}</h2>

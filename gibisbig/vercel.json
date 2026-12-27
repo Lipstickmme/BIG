@@ -2,8 +2,8 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/api/:op", "destination": "/api?op=:op" }],
-  "headers": [{
+  "rewrites": [{ "source": "/api/:op", "destination": "/api?op=:op" }, { "source": "/team", "destination": "/index.html" }],
+  "headers": [{ "source": "/team", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }, {
     "source": "/(.*)",
     "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },

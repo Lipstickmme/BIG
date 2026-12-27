@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_SETTINGS } from '../shared/config.ts';
 import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
-import { PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
+import { addsFor, addTo, PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
 import { getSettings, handle, type Ctx } from '../server/app.ts';
 import { createMailer } from '../server/mail.ts';
 import { openLocal } from '../server/pglite.ts';
@@ -395,11 +395,17 @@ test('ready-made packages can all be booked, and cost what their card says', () 
     const s = { ...packageSpec(p, today, DEFAULT_SETTINGS), ...place };
     assert.equal(checkCampaign(s, today, DEFAULT_SETTINGS), null, p.id);
     assert.equal(quoteCampaign(s, DEFAULT_SETTINGS).total, packagePrice(p, today, DEFAULT_SETTINGS), p.id);
+    assert.ok(quoteCampaign(s, DEFAULT_SETTINGS).profit > 0, `${p.id} never starts below cost`);
+    for (const a of addsFor(p, DEFAULT_SETTINGS)) {
+      const more = addTo(s, a, a === 'charity' ? 120 : s[a] + 1);
+      assert.equal(checkCampaign(more, today, DEFAULT_SETTINGS), null, `${p.id} with more ${a}`);
+      assert.ok(quoteCampaign(more, DEFAULT_SETTINGS).total > quoteCampaign(s, DEFAULT_SETTINGS).total);
+    }
   }
   const rally = PACKAGES.find((p) => p.id === 'rally')!;
   assert.deepEqual([packageSpec(rally, '2027-01-12', DEFAULT_SETTINGS).date, packageSpec(rally, '2027-01-20', DEFAULT_SETTINGS).election], ['2027-01-14', 'state']);
   assert.ok(!packagesOnSale('2027-02-05', DEFAULT_SETTINGS).some((p) => p.id === 'rally'), 'gone once campaigning is over');
-  const off = structuredClone(DEFAULT_SETTINGS); off.sell.dj = false; off.sell.flagBig = false; off.packages.moment = false;
+  const off = structuredClone(DEFAULT_SETTINGS); off.sell.dj = false; off.sell.flagBig = false; off.sell.flagSmall = false; off.packages.moment = false;
   for (const p of packagesOnSale(today, off)) assert.equal(checkCampaign({ ...packageSpec(p, today, off), ...place }, today, off), null, `${p.id} without a DJ`);
 });
 
