@@ -4,7 +4,7 @@ import { Icon, Logo, type IconName } from './icons.tsx';
 import { Guide, hasGuide } from './Guide.tsx';
 import { AppContext, startFresh, stored, whatsapp, type AppState } from './ui.tsx';
 import { StopEmails } from './Emails.tsx';
-import { DEFAULT_SETTINGS, TAGLINE, withDefaults, type Settings } from '../shared/config.ts';
+import { DEFAULT_SETTINGS, onDay, TAGLINE, withDefaults, type Settings } from '../shared/config.ts';
 import { SignIn } from './SignIn.tsx';
 import { loadMap } from './AreaMap.tsx';
 import { Home } from './pages/Home.tsx';
@@ -82,7 +82,7 @@ export function App() {
   }, [!boot]);
 
   const app = useMemo<AppState>(() => ({
-    ...(boot ?? { settings: last ?? DEFAULT_SETTINGS, user: null, today: lagosDay(), demo: DEMO, emails: 'off' }),
+    ...(boot ?? { settings: onDay(last ?? DEFAULT_SETTINGS, lagosDay()), user: null, today: lagosDay(), demo: DEMO, emails: 'off' }),
     ready: !!(boot || last),
     setUser: (user) => setBoot((b) => b && { ...b, user }),
     setSettings: (settings) => setBoot((b) => b && { ...b, settings }),

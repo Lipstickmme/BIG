@@ -132,12 +132,13 @@ export const smallPackage = (s: CampaignSpec, set: Settings): CampaignSpec => ({
   ...s, pack: 'small', people: 1, banners: 1, bannerW: 3, bannerH: 2, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
   shirts: false, caps: false, bandanas: false, flyerPacks: 0, ...NO_EXTRAS, from: undefined, hours: set.small.hours, start: Object.hasOwn(RUSH_HOURS, s.start) ? s.start : '07:00',
 });
+export const hoursText = (n: number) => `${n} ${n === 1 ? 'hour' : 'hours'}`;
 function quoteSmall(s: CampaignSpec, set: Settings): Quote {
   const { price, hours, printCost } = set.small, labour = set.rates.hold * hours, logistics = s.state && s.state !== 'Lagos' ? set.logistics.other : set.logistics.lagos;
   // One price for everything, so the costs come out of it instead of being added to it. This can be a loss.
   const margin = price - labour - printCost - logistics, cover = coverFee(set);
   return {
-    lines: [{ label: `Small business package: 3 × 2 ft banner and one person for ${hours} hours`, qty: 1, unit: price - cover, amount: price - cover, group: 'area' }, ...coverLine(cover)],
+    lines: [{ label: `Small business package: 3 × 2 ft banner and one person for ${hoursText(hours)}`, qty: 1, unit: price - cover, amount: price - cover, group: 'area' }, ...coverLine(cover)],
     roles: [{ role: 'banner', count: 1, rate: set.rates.hold }], people: 1, print: 0, extras: 0, labour, fee: 0, logistics, total: price, profit: margin, margin, cover,
     referral: Math.max(0, Math.floor((margin * set.referralPercent) / 100)),
   };

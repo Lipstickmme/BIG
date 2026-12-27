@@ -55,6 +55,8 @@ export interface Settings {
   company: { name: string; address: string; phone: string; whatsapp: string; email: string };
   /** The all-in small business package: one small banner and one person at rush hour. `printCost` is what the banner costs to make. */
   small: { on: boolean; price: number; hours: number; printCost: number; lagosOnly: boolean };
+  /** The launch price stamp on the small business package. On `date` (Lagos) the package price becomes `price` by itself, see `onDay`. */
+  promo: { on: boolean; text: string; date: string; price: number };
   /** A worker pays to be booked on the next job near them. `sharePercent` is the most of any campaign that passes may take. */
   pass: { on: boolean; price: number; days: number; sharePercent: number };
   /** A fee on every campaign that is not refunded. It pays the first standby worker sent when someone does not turn up. */
@@ -122,6 +124,7 @@ export const DEFAULT_SETTINGS: Settings = {
   solana: { address: '', nairaPerUsdc: 0 },
   company: { name: 'GIBISBIG', address: '', phone: '', whatsapp: '08104942902', email: '' },
   small: { on: true, price: 25000, hours: 3, printCost: 3000, lagosOnly: true },
+  promo: { on: true, text: 'Launch price', date: '2027-02-01', price: 35000 },
   // Off until the owner has cleared charging workers with a lawyer. See README, Rules to check.
   pass: { on: false, price: 1000, days: 30, sharePercent: 50 },
   cover: { on: true, fee: 2000 },
@@ -206,3 +209,6 @@ export function withDefaults(saved: any): Settings {
   for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...saved[k] } : saved[k];
   return out;
 }
+/** The settings as they stand on a day in Lagos: once the launch offer is over, the package costs its new price and the stamp is gone. */
+export const onDay = (s: Settings, today: string): Settings =>
+  (s.promo.on && today >= s.promo.date ? { ...s, small: { ...s.small, price: s.promo.price }, promo: { ...s.promo, on: false } } : s);

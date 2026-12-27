@@ -251,7 +251,7 @@ test('job alerts reach only workers within their distance, once the campaign is 
 });
 
 test('small business package: 25,000 all in, one person, rush hour, Lagos', async () => {
-  const { person, team } = await world();
+  const { person, team } = await world(); await team.ok('adminSaveSettings', { settings: { small: { price: 25000 } } });
   const partner = person(); const code = (await partner.join('08030000020')).user.ref_code;
   const boss = person(); await boss.join('08030000021', { ref: code });
   const sent = { ...spec, pack: 'small', flags: 40, dancers: 9, shirts: true, hours: 8, start: '11:30' };
@@ -422,7 +422,7 @@ test('settings saved before an update keep their prices and gain the new ones', 
   const { ctx } = await world();
   await ctx.db.run(`delete from settings where key='settings'`);
   await ctx.db.run(`insert into settings(key,value) values('settings',?)`, [JSON.stringify({ prices: { shirt: 9100 }, rates: { hold: 2500 }, company: { phone: '0801' }, sell: { mug: false }, small: { price: 28000 }, confirmed: ['rates.hold'] })]);
-  const s = await getSettings(ctx.db);
+  const s = await getSettings(ctx.db, '2027-01-01');
   assert.deepEqual([s.prices.shirt, s.prices.cap, s.prices.polo, s.rates.hold, s.company.phone, s.company.whatsapp, s.sell.mug, s.sell.dj, s.small.price, s.packages.opening], [9100, 5000, 12000, 2500, '0801', '08104942902', false, true, 28000, true]);
 });
 
@@ -636,4 +636,23 @@ test('moving the start time cannot dodge the express fee, and the small package 
   const small = await boss.ok('createCampaign', { spec: { ...spec, pack: 'small', start: '07:00', date: '2027-03-08' } });
   assert.equal((await boss.raw('changePlan', { id: small.id, start: '12:00', meeting: 'Gate 2' })).status, 400);
   await boss.ok('changePlan', { id: small.id, start: '16:00', meeting: 'Gate 2' });
+});
+
+test('the launch price goes up by itself on its day in Lagos, and the team can change it', async () => {
+  const { person, team } = await world(), save = (settings: object) => team.raw('adminSaveSettings', { settings });
+  const { price } = DEFAULT_SETTINGS.small, small = { ...spec, pack: 'small', start: '07:00', date: '2027-03-20' };
+  assert.equal((await team.ok('boot')).settings.small.price, DEFAULT_SETTINGS.promo.price, 'the first offer is over by March');
+  assert.equal((await save({ small: { price }, promo: { on: true, date: '2027-03-01' } })).status, 400, 'today is too late');
+  assert.equal((await save({ small: { price }, promo: { on: true, date: '2027-03-05', price } })).status, 400, 'must go up');
+  assert.equal((await save({ small: { price }, promo: { on: true, date: 'soon' } })).status, 400);
+  assert.equal((await save({ small: { price }, promo: { on: true, date: '2027-03-05', price: 35000, text: '' } })).status, 400);
+  assert.equal((await save({ small: { price }, promo: { on: true, date: '2027-03-05', price: 35000 } })).status, 200);
+  const boss = person(); await boss.join('08030000082');
+  clock = new Date('2027-03-04T22:59:00Z');
+  const before = await boss.ok('createCampaign', { spec: small });
+  clock = new Date('2027-03-04T23:00:00Z');
+  const after = await boss.ok('createCampaign', { spec: small }), { settings } = await boss.ok('boot');
+  assert.deepEqual([(await boss.ok('order', before)).total, (await boss.ok('order', after)).total, settings.small.price, settings.promo.on], [price, 35000, 35000, false]);
+  assert.equal((await save({ small: { price: 40000 } })).status, 200);
+  assert.equal((await boss.ok('boot')).settings.small.price, 40000, 'a later price is not undone');
 });

@@ -70,6 +70,9 @@ Workers: ID accepted or not, paid, job cancelled. Everyone: code, bank account o
 paid, a new support conversation. People add their own address under Me; nothing is sent without one. New job alerts are not
 emailed, because the free Resend plan allows 100 emails a day. With only `RESEND_API_KEY` set, just the team can try it.
 
+The launch price stamp on the small business package says when its price goes up. The server switches to the new price on
+that day in Lagos (`onDay` in `shared/config.ts`). The words, day and new price are in the Team desk.
+
 Small business package: one 3 × 2 ft banner and one person for three rush hours at one price. The price, hours and what the
 banner costs to make are in the Team desk. It is for Lagos only at first, because delivery elsewhere costs more than it earns.
 
