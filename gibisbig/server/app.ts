@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, withDefaults, type IdType, type Settings } from '../shared/config.ts';
+import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
 import { checkCampaign, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, smallPackage, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
@@ -43,10 +43,10 @@ export function cleanPhone(raw: unknown): string {
 interface Call { ctx: Ctx; db: Db; body: any; user: Row | null; now: string; today: string; ip: string; token: string | null; setCookie: (v: string | null) => void }
 type Handler = (c: Call) => Promise<unknown>;
 
-export async function getSettings(db: Db): Promise<Settings> {
+export async function getSettings(db: Db, today: string): Promise<Settings> {
   const [r] = await db.all(`select value from settings where key='settings'`);
-  if (!r) return structuredClone(DEFAULT_SETTINGS);
-  return withDefaults(JSON.parse(r.value));
+  if (!r) return onDay(structuredClone(DEFAULT_SETTINGS), today);
+  return onDay(withDefaults(JSON.parse(r.value)), today);
 }
 
 const audit = (actor: string, action: string, target: string, at: string): [string, unknown[]] =>
@@ -186,7 +186,7 @@ async function servePasses(c: Call, orderId: string): Promise<Map<string, string
   const [o] = await c.db.all(`select id,owner_id,title,spec,area,lat,lng,date,(select count(*) from slots where order_id=orders.id) places from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
   // Being painted is something each worker agrees to, so a pass never books it for them.
   if (!o || JSON.parse(o.spec).paint) return booked;
-  const { pass } = await getSettings(c.db);
+  const { pass } = await getSettings(c.db, c.today);
   // Rounded up, so a one-person job can go to a pass, while bigger jobs keep places for everyone else.
   let left = Math.ceil((o.places * pass.sharePercent) / 100);
   if (left < 1) return booked;
@@ -269,7 +269,7 @@ async function tellTeam(c: Call, m: News) {
 }
 async function teamEmails(c: Call): Promise<string[]> {
   const own = (await c.db.all('select distinct email from users where is_admin=1 and blocked=0 and email is not null')).map((u) => u.email);
-  const { company } = await getSettings(c.db);
+  const { company } = await getSettings(c.db, c.today);
   return own.length ? own : isEmail(company.email) ? [company.email] : [];
 }
 const isEmail = (v: string) => v.length <= 120 && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(v);
@@ -294,7 +294,7 @@ const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your mess
 
 const ops: Record<string, Handler> = {
   async boot(c) {
-    const [settings, user] = await Promise.all([getSettings(c.db), c.user ? me(c, c.user.id) : null]);
+    const [settings, user] = await Promise.all([getSettings(c.db, c.today), c.user ? me(c, c.user.id) : null]);
     return { settings, user, today: c.today, demo: !!c.ctx.demo, emails: c.ctx.mail?.state ?? 'off' };
   },
 
@@ -370,7 +370,7 @@ const ops: Record<string, Handler> = {
   // ---- Hirers ----
   async createCampaign(c) {
     const u = user(c);
-    const set = await getSettings(c.db);
+    const set = await getSettings(c.db, c.today);
     need(c.body.spec && typeof c.body.spec === 'object', 'Your campaign is empty.');
     const sent = { ...NO_EXTRAS, ...c.body.spec };
     const s: CampaignSpec = sent.pack === 'small' ? smallPackage(sent, set) : { ...sent, pack: undefined, paint: !!sent.paint };
@@ -401,7 +401,7 @@ const ops: Record<string, Handler> = {
 
   async createShopOrder(c) {
     const u = user(c);
-    const set = await getSettings(c.db);
+    const set = await getSettings(c.db, c.today);
     need(set.open.shop, 'The print shop is closed right now. Please check back soon.');
     await throttle(c, `order:${u.id}`, 40, 1440);
     const items = (Array.isArray(c.body.items) ? c.body.items : []).slice(0, 30) as CartItem[];
@@ -445,7 +445,7 @@ const ops: Record<string, Handler> = {
 
   async sentPayment(c) {
     const o = await orderFor(c); const solana = c.body.method === 'solana';
-    const usdc = solana ? usdcFor(o.total, await getSettings(c.db)) : null, ref = solana ? findSignature(str(c.body.ref, 300)) : null;
+    const usdc = solana ? usdcFor(o.total, await getSettings(c.db, c.today)) : null, ref = solana ? findSignature(str(c.body.ref, 300)) : null;
     if (solana) {
       need(usdc, 'Solana payment is not available right now. Please pay by bank transfer.');
       need(ref, 'Paste the transaction signature or link from your wallet.');
@@ -605,7 +605,7 @@ const ops: Record<string, Handler> = {
 
   /** Buys a place at the front of the queue: the next job near this worker is booked for them. */
   async buyPass(c) {
-    const u = user(c); const set = await getSettings(c.db);
+    const u = user(c); const set = await getSettings(c.db, c.today);
     need(set.pass.on && set.pass.price > 0, 'The Next Job Pass is not on sale right now.');
     const mine: Row = await me(c, u.id);
     need(mine.alert_km, 'Turn on job alerts first, so we know your area.');
@@ -676,7 +676,7 @@ const ops: Record<string, Handler> = {
 
   async takeJob(c) {
     const u = user(c);
-    need((await getSettings(c.db)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
+    need((await getSettings(c.db, c.today)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
     const [o] = await c.db.all(`select id,owner_id,date,start,hours,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
     need(o && o.date >= c.today && !isOver(o, c.now), 'That job is no longer open.', 404);
     need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
@@ -714,7 +714,7 @@ const ops: Record<string, Handler> = {
 
   async verify(c) {
     const u = user(c); const b = c.body;
-    need(Object.hasOwn(ID_TYPES, b.idType) && (await getSettings(c.db)).ids[b.idType as IdType], 'Choose your ID.');
+    need(Object.hasOwn(ID_TYPES, b.idType) && (await getSettings(c.db, c.today)).ids[b.idType as IdType], 'Choose your ID.');
     const number = str(b.idNumber, 30).toUpperCase().replace(/\s/g, '');
     need(/^[A-Z0-9]{6,20}$/.test(number), 'Enter the number on your ID.');
     need(isImage(b.idPhoto) && isImage(b.face), 'Add a photo of your ID and take your face photo.');
@@ -851,7 +851,7 @@ const ops: Record<string, Handler> = {
       coalesce(sum(case when status in ('funded') then total end),0) held, coalesce(sum(case when status in ('funded','completed') then total end),0) received,
       coalesce(sum(case when status='funded' then 1 else 0 end),0) live from orders`);
     return {
-      settings: await getSettings(c.db),
+      settings: await getSettings(c.db, c.today),
       totals: t,
       orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
@@ -884,7 +884,7 @@ const ops: Record<string, Handler> = {
 
   async adminConfirmPayment(c) {
     const a = admin(c); const id = str(c.body.id, 40);
-    const { pass } = await getSettings(c.db), until = new Date(Date.parse(c.today) + pass.days * 86400_000).toISOString().slice(0, 10);
+    const { pass } = await getSettings(c.db, c.today), until = new Date(Date.parse(c.today) + pass.days * 86400_000).toISOString().slice(0, 10);
     const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,'bank'), pass_at=case when type='pass' then ? end, pass_until=case when type='pass' then ? end
       where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, c.now, until, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
@@ -953,7 +953,7 @@ const ops: Record<string, Handler> = {
   async adminSaveSettings(c) {
     const a = admin(c); const given = c.body.settings;
     need(given && typeof given === 'object', 'Nothing to save.');
-    const now: any = await getSettings(c.db), out: any = structuredClone(now), changed: string[] = [];
+    const now: any = await getSettings(c.db, c.today), out: any = structuredClone(now), changed: string[] = [];
     const fill = (base: any, from: any, path: string) => {
       for (const k of Object.keys(base)) {
         if (!(k in from)) continue;
@@ -978,6 +978,11 @@ const ops: Record<string, Handler> = {
     need(minHours >= 1 && maxHours <= 12 && minHours <= maxHours, 'Hours should be from 1 to 12, lowest first.');
     need(!out.pass.on || (out.pass.price > 0 && out.pass.days >= 1 && out.pass.days <= 90), 'Give the pass a price, and 1 to 90 days.');
     need(!out.small.on || (out.small.price > 0 && out.small.hours >= 1 && out.small.hours <= 8), 'Give the package a price, and 1 to 8 hours.');
+    const { promo } = out;
+    need(!promo.on || (promo.text && promo.text.length <= 24), 'Give the stamp some words, up to 24 letters.');
+    need(/^\d{4}-\d\d-\d\d$/.test(promo.date) && !Number.isNaN(Date.parse(promo.date)), 'Choose the day the price goes up.');
+    need(!promo.on || promo.date > c.today, 'Choose a later day for the price to go up, or untick the stamp.');
+    need(!promo.on || promo.price > out.small.price, 'The new price must be higher than the package price, or untick the stamp.');
     need(!out.express.on || (out.express.percent > 0 && out.express.hours >= 1 && out.express.hours <= 168), 'Give the express fee a percentage, and 1 to 168 hours.');
     need(!out.cover.on || out.cover.fee > 0, 'Give the no-show cover a price.');
     need(!out.cover.on || !out.small.on || out.cover.fee < out.small.price, 'The no-show cover must cost less than the small business package, because the package includes it.');

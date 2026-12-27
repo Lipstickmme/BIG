@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, type Election } from '../../shared/config.ts';
-import { checkCampaign, isExpress, naira, quoteCampaign, RUSH_HOURS, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
+import { checkCampaign, hoursText, isExpress, naira, quoteCampaign, RUSH_HOURS, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
 import type { Area } from '../areas.ts';
 import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
+import { Offer, Stamp } from '../Promo.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
 import { Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
@@ -37,8 +38,10 @@ export function Small() {
       <section className="studio-stage"><Stage spec={spec} design={design} place="junction" label="One person holding your banner at a busy junction" /></section>
       <div className="studio-panel">
         <h1>Small business package</h1>
+        <Stamp />
         <p className="price-tag">{naira(price)} <span>all in{soon && ', with the express fee'}</span></p>
-        <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {small.hours} hours</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li>{settings.cover.on && <li>If your person does not come, we look for a standby</li>}</ul>
+        <Offer />
+        <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {hoursText(small.hours)}</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li>{settings.cover.on && <li>If your person does not come, we look for a standby</li>}</ul>
         <section>
           <h2>Your name on it</h2>
           <label className="field" htmlFor="m-name">Business name<input id="m-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
