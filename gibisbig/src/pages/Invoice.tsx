@@ -65,7 +65,7 @@ export function Invoice({ id }: { id: string }) {
         {camp && o.status === 'completed' && o.owner_id === app.user.id && <button className="btn wide" onClick={() => app.go(bookAgain(o))}>Book this again</button>}
         {!DEMO && <button className="btn ghost wide" onClick={() => print()}>Print or save as PDF</button>}
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
-        {o.owner_id === app.user.id && <div className="btns"><WhatsApp className="btn small ghost" text={`Hello GIBISBIG, this is about my invoice ${ref}. `} /><button className="text" onClick={() => setAsk(true)}>Write to us here</button></div>}
+        {o.owner_id === app.user.id && <div className="btns"><WhatsApp className="btn small ghost">WhatsApp us about {ref}</WhatsApp><button className="text" onClick={() => setAsk(true)}>Write to us here</button></div>}
       </div>
       {camp && (due || o.status === 'funded') && !isOver(o, Date.now()) && <Plan key={`${o.start}${o.meeting}`} o={o} onSaved={load} />}
       {o.owner_id === app.user.id && due && !app.user.email && <div className="actions"><EmailCard /></div>}

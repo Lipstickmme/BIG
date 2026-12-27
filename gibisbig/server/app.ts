@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, withDefaults, type IdType, type Settings } from '../shared/config.ts';
+import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
 import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
@@ -1026,7 +1026,8 @@ const ops: Record<string, Handler> = {
     fill(out, sections, '');
     const { minHours, maxHours, maxPeople } = out.limits;
     need(!out.bank.accountNumber || /^\d{10}$/.test(out.bank.accountNumber), 'The account number should be 10 digits.');
-    need(!out.company.whatsapp || /^(0|\+?234)[789]\d{9}$/.test(out.company.whatsapp.replace(/[\s()-]/g, '')), 'Enter a WhatsApp number such as 0803 123 4567, or leave it empty.');
+    out.company.whatsapp = out.company.whatsapp.trim().replace(/^(https?:\/\/)?wa\.me\//i, 'https://wa.me/').replace(/\/?(\?.*)?$/, '');
+    need(!out.company.whatsapp || WHATSAPP_LINK.test(out.company.whatsapp), 'Paste the short link from your WhatsApp Business app, such as https://wa.me/message/ABC123DEF456, or leave it empty.');
     need(!out.solana.address || isAddress(out.solana.address), 'That is not a Solana wallet address. Copy it again from your wallet.');
     need(!out.solana.address || out.solana.nairaPerUsdc > 0, 'Add how many naira one USDC is worth.');
     need(minHours >= 1 && maxHours <= 12 && minHours <= maxHours, 'Hours should be from 1 to 12, lowest first.');

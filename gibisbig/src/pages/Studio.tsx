@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, POSTER_SIZES, type Election, VEHICLE_NOTE } from '../../shared/config.ts';
 import { bannerPrice, checkCampaign, holdersFor, isExpress, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
-import { blankCampaign, inside, PACKAGES } from '../../shared/packages.ts';
+import { blankCampaign, PACKAGES } from '../../shared/packages.ts';
 import { api, DEMO } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
 import type { Area } from '../areas.ts';
@@ -210,7 +210,7 @@ export function Studio() {
             <tr className="total"><td>Total</td><td>{naira(quote.total)}</td></tr>
           </tbody></table>
           <div className="btns"><button type="button" className="btn ghost" disabled={busy} onClick={share}><Icon name="camera" size={26} />Share this picture</button>
-            <WhatsApp text={`Hello GIBISBIG, I have a question about my campaign: ${inside(spec).join(', ')}. `}>Ask us on WhatsApp</WhatsApp></div>
+            <WhatsApp>Ask us on WhatsApp</WhatsApp></div>
         </section>
       </div>
 
