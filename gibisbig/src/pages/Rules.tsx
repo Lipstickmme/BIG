@@ -1,5 +1,5 @@
 import { naira } from '../../shared/pricing.ts';
-import { useApp } from '../ui.tsx';
+import { useApp, WhatsApp } from '../ui.tsx';
 
 export function Rules() {
   const { settings: s, emails } = useApp();
@@ -42,7 +42,7 @@ export function Rules() {
         <li>Nobody may be paid, pushed or threatened to vote for anyone. Buying votes is a crime. At a political campaign food packs are for your own crew only, and charity food packs and bouncers cannot be booked.</li>
         <li>Charity food drives are paid for by the person who books them. We do not collect donations. No party or candidate can be named on one or use one to ask for votes.</li>
       </ul>
-      {(s.company.phone || s.company.email) && <><h2>Contact us</h2><p>{[s.company.phone, s.company.email].filter(Boolean).join(' or ')}</p></>}
+      {(s.company.phone || s.company.email || s.company.whatsapp) && <><h2>Contact us</h2><p>{[s.company.phone, s.company.email].filter(Boolean).join(' or ')}</p><WhatsApp /></>}
       <h2>What we do not allow</h2>
       <p>Hate speech, threats, adult content, anything illegal, and work that puts people in danger. The team can refuse or stop a campaign and refund it.</p>
     </main>

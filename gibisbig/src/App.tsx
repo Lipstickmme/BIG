@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, DEMO, type Boot, type User } from './api.ts';
 import { Icon, Logo, type IconName } from './icons.tsx';
 import { Guide, hasGuide } from './Guide.tsx';
-import { AppContext, startFresh, stored, whatsapp, type AppState } from './ui.tsx';
+import { AppContext, startFresh, stored, type AppState } from './ui.tsx';
 import { StopEmails } from './Emails.tsx';
 import { DEFAULT_SETTINGS, onDay, TAGLINE, withDefaults, type Settings } from '../shared/config.ts';
 import { SignIn } from './SignIn.tsx';
@@ -101,7 +101,7 @@ export function App() {
       {error && <button className="btn" onClick={() => void load().catch(() => {})}>Try again</button>}
     </main>
   );
-  const wa = whatsapp(app.settings.company.whatsapp);
+  const wa = app.settings.company.whatsapp;
   const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : page.startsWith('support-') ? ['support', page.slice(8)] : page.startsWith('stop-') ? ['stop', page.slice(5)] : [page, ''];
   const view: Record<string, React.ReactNode> = {
     studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, stop: <StopEmails key={id} link={id} />, invoice: <Invoice key={id} id={id} />,
@@ -127,7 +127,7 @@ export function App() {
         <p className="tagline">{TAGLINE}</p>
         <p><a href="#rules">How it works, and the rules</a></p>
         <p><a href="#support">Help and support</a></p>
-        {wa && <p><a href={wa} target="_blank" rel="noreferrer">WhatsApp {app.settings.company.whatsapp}</a></p>}
+        {wa && <p><a href={wa} target="_blank" rel="noreferrer">Chat with us on WhatsApp</a></p>}
       </footer>}
       {asking && <SignIn team={name === 'team'} onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
       <div aria-live="polite">{note && <p key={note.id} popover="manual" ref={float} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>

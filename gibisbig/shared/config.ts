@@ -56,6 +56,7 @@ export interface Settings {
   bank: { bankName: string; accountName: string; accountNumber: string };
   /** Customers can pay in USDC on Solana when a wallet address and a naira rate are both set. */
   solana: { address: string; nairaPerUsdc: number };
+  /** `whatsapp` is the short link from the WhatsApp Business app, so no number is shown to anyone. */
   company: { name: string; address: string; phone: string; whatsapp: string; email: string };
   /** A TikTok creator who films the campaign and posts one video. Customers pay `price` an hour, the creator gets `pay` an hour. */
   creator: { price: number; pay: number };
@@ -128,7 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   delivery: { lagos: 8000, other: 20000, person: 1000, parcel: 500 },
   bank: { bankName: '', accountName: '', accountNumber: '' },
   solana: { address: '', nairaPerUsdc: 0 },
-  company: { name: 'GIBISBIG', address: '', phone: '', whatsapp: '08104942902', email: '' },
+  company: { name: 'GIBISBIG', address: '', phone: '', whatsapp: 'https://wa.me/message/NOLHVCXCW7SGH1', email: '' },
   creator: { price: 8000, pay: 6000 },
   small: { on: true, price: 25000, hours: 3, printCost: 3000, lagosOnly: true },
   promo: { on: true, text: 'Launch price', date: '2027-02-01', price: 35000 },
@@ -210,10 +211,17 @@ export const SOLD_LABEL: Record<Sold, string> = {
   food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations', creator: 'Content creators',
 };
 
+export const WHATSAPP_LINK = /^https:\/\/wa\.me\/message\/[A-Z0-9]{8,24}$/;
 /** Saved settings on top of the starting ones, so a setting added later is never missing. */
 export function withDefaults(saved: any): Settings {
   const out: any = structuredClone(DEFAULT_SETTINGS);
   for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...saved[k] } : saved[k];
+  // Settings saved before the link hold a phone number instead. The link takes its place, also where the same number was the contact phone.
+  const digits = (x: string) => x.replace(/\D/g, '').replace(/^234/, '0'), c = out.company;
+  if (c.whatsapp && !WHATSAPP_LINK.test(c.whatsapp)) {
+    if (digits(c.phone) === digits(c.whatsapp)) c.phone = '';
+    c.whatsapp = DEFAULT_SETTINGS.company.whatsapp;
+  }
   return out;
 }
 /** The settings as they stand on a day in Lagos: once the launch offer is over, the package costs its new price and the stamp is gone. */

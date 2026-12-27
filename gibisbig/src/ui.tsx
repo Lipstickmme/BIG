@@ -137,14 +137,10 @@ export function bookAgain(o: { spec: CampaignSpec; design: Design | null }) {
   return spec.pack === 'small' ? 'small' : 'studio';
 }
 
-/** Opens a WhatsApp chat with the team, with the first words already typed. Null when no number is set. */
-export const whatsapp = (number: string, text = 'Hello GIBISBIG, ') => {
-  const n = number.replace(/\D/g, '').replace(/^0/, '234');
-  return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : null;
-};
-export function WhatsApp({ text, children, className = 'btn ghost' }: { text?: string; children?: ReactNode; className?: string }) {
-  const link = whatsapp(useApp().settings.company.whatsapp, text);
-  return link && <a className={className} href={link} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={26} />{children ?? 'Chat on WhatsApp'}</a>;
+/** Opens a WhatsApp chat with the team. Hidden when no link is set. The first words are set in the WhatsApp Business app. */
+export function WhatsApp({ children, className = 'btn ghost' }: { children?: ReactNode; className?: string }) {
+  const link = useApp().settings.company.whatsapp;
+  return link ? <a className={className} href={link} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={26} />{children ?? 'Chat on WhatsApp'}</a> : null;
 }
 
 /** A campaign photo, fetched on its own so that pages stay light. */

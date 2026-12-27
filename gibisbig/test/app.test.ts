@@ -423,7 +423,7 @@ test('settings saved before an update keep their prices and gain the new ones', 
   await ctx.db.run(`delete from settings where key='settings'`);
   await ctx.db.run(`insert into settings(key,value) values('settings',?)`, [JSON.stringify({ prices: { shirt: 9100 }, rates: { hold: 2500 }, company: { phone: '0801' }, sell: { mug: false }, small: { price: 28000 }, confirmed: ['rates.hold'] })]);
   const s = await getSettings(ctx.db, '2027-01-01');
-  assert.deepEqual([s.prices.shirt, s.prices.cap, s.prices.polo, s.rates.hold, s.company.phone, s.company.whatsapp, s.sell.mug, s.sell.dj, s.small.price, s.packages.opening], [9100, 5000, 12000, 2500, '0801', '08104942902', false, true, 28000, true]);
+  assert.deepEqual([s.prices.shirt, s.prices.cap, s.prices.polo, s.rates.hold, s.company.phone, s.company.whatsapp, s.sell.mug, s.sell.dj, s.small.price, s.packages.opening], [9100, 5000, 12000, 2500, '0801', 'https://wa.me/message/NOLHVCXCW7SGH1', false, true, 28000, true]);
 });
 
 test('a surprise stays secret until you join, and a painted crew has to agree', async () => {
@@ -741,4 +741,18 @@ test('a content creator is still paid a week later when the customer never says 
   clock = new Date('2027-03-10T09:00:00Z');
   assert.equal((await team.ok('adminOverview')).payouts[0].unposted, 0);
   await team.ok('adminPayWorker', { slot });
+});
+
+test('WhatsApp is a link: an old saved number never shows again, and only a WhatsApp link can replace it', async () => {
+  const { ctx, team, person } = await world(), link = DEFAULT_SETTINGS.company.whatsapp;
+  await ctx.db.run(`update settings set value=? where key='settings'`, [JSON.stringify({ company: { name: 'GIBISBIG', phone: '08104942902', whatsapp: '0810 494 2902' } })]);
+  const boot = await person().ok('boot');
+  assert.deepEqual([boot.settings.company.phone, boot.settings.company.whatsapp], ['', link]);
+  assert.ok(!JSON.stringify(boot).includes('4942902'));
+  const save = (whatsapp: string) => team.raw('adminSaveSettings', { settings: { company: { whatsapp } } });
+  for (const bad of ['08104942902', 'https://evil.com/message/NOLHVCXCW7SGH1', 'javascript:alert(1)']) assert.equal((await save(bad)).status, 400, bad);
+  assert.equal((await save('wa.me/message/ABCD1234EFGH?src=qr')).status, 200);
+  assert.equal((await person().ok('boot')).settings.company.whatsapp, 'https://wa.me/message/ABCD1234EFGH');
+  assert.equal((await save('')).status, 200);
+  assert.equal((await person().ok('boot')).settings.company.whatsapp, '', 'empty hides the buttons');
 });
