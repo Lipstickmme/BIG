@@ -3,6 +3,7 @@ import { ID_TYPES } from '../../shared/config.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
 import { turnOffPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
+import { EmailCard } from '../Emails.tsx';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
 import { niceDate, readPicture, shortState, useAction, useApp } from '../ui.tsx';
@@ -42,7 +43,7 @@ export function Account() {
       ))}</ul>
 
       <h2>Get paid</h2>
-      <div className="paid"><Verify /><Bank /></div>
+      <div className="paid"><Verify /><Bank /><EmailCard /></div>
 
       <p className="spaced"><a className="btn ghost" href="#support">Help and support</a></p>
       <ChangeCode />

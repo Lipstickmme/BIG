@@ -1,6 +1,7 @@
 import { cleanPhone, type Ctx } from './app.ts';
 import { openPostgres } from './postgres.ts';
 import { createPusher } from './push.ts';
+import { createMailer } from './mail.ts';
 
 /** Safe to show to a visitor: it names the settings that are missing, never their values. */
 export class SetupError extends Error {}
@@ -19,8 +20,9 @@ export function serverContext(env: Record<string, string | undefined> = process.
     const missing = live ? [secret.length < 32 && 'APP_SECRET (32 characters or more)', !/^postgres(ql)?:\/\//.test(url) && 'DATABASE_URL (the Supabase connection string)', !env.ADMIN_PHONES && 'ADMIN_PHONES', !env.ADMIN_SETUP_KEY && 'ADMIN_SETUP_KEY'].filter(Boolean) : [];
     if (missing.length) throw new SetupError(`GIBISBIG is not set up yet. Add these in Vercel, then redeploy: ${missing.join(', ')}.`);
     const db = url ? await openPostgres(url) : await localDb();
+    const site = `https://${env.VERCEL_PROJECT_PRODUCTION_URL ?? 'example.com'}`;
     return {
-      db, push: createPusher(db, secret, `https://${env.VERCEL_PROJECT_PRODUCTION_URL ?? 'example.com'}`), secret, secure: live,
+      db, push: createPusher(db, secret, site), mail: env.RESEND_API_KEY ? createMailer(env.RESEND_API_KEY.trim(), (env.EMAIL_FROM ?? '').trim(), site) : undefined, secret, secure: live,
       adminPhones: (env.ADMIN_PHONES ?? '').split(',').filter(Boolean).map(cleanPhone), adminKey: env.ADMIN_SETUP_KEY ?? '',
     };
   })().catch((e) => { ctx = undefined; throw e; }));

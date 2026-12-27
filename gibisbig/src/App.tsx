@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, DEMO, type Boot, type User } from './api.ts';
 import { Icon, Logo, type IconName } from './icons.tsx';
 import { AppContext, whatsapp, type AppState } from './ui.tsx';
+import { StopEmails } from './Emails.tsx';
+import { TAGLINE } from '../shared/config.ts';
 import { SignIn } from './SignIn.tsx';
 import { Account } from './pages/Account.tsx';
 import { Home } from './pages/Home.tsx';
@@ -61,14 +63,14 @@ export function App() {
   if (!app) return (
     <main className="wait">
       <Logo size={72} />
-      <p>{error || 'Setting up GIBISBIG…'}</p>
+      <p>{error || TAGLINE}</p>
       {error && <button className="btn" onClick={load}>Try again</button>}
     </main>
   );
   const wa = whatsapp(app.settings.company.whatsapp);
-  const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : page.startsWith('support-') ? ['support', page.slice(8)] : [page, ''];
+  const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : page.startsWith('support-') ? ['support', page.slice(8)] : page.startsWith('stop-') ? ['stop', page.slice(5)] : [page, ''];
   const view: Record<string, React.ReactNode> = {
-    studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, invoice: <Invoice key={id} id={id} />,
+    studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, stop: <StopEmails key={id} link={id} />, invoice: <Invoice key={id} id={id} />,
   };
   return (
     <AppContext.Provider value={app}>
@@ -84,7 +86,7 @@ export function App() {
       {view[name] ?? <Home />}
       {!['studio', 'small'].includes(name) && <footer className="foot">
         <p className="logo"><Logo size={36} colour="#ff6a00" />GIBISBIG</p>
-        <p>Real people. Real streets. Your name, big.</p>
+        <p className="tagline">{TAGLINE}</p>
         <p><a href="#rules">How it works, and the rules</a></p>
         <p><a href="#support">Help and support</a></p>
         {wa && <p><a href={wa} target="_blank" rel="noreferrer">WhatsApp {app.settings.company.whatsapp}</a></p>}

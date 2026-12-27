@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { payLink, txLink } from '../../shared/solana.ts';
 import { naira, ROLE_LABEL, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
+import { EmailCard } from '../Emails.tsx';
 import { Icon, Logo } from '../icons.tsx';
 import { NewTicket } from './Support.tsx';
 import { Chips, copy, niceDate, Photo, shortState, Stars, useAction, useApp, WhatsApp } from '../ui.tsx';
@@ -65,6 +66,7 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
         {o.owner_id === app.user.id && <div className="btns"><WhatsApp className="btn small ghost" text={`Hello GIBISBIG, this is about my invoice ${ref}. `} /><button className="text" onClick={() => setAsk(true)}>Write to us here</button></div>}
       </div>
+      {o.owner_id === app.user.id && due && !app.user.email && <div className="actions"><EmailCard /></div>}
       {ask && <NewTicket order={id} about={`${ref}, ${o.title}`} onClose={() => setAsk(false)} />}
       {app.user.is_admin && o.design && <section className="crew">
         <h2>For the printer</h2>

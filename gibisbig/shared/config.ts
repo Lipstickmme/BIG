@@ -78,6 +78,9 @@ export interface Settings {
   confirmed: string[];
 }
 
+/** Shown under the logo. index.html and the manifest repeat it, because they load before the app does. */
+export const TAGLINE = 'Instant jobs, pay per hour';
+
 export const DEFAULT_SETTINGS: Settings = {
   prices: {
     shirt: 8000,

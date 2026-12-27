@@ -5,6 +5,7 @@ import { checkCampaign, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
+import type { Mailer } from './mail.ts';
 import { ALERT_KM, kmBetween } from '../shared/geo.ts';
 
 export interface Ctx {
@@ -19,6 +20,8 @@ export interface Ctx {
   secure?: boolean;
   /** Phone notifications. Left out in the demo and in tests that do not need them. */
   push?: Pusher;
+  /** Email for important events. Left out until RESEND_API_KEY is set. */
+  mail?: Mailer;
   now?: () => Date;
 }
 
@@ -78,7 +81,7 @@ async function startSession(c: Call, userId: string) {
 }
 
 async function me(c: Call, id: string) {
-  const [u] = await c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number,alert_area,alert_lat,alert_lng,alert_km from users where id=?', [id]);
+  const [u] = await c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number,alert_area,alert_lat,alert_lng,alert_km,email from users where id=?', [id]);
   const [v] = await c.db.all('select id_type,id_last4,status,note from verifications where user_id=?', [id]);
   return { ...u, is_admin: !!u.is_admin, verification: v ?? null };
 }
@@ -241,6 +244,39 @@ async function nudge(c: Call, where: string, args: unknown[], message: { title: 
   if (!c.ctx.push) return;
   try { const to = await phonesOf(c.db, where, args); if (to.length) await c.ctx.push.send(to as any, message); } catch (e) { console.error('nudge failed', e); }
 }
+interface News { title: string; body: string; url: string; open: string; key: string }
+const stopKey = (c: Call, id: string, email: string) => sha256(`${c.ctx.secret}:stop-emails:${id}:${email}`);
+/** Emails the people who added an address. Like a nudge, it never fails the thing that caused it. */
+async function email(c: Call, where: string, args: unknown[], m: News) {
+  if (c.ctx.mail?.state !== 'on') return;
+  try {
+    const to = await c.db.all(`select u.id,u.email from users u where u.email is not null and u.blocked=0 and ${where}`, args);
+    if (to.length) await c.ctx.mail.send(await Promise.all(to.map(async (u) => ({ to: u.email, subject: subject(m.title), text: m.body, link: { label: m.open, url: m.url }, stop: `/#stop-${u.id}-${await stopKey(c, u.id, u.email)}` }))), m.key);
+  } catch (e) { console.error('email failed', e); }
+}
+const subject = (s: string) => s.replace(/\s+/g, ' ').slice(0, 150);
+/** The few things worth both a phone notification and an email. */
+const important = (c: Call, where: string, args: unknown[], m: News) => Promise.all([nudge(c, where, args, m), email(c, where, args, m)]);
+/** Something only the team can move on. Goes to team members with an address, or to the company address when none has one. */
+async function tellTeam(c: Call, m: News) {
+  await nudge(c, 'u.is_admin=1', [], m);
+  if (!c.ctx.mail) return;
+  try {
+    // Keeps one busy or unfriendly customer from using up the day's emails.
+    await throttle(c, 'email:team', 40, 1440);
+    const own = await teamEmails(c);
+    if (own.length) await c.ctx.mail.send(own.map((to) => ({ to, subject: subject(m.title), text: m.body, link: { label: m.open, url: m.url } })), m.key);
+  } catch (e) { if (!(e instanceof Problem)) console.error('email failed', e); }
+}
+async function teamEmails(c: Call): Promise<string[]> {
+  const own = (await c.db.all('select distinct email from users where is_admin=1 and blocked=0 and email is not null')).map((u) => u.email);
+  const { company } = await getSettings(c.db);
+  return own.length ? own : isEmail(company.email) ? [company.email] : [];
+}
+const isEmail = (v: string) => v.length <= 120 && /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}$/i.test(v);
+const naira = (n: number) => `₦${n.toLocaleString('en-NG')}`;
+const codeChanged = (c: Call, id: string) => email(c, 'u.id=?', [id], { title: 'Your GIBISBIG code was changed', body: 'The 5 digit code on your account was just changed. If this was not you, contact GIBISBIG straight away.', url: '/#support', open: 'Get help', key: `code/${id}/${c.now}` });
+
 const ticketFor = async (c: Call) => {
   const u = user(c); const [t] = await c.db.all('select t.*,u.name,u.phone from tickets t join users u on u.id=t.user_id where t.id=?', [str(c.body.id, 40)]);
   need(t && (t.user_id === u.id || u.is_admin), 'We could not find that conversation.', 404);
@@ -256,7 +292,7 @@ const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your mess
 
 const ops: Record<string, Handler> = {
   async boot(c) {
-    return { settings: await getSettings(c.db), user: c.user ? await me(c, c.user.id) : null, today: c.today, demo: !!c.ctx.demo };
+    return { settings: await getSettings(c.db), user: c.user ? await me(c, c.user.id) : null, today: c.today, demo: !!c.ctx.demo, emails: c.ctx.mail?.state ?? 'off' };
   },
 
   async signIn(c) {
@@ -300,6 +336,7 @@ const ops: Record<string, Handler> = {
         ['delete from sessions where user_id=?', [old.id]], clearGuesses(`pin:${phone}`), clearGuesses(`key:${phone}`),
         audit(old.id, 'recover-account', old.id, c.now),
       ]);
+      await codeChanged(c, old.id);
       await startSession(c, old.id);
       return { user: await me(c, old.id) };
     }
@@ -323,6 +360,7 @@ const ops: Record<string, Handler> = {
       ['update users set pin_hash=?, pin_salt=? where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, u.id]],
       ['delete from sessions where user_id=? and token_hash<>?', [u.id, await sha256(c.token!)]],
     ]);
+    await codeChanged(c, u.id);
     return {};
   },
 
@@ -413,6 +451,7 @@ const ops: Record<string, Handler> = {
     const n = await c.db.run(`update orders set status='payment_sent', sent_at=?, pay_method=?, pay_usdc=?, pay_ref=? where id=? and status='awaiting_payment'`,
       [c.now, solana ? 'solana' : 'bank', usdc, ref, o.id]);
     need(n === 1, 'This invoice has already moved on. Refresh to see it.', 409);
+    await tellTeam(c, { title: `Payment to check: GB-${o.number}, ${naira(o.total)}`, body: `${c.user!.name} says the ${solana ? 'USDC' : 'bank transfer'} for “${o.title}” is sent. Check that the money arrived, then confirm it.`, url: `/#invoice-${o.id}`, open: 'Open the invoice', key: `sent/${o.id}` });
     return {};
   },
 
@@ -699,6 +738,7 @@ const ops: Record<string, Handler> = {
     const [old] = await c.db.all('select account_number from users where id=?', [u.id]);
     if (old.account_number && old.account_number !== number) await confirmPin(c, c.body.pin);
     await c.db.run('update users set bank_name=?,account_name=?,account_number=? where id=?', [bank, name, number, u.id]);
+    if (old.account_number && old.account_number !== number) await email(c, 'u.id=?', [u.id], { title: 'Your bank account was changed', body: 'Your pay will now go to a different bank account. If this was not you, contact GIBISBIG straight away.', url: '/#account', open: 'Check my account', key: `bank/${u.id}/${c.now}` });
     return { user: await me(c, u.id) };
   },
 
@@ -720,6 +760,29 @@ const ops: Record<string, Handler> = {
     return { jobs: n.jobs, support: n.support, team: u.is_admin ? n.team : 0 };
   },
 
+  /** Saves, changes or clears the address for important emails. */
+  async saveEmail(c) {
+    const u = user(c), next = str(c.body.email, 200).toLowerCase();
+    need(!next || isEmail(next), 'Enter an email address such as name@example.com, or leave it empty.');
+    const [old] = await c.db.all('select email from users where id=?', [u.id]);
+    if ((old.email ?? '') === next) return { user: await me(c, u.id) };
+    await throttle(c, `email:${u.id}`, 5, 1440);
+    await throttle(c, `email-ip:${c.ip}`, 60, 1440);
+    // The old address hears about it first, in case someone else has this phone.
+    await email(c, 'u.id=?', [u.id], { title: 'Your email address was changed', body: 'GIBISBIG will no longer send important updates to this address. If this was not you, contact us straight away.', url: '/#support', open: 'Get help', key: `email-old/${u.id}/${c.now}` });
+    await c.db.run('update users set email=? where id=?', [next || null, u.id]);
+    await email(c, 'u.id=?', [u.id], { title: 'Emails from GIBISBIG are on', body: 'We will only write about important things, such as payments, cancellations and changes to your account. If you did not ask for this, use the stop link below.', url: '/#account', open: 'Open my account', key: `email-new/${u.id}/${c.now}` });
+    return { user: await me(c, u.id) };
+  },
+
+  /** The stop link in every email. It works without signing in, for someone whose address was typed by mistake. */
+  async stopEmails(c) {
+    const [id, key] = str(c.body.link, 200).split('-');
+    const [u] = await c.db.all('select id,email from users where id=?', [id]);
+    if (u?.email) { need(key && sameText(key, await stopKey(c, u.id, u.email)), 'That link is old. The emails it was for are already off.', 404); await c.db.run('update users set email=null where id=? and email=?', [u.id, u.email]); }
+    return {};
+  },
+
   async newTicket(c) {
     const u = user(c); const topic = str(c.body.topic, 80), body = words(c.body.body), about = str(c.body.order, 40);
     need(topic, 'Say what it is about.');
@@ -730,7 +793,7 @@ const ops: Record<string, Handler> = {
       [`insert into tickets(id,number,user_id,order_id,topic,status,created_at,updated_at) values(?,(select coalesce(max(number),100)+1 from tickets),?,?,?,'open',?,?)`, [id, u.id, about || null, topic, c.now, c.now]],
       ['insert into messages(id,ticket_id,user_id,from_team,body,created_at) values(?,?,?,0,?,?)', [newId(), id, u.id, body, c.now]],
     ]));
-    await nudge(c, 'u.is_admin=1', [], { title: `New support message: ${topic}`, body: body.slice(0, 120), url: '/#team' });
+    await tellTeam(c, { title: `New support message: ${topic}`, body: body.slice(0, 120), url: '/#team', open: 'Answer it', key: `ticket/${id}` });
     return { id };
   },
 
@@ -821,6 +884,8 @@ const ops: Record<string, Handler> = {
       where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, c.now, until, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
     await c.db.batch([audit(a.id, 'confirm-payment', id, c.now)]);
+    const [o] = await c.db.all('select owner_id,number,title,total,type,date from orders where id=?', [id]);
+    await important(c, 'u.id=?', [o.owner_id], { title: `Payment received: ${o.title}`, body: `We have your ${naira(o.total)} for GB-${o.number}. ${o.type === 'campaign' ? `Your campaign is on for ${o.date}, and workers can join it now.` : o.type === 'pass' ? 'Your pass has started.' : 'We are starting on your order.'}`, url: `/#invoice-${id}`, open: 'See your invoice', key: `paid/${id}` });
     // The payment is confirmed either way: a problem telling workers must not undo it or look like a failure.
     await servePasses(c, id).catch((e) => { console.error('passes failed', e); return new Map<string, string>(); }).then((booked) => tellWorkers(c, id, booked)).catch((e) => console.error('alerts failed', e));
     return {};
@@ -836,6 +901,7 @@ const ops: Record<string, Handler> = {
   async adminVerify(c) {
     const a = admin(c); const id = str(c.body.user, 40); const ok = c.body.approve === true;
     need(ok || str(c.body.note, 200), 'Say why, so the worker can fix it.');
+    const [waiting] = await c.db.all(`select 1 from verifications where user_id=? and status='pending'`, [id]);
     // The ID photo and number are only needed for this check, so they are deleted straight after it.
     await c.db.batch([
       [`delete from media where id=(select id_media from verifications where user_id=? and status='pending')`, [id]],
@@ -843,6 +909,7 @@ const ops: Record<string, Handler> = {
         [ok ? 'approved' : 'rejected', ok ? null : str(c.body.note, 200), c.now, id]],
       audit(a.id, ok ? 'verify' : 'reject', id, c.now),
     ]);
+    if (waiting) await important(c, 'u.id=?', [id], { title: ok ? 'Your ID is verified' : 'We could not accept your ID', body: ok ? 'You are ready to be paid for your jobs. Check that your bank details are saved.' : `${str(c.body.note, 200)} Please send it again.`, url: '/#account', open: 'Open my account', key: `id/${id}/${c.now}` });
     return {};
   },
 
@@ -853,6 +920,8 @@ const ops: Record<string, Handler> = {
         where u.id=slots.worker_id and v.status='approved' and u.account_number is not null)`, [c.now, id]);
     need(n === 1, 'This worker must be verified and have bank details before you can pay them.', 409);
     await c.db.batch([audit(a.id, 'pay-worker', id, c.now)]);
+    const [s] = await c.db.all('select s.worker_id,s.pay+s.extra pay,o.title from slots s join orders o on o.id=s.order_id where s.id=?', [id]);
+    await important(c, 'u.id=?', [s.worker_id], { title: `You have been paid ${naira(s.pay)}`, body: `We sent your pay for “${s.title}” to your bank account.`, url: '/#account', open: 'See my jobs', key: `pay/${id}` });
     return {};
   },
 
@@ -870,6 +939,8 @@ const ops: Record<string, Handler> = {
     const n = await c.db.run(`update orders set refunded_at=? where id=? and refund_due>0 and refunded_at is null`, [c.now, id]);
     need(n === 1, 'That refund was already recorded.', 409);
     await c.db.batch([audit(a.id, 'refund', id, c.now)]);
+    const [o] = await c.db.all('select owner_id,number,title,refund_due from orders where id=?', [id]);
+    await important(c, 'u.id=?', [o.owner_id], { title: `Refund sent: ${naira(o.refund_due)}`, body: `We sent your refund for “${o.title}”, GB-${o.number}.`, url: `/#invoice-${id}`, open: 'See your invoice', key: `refund/${id}` });
     return {};
   },
 
@@ -917,6 +988,18 @@ const ops: Record<string, Handler> = {
     return { settings: out };
   },
 
+  /** Shows the team whether email works, in Resend's own words when it does not. */
+  async adminTestEmail(c) {
+    admin(c);
+    need(c.ctx.mail, 'Email is not set up yet. Add RESEND_API_KEY in Vercel, then redeploy.');
+    const [to] = [...(await c.db.all('select email from users where id=? and email is not null', [c.user!.id])).map((u) => u.email), ...(await teamEmails(c))];
+    need(to, 'Add your email first: under Me, or in the invoice letterhead.');
+    await throttle(c, 'email:test', 10, 60);
+    const wrong = await c.ctx.mail.send([{ to, subject: 'GIBISBIG emails work', text: 'This is a test from your Team desk.', link: { label: 'Open the Team desk', url: '/#team' } }], `test/${c.now}`);
+    need(!wrong, `Resend did not send it: ${wrong}`);
+    return { to };
+  },
+
   async adminOrders(c) {
     admin(c); const { status, type } = c.body; const q = str(c.body.q, 60);
     const rows = await c.db.all(
@@ -940,6 +1023,8 @@ const ops: Record<string, Handler> = {
        where id=? and status in ('awaiting_payment','payment_sent','funded') and not exists(select 1 from slots where order_id=orders.id and status='checked_in')`, [reason, o.id]);
     need(n === 1, 'That order can no longer be cancelled.', 409);
     await c.db.batch([audit(a.id, 'cancel', o.id, c.now)]);
+    await important(c, 'u.id=?', [o.owner_id], { title: `Cancelled: ${o.title}`, body: `We had to cancel GB-${o.number}. ${reason}${/[.!?]$/.test(reason) ? '' : '.'}${o.status === 'funded' ? ` ${naira(o.total)} will be refunded to you.` : ''}`, url: `/#invoice-${o.id}`, open: 'See your invoice', key: `cancel/${o.id}` });
+    await important(c, `u.id in (select worker_id from slots where order_id=? and status='taken')`, [o.id], { title: `Job cancelled: ${o.title}`, body: `This job on ${o.date} is cancelled, so please do not go. There are other jobs on the map.`, url: '/#jobs', open: 'Find another job', key: `cancel-crew/${o.id}` });
     return {};
   },
 
@@ -973,6 +1058,7 @@ const ops: Record<string, Handler> = {
         ['delete from sessions where user_id=?', [id]], clearGuesses(`pin:${u.phone}`),
         audit(a.id, 'reset-code', id, c.now),
       ]);
+      await codeChanged(c, id);
       return { pin };
     }
     if (does === 'team' || does === 'unteam') await confirmPin(c, c.body.pin);

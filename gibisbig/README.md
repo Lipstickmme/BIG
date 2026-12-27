@@ -33,6 +33,8 @@ with that number.
    | `ADMIN_PHONES` | Your phone number, such as `08031234567`. Separate several with commas. |
    | `ADMIN_SETUP_KEY` | A long password only you know. It opens the team account, and lets you back in if you forget your code. |
 
+   Optional, for emails: `RESEND_API_KEY`, and `EMAIL_FROM` once your own domain is verified in Resend. See Emails below.
+
 4. Deploy, or redeploy if the project already exists. If something is missing, the site names it.
 5. Open the site, sign up with your admin number and setup key, then open **Team desk**.
 6. Follow "Before you open" there. Until a bank account or wallet is set, invoices tell customers not to send money.
@@ -49,6 +51,7 @@ Prices, pay, fees, bank account, Solana wallet, accepted IDs, election dates and
 | Every server operation | `server/app.ts` |
 | Database: Supabase online, a local Postgres in development, SQLite in the preview | `server/postgres.ts`, `server/pglite.ts`, `server/sqlite.ts` |
 | Phone notifications | `server/push.ts`, `src/alerts.ts`, `public/sw.js` |
+| Emails | `server/mail.ts`, `src/Emails.tsx` |
 | Team desk | `src/pages/Team.tsx`, `src/pages/TeamSettings.tsx` |
 | Ready-made packages | `shared/packages.ts`, `src/pages/Packages.tsx` |
 | The simulator | `src/scene.ts` |
@@ -61,6 +64,11 @@ profit. The team makes each bank transfer by hand and records it.
 Job alerts: a worker chooses an area and a distance. When the team confirms a campaign's payment, everyone within that
 distance gets an alert in the app, and on their phone if they allowed notifications. iPhones only allow this after
 GIBISBIG is added to the Home Screen.
+
+Emails: optional, through Resend, and only for things that matter. Customers: payment received, order cancelled, refund sent.
+Workers: ID accepted or not, paid, job cancelled. Everyone: code, bank account or email changed. The team: a customer says they
+paid, a new support conversation. People add their own address under Me; nothing is sent without one. New job alerts are not
+emailed, because the free Resend plan allows 100 emails a day. With only `RESEND_API_KEY` set, just the team can try it.
 
 Small business package: one 3 × 2 ft banner and one person for three rush hours at one price. The price, hours and what the
 banner costs to make are in the Team desk. It is for Lagos only at first, because delivery elsewhere costs more than it earns.

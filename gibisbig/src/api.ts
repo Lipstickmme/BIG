@@ -6,10 +6,10 @@ export const DEMO = import.meta.env.MODE === 'demo';
 export interface User {
   id: string; phone: string; name: string; ref_code: string; is_admin: boolean;
   alert_area: string | null; alert_lat: number | null; alert_lng: number | null; alert_km: number | null;
-  bank_name: string | null; account_name: string | null; account_number: string | null;
+  bank_name: string | null; account_name: string | null; account_number: string | null; email: string | null;
   verification: { id_type: string; id_last4: string; status: 'pending' | 'approved' | 'rejected'; note: string | null } | null;
 }
-export interface Boot { settings: Settings; user: User | null; today: string; demo: boolean }
+export interface Boot { settings: Settings; user: User | null; today: string; demo: boolean; emails: 'off' | 'test' | 'on' }
 
 export async function api<T = any>(op: string, body: unknown = {}): Promise<T> {
   if (DEMO) return (await import('./demo.ts')).demoCall(op, body);
