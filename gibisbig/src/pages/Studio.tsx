@@ -69,7 +69,7 @@ export function Studio() {
   /** Giving out food needs hands, so the crew grows with the packs. */
   const give = (n: number) => set({ charity: n, people: Math.max(spec.people, Math.ceil(n / PACKS_EACH)) });
   const quote = useMemo(() => quoteCampaign({ ...spec, state: spec.state || 'Lagos' }, settings, Date.now()), [spec, settings]);
-  const pack = PACKAGES.find((x) => x.id === spec.from), party = spec.kind === 'celebration', charity = spec.kind === 'charity', farther = settings.logistics.other - settings.logistics.lagos;
+  const pack = PACKAGES.find((x) => x.id === spec.from), party = spec.kind === 'celebration', charity = spec.kind === 'charity', farther = settings.delivery.other - settings.delivery.lagos;
   /** Sends the picture itself where the phone allows it, and saves it where it does not. */
   const share = () => act(async () => {
     const file = new File([await (await fetch(await snapshot(spec, design, place, 1080, 760))).blob()], 'my-gibisbig-campaign.jpg', { type: 'image/jpeg' });
@@ -210,7 +210,7 @@ export function Studio() {
       </div>
 
       <div className="paybar">
-        <div><small>{area ? `Full price, ${spec.area}` : 'Full price in Lagos'} · <a href="#your-bill" onClick={(e) => { e.preventDefault(); document.getElementById('your-bill')?.scrollIntoView({ behavior: 'smooth' }); }}>see bill</a></small><strong><Count value={quote.total} format={naira} /></strong></div>
+        <div><small>{naira(quote.logistics)} delivery · <a href="#your-bill" onClick={(e) => { e.preventDefault(); document.getElementById('your-bill')?.scrollIntoView({ behavior: 'smooth' }); }}>see bill</a></small><strong><Count value={quote.total} format={naira} /></strong></div>
         <button className="btn" disabled={busy} onClick={submit}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button>
       </div>
     </main>

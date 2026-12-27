@@ -112,10 +112,25 @@ function finish(lines: Line[], roles: Quote['roles'], set: Settings): Quote {
   };
 }
 
-const area = (state: string, set: Settings): Line => {
-  const amount = state === 'Lagos' ? set.logistics.lagos : set.logistics.other;
-  return { label: `Delivery and coordination, ${state}`, qty: 1, unit: amount, amount, group: 'area' };
+/** Small things travel ten to a parcel. Banners, flags and other big things are a parcel each. */
+const PER_PARCEL = 10;
+const parcelsOf = (big: number, small: number) => big + Math.ceil(small / PER_PARCEL);
+/** What delivery costs. The first person and the first parcel are in the starting price. */
+export const deliveryPrice = (state: string, people: number, parcels: number, { delivery: d }: Settings) =>
+  (state === 'Lagos' ? d.lagos : d.other) + Math.max(0, people - 1) * d.person + Math.max(0, parcels - 1) * d.parcel;
+const area = (state: string, people: number, parcels: number, set: Settings): Line => {
+  const amount = deliveryPrice(state, people, parcels, set), load = [people && `${people} ${people === 1 ? 'person' : 'people'}`, parcels && `${parcels} ${parcels === 1 ? 'parcel' : 'parcels'}`].filter(Boolean).join(', ');
+  return { label: `Delivery and coordination, ${state}${load && ` (${load})`}`, qty: 1, unit: amount, amount, group: 'area' };
 };
+/** Everyone and everything a campaign has to move: performers and bouncers count as people too. */
+function campaignLoad(s: CampaignSpec): [people: number, parcels: number] {
+  const crew = peopleFor(s), dressed = crew - s.mascots;
+  return [
+    crew + s.djs + s.saxes + s.violins + s.bands * 5 + s.bouncers,
+    parcelsOf(s.banners + s.flags + s.mascots + s.flyerPacks + s.cars + s.supercars + s.trucks + s.buses + s.djs + s.cakes + s.balloons,
+      s.posters + (s.shirts ? crew : 0) + (s.caps ? dressed : 0) + (s.bandanas ? dressed : 0) + s.food + s.charity),
+  ];
+}
 
 const coverFee = ({ cover }: Settings) => (cover.on ? cover.fee : 0);
 const coverLine = (amount: number): Line[] => (amount > 0 ? [{ label: 'No-show cover, not refundable', qty: 1, unit: amount, amount, group: 'cover' }] : []);
@@ -128,7 +143,7 @@ export const smallPackage = (s: CampaignSpec, set: Settings): CampaignSpec => ({
 });
 export const hoursText = (n: number) => `${n} ${n === 1 ? 'hour' : 'hours'}`;
 function quoteSmall(s: CampaignSpec, set: Settings): Quote {
-  const { price, hours, printCost } = set.small, labour = set.rates.hold * hours, logistics = s.state && s.state !== 'Lagos' ? set.logistics.other : set.logistics.lagos;
+  const { price, hours, printCost } = set.small, labour = set.rates.hold * hours, logistics = deliveryPrice(s.state || 'Lagos', 1, 1, set);
   // One price for everything, so the costs come out of it instead of being added to it. This can be a loss.
   const margin = price - labour - printCost - logistics, cover = coverFee(set);
   return {
@@ -196,7 +211,7 @@ function normalQuote(s: CampaignSpec, set: Settings): Quote {
   for (const r of list) add('people', `${ROLE_LABEL[r.role]}, ${s.hours} hours`, r.count, r.rate * s.hours);
   const labour = lines.filter((l) => l.group === 'people').reduce((a, l) => a + l.amount, 0);
   add('fee', `Service fee, ${set.serviceFeePercent}% of worker pay`, 1, Math.round((labour * set.serviceFeePercent) / 100));
-  if (s.state) lines.push(area(s.state, set));
+  if (s.state) lines.push(area(s.state, ...campaignLoad(s), set));
   lines.push(...coverLine(coverFee(set)));
   return finish(lines, list, set);
 }
@@ -234,8 +249,11 @@ export function cartLine(i: CartItem, set: Settings): Line {
   }[i.product];
   return { label, qty: i.qty, unit, amount: unit * i.qty, group: 'print' };
 }
-export const quoteCart = (items: CartItem[], state: string, set: Settings) =>
-  finish([...items.map((i) => cartLine(i, set)), ...(state ? [area(state, set)] : [])], [], set);
+const BIG: Product[] = ['banner', 'flagSmall', 'flagBig', 'flyer', 'rollup', 'stickers', 'wristbands', 'car', 'supercar', 'truck', 'bus'];
+export function quoteCart(items: CartItem[], state: string, set: Settings): Quote {
+  const count = (big: boolean) => items.filter((i) => BIG.includes(i.product) === big).reduce((a, i) => a + i.qty, 0);
+  return finish([...items.map((i) => cartLine(i, set)), ...(state ? [area(state, 0, parcelsOf(count(true), count(false)), set)] : [])], [], set);
+}
 
 const int = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d));

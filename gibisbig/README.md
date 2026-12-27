@@ -116,7 +116,8 @@ transaction signature. The team opens it on Solscan to check the amount, coin an
 of Nigeria rules from November 2026 restrict pricing or settling naira bills in dollar stablecoins, so take legal advice
 before adding a wallet.
 
-Profit is the service fee on people who worked, plus the print price less its cost. Delivery is treated as a cost.
+Profit is the service fee on people who worked, plus the print price less its cost. Delivery is treated as a cost. It starts at one price for
+one person and one parcel and goes up with each further one (`deliveryPrice` in `shared/pricing.ts`, figures in the Team desk).
 
 ## Not built yet
 

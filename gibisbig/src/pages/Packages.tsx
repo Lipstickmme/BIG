@@ -36,7 +36,7 @@ function Card({ p }: { p: Package }) {
   const { settings, today, go } = useApp();
   const [base] = useState(() => packageSpec(p, today, settings)), [spec, setSpec] = useState(base);
   const [pic, setPic] = useState(''), [more, setMore] = useState(false), touched = useRef(false);
-  const total = quoteCampaign({ ...spec, state: 'Lagos' }, settings).total, changed = JSON.stringify(spec) !== JSON.stringify(base);
+  const { total, logistics } = quoteCampaign({ ...spec, state: 'Lagos' }, settings), changed = JSON.stringify(spec) !== JSON.stringify(base);
   const [ref, near] = useNear<HTMLLIElement>();
   useEffect(() => {
     if (!near) return;
@@ -69,7 +69,7 @@ function Card({ p }: { p: Package }) {
       <img src={pic || art(`pack_${p.id}`)} alt="" width="640" height="400" loading="lazy" />
       <div className="pack-in"><h3 className="pack-name">{p.name}</h3><p>{p.text}</p>
         <small>{inside(spec).join(', ')}</small>
-        <p className="pack-price">{!changed && 'From '}<b><Count value={total} format={naira} /></b> all in, in Lagos</p>
+        <p className="pack-price">{!changed && 'From '}<b><Count value={total} format={naira} /></b> all in, in Lagos<small className="with">with {naira(logistics)} delivery</small></p>
         <ul className="adds">
           {adds.slice(0, 2).map(row)}
           <li><Icon name="clock" size={30} /><span>Hours<small>For the whole crew</small></span><Stepper label={`Hours, ${p.name}`} value={spec.hours} min={minHours} max={maxHours} onChange={(hours) => change({ ...spec, hours })} /></li>

@@ -134,7 +134,7 @@ export function Shop() {
       <section className="shop-head">
         <h1>Print shop</h1>
         {!settings.open.shop && <p className="note">The print shop is closed right now. You can look, but not order.</p>}
-        <p>Set your design once. See it on everything. Delivery is {naira(settings.logistics.lagos)} in Lagos or {naira(settings.logistics.other)} elsewhere, once per order.</p>
+        <p>Set your design once. See it on everything. Delivery starts at {naira(settings.delivery.lagos)} in Lagos or {naira(settings.delivery.other)} elsewhere, and goes up with the size of your order.</p>
         <div className="shop-design">
           <label className="field" htmlFor="s-name">Name on the print<input id="s-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => setDesign({ ...design, name: e.target.value })} /></label>
           <label className="field" htmlFor="s-line">Short message<input id="s-line" maxLength={80} placeholder="Now open!" value={design.line} onChange={(e) => setDesign({ ...design, line: e.target.value })} /></label>

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ELECTIONS, ID_TYPES, PLACEHOLDERS, SOLD_LABEL, type Settings } from '../../shared/config.ts';
 import { PACKAGES } from '../../shared/packages.ts';
-import { naira } from '../../shared/pricing.ts';
+import { deliveryPrice, naira } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Pin } from '../SignIn.tsx';
 import { useAction, useApp } from '../ui.tsx';
@@ -13,6 +13,7 @@ const LABEL: Record<string, string> = {
   'extras.food': 'Food pack with a drink', 'extras.charity': 'Charity food pack, given out', 'extras.dj': 'Mobile DJ, per hour', 'extras.sax': 'Saxophonist, per hour', 'extras.violin': 'Violinist, per hour', 'extras.band': 'Marching band of 5, per hour', 'extras.bouncer': 'Bouncer in full kit, per hour', 'extras.paint': 'Face and arm paint, per person', 'extras.cake': 'Cake', 'extras.balloons': 'Balloon arch', extrasCostPercent: 'What suppliers cost you, % of price',
   'rates.hold': 'Hold banner, flag or poster', 'rates.wear': 'Wear the shirt', 'rates.talk': 'Talk to customers', 'rates.dance': 'Dance', 'rates.mascot': 'Mascot',
   serviceFeePercent: 'Service fee, % of worker pay', printCostPercent: 'What printing costs you, % of price', referralPercent: 'Partner share, % of profit', 'logistics.lagos': 'Delivery in Lagos', 'logistics.other': 'Delivery in other states',
+  'delivery.lagos': 'Starting price in Lagos', 'delivery.other': 'Starting price in other states', 'delivery.person': 'Each extra person', 'delivery.parcel': 'Each extra parcel',
   'bank.bankName': 'Bank', 'bank.accountName': 'Account name', 'bank.accountNumber': 'Account number', 'solana.address': 'Solana wallet address', 'solana.nairaPerUsdc': 'Naira for 1 USDC',
   'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.whatsapp': 'WhatsApp number', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
@@ -42,7 +43,7 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
   { title: 'Ready-made packages', keys: ['packages'], text: 'Tick the ones customers can pick. Their prices follow your prices and pay by themselves, so there is nothing to set here.' },
   { title: 'Worker pay per hour', keys: ['rates'], text: 'What each worker receives. Your service fee is added on top.' },
   { title: 'Small business package', keys: ['small'], text: (s) => {
-    const cost = s.rates.hold * s.small.hours + s.small.printCost, left = s.small.price - cost - s.logistics.lagos, far = s.small.price - cost - s.logistics.other;
+    const cost = s.rates.hold * s.small.hours + s.small.printCost, left = s.small.price - cost - s.delivery.lagos, far = s.small.price - cost - s.delivery.other;
     const says = (n: number) => (n < 0 ? <strong>loses {naira(-n)}</strong> : `leaves ${naira(n)}`);
     return <>One 3 × 2 ft banner and one person at rush hour. With your saved figures, a Lagos package {says(left)} after worker pay, the banner and delivery{left > 0 && `, and ${naira(left - Math.floor((left * s.referralPercent) / 100))} if a partner brought it`}. Outside Lagos it {says(far)}.</>;
   } },
@@ -50,7 +51,11 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
   { title: 'Express bookings', keys: ['express'], text: 'Added when a campaign starts soon after it is booked, as its own line on the invoice. It is worked out on everything except the no-show cover, and it counts as profit.' },
   { title: 'No-show cover', keys: ['cover'], text: 'Customers pay this once for each campaign and it is not refunded. If a worker does not come, the first standby worker who takes the place is paid this fee on top of the normal pay. If nobody is needed, you keep it. The small business package includes it, so that price stays the same.' },
   { title: 'Next Job Pass for workers', keys: ['pass'], text: 'Workers pay to be booked on the next job near them. Alerts and joining jobs stay free. Nigeria’s Labour Act controls agencies that charge for finding work, and an international agreement Nigeria has signed says agencies should not charge workers. Get legal advice before you switch this on.' },
-  { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent', 'logistics'] },
+  { title: 'Delivery', keys: ['delivery'], text: (s) => {
+    const like = (people: number, parcels: number) => naira(deliveryPrice('Lagos', people, parcels, s));
+    return `The starting price covers one person and one parcel, then it goes up as the order grows. A banner, a flag, a mascot suit or a pack of flyers is one parcel. Shirts, caps, posters and food travel ten to a parcel. With your saved figures, delivery in Lagos is ${like(1, 1)} for 1 person and 1 banner, ${like(5, 4)} for 5 people and 4 parcels, and ${like(30, 15)} for 30 people and 15 parcels. It counts as a cost, not profit.`;
+  } },
+  { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent'] },
   { title: 'Bank account customers pay into', keys: ['bank'], secret: true },
   { title: 'Pay with USDC on Solana', keys: ['solana'], secret: true, text: <>Customers see this choice once both boxes are filled. Clear the address to switch it off. Update the rate often, because it sets how much USDC they send. Only paste the public address here, never your secret phrase. Under Central Bank rules in force since November 2026, dollar stablecoins may not be used to price or settle naira bills in Nigeria unless the law allows it, so get legal advice before you switch this on.</> },
   { title: 'Invoice letterhead and contact', keys: ['company'] },

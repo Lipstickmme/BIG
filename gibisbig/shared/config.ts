@@ -48,7 +48,11 @@ export interface Settings {
   printCostPercent: number;
   /** Partner's share of GIBISBIG's profit on a referred campaign. */
   referralPercent: number;
-  logistics: { lagos: number; other: number };
+  /**
+   * Delivery and coordination. `lagos` and `other` cover one person and one parcel, then each further one adds to it.
+   * It replaced a flat `logistics` price, and a saved `logistics` is ignored on purpose: a flat price is wrong as a starting one.
+   */
+  delivery: { lagos: number; other: number; person: number; parcel: number };
   bank: { bankName: string; accountName: string; accountNumber: string };
   /** Customers can pay in USDC on Solana when a wallet address and a naira rate are both set. */
   solana: { address: string; nairaPerUsdc: number };
@@ -119,7 +123,7 @@ export const DEFAULT_SETTINGS: Settings = {
   serviceFeePercent: 20,
   printCostPercent: 60,
   referralPercent: 40,
-  logistics: { lagos: 10000, other: 25000 },
+  delivery: { lagos: 8000, other: 20000, person: 1000, parcel: 500 },
   bank: { bankName: '', accountName: '', accountNumber: '' },
   solana: { address: '', nairaPerUsdc: 0 },
   company: { name: 'GIBISBIG', address: '', phone: '', whatsapp: '08104942902', email: '' },
@@ -148,7 +152,7 @@ export const PLACEHOLDERS = [
   'prices.polo', 'prices.hoodie', 'prices.tote', 'prices.apron', 'prices.fan', 'prices.umbrella', 'prices.bottle', 'prices.stickers', 'prices.wristbands', 'prices.rollup',
   'extras.food', 'extras.paint', 'extras.cake', 'extras.balloons', 'extrasCostPercent',
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot',
-  'serviceFeePercent', 'printCostPercent', 'logistics.lagos', 'logistics.other',
+  'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
   'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
   'company.address', 'company.phone', 'company.email',
