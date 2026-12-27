@@ -79,7 +79,7 @@ export interface Settings {
 }
 
 /** Shown under the logo. index.html and the manifest repeat it, because they load before the app does. */
-export const TAGLINE = 'Instant jobs, pay per hour';
+export const TAGLINE = 'Real people. Real buzz. Pay by the hour.';
 
 export const DEFAULT_SETTINGS: Settings = {
   prices: {
