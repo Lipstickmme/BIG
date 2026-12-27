@@ -1,7 +1,10 @@
-import { DEFAULT_SETTINGS, ID_TYPES, type IdType, type Settings } from '../shared/config.ts';
-import { checkCampaign, peopleFor, PRODUCTS, quoteCampaign, quoteCart, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
+import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, PLACEHOLDERS, type IdType, type Settings } from '../shared/config.ts';
+import { findSignature, isAddress } from '../shared/solana.ts';
+import { checkCampaign, peopleFor, PRODUCTS, quoteCampaign, quoteCart, usdcFor, type CampaignSpec, type CartItem, type Quote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
+import type { Pusher } from './push.ts';
+import { ALERT_KM, kmBetween } from '../shared/geo.ts';
 
 export interface Ctx {
   db: Db;
@@ -13,6 +16,8 @@ export interface Ctx {
   /** Browser demo: lets a job be checked in before its date. */
   demo?: boolean;
   secure?: boolean;
+  /** Phone notifications. Left out in the demo and in tests that do not need them. */
+  push?: Pusher;
   now?: () => Date;
 }
 
@@ -39,7 +44,7 @@ export async function getSettings(db: Db): Promise<Settings> {
   if (!r) return structuredClone(DEFAULT_SETTINGS);
   const saved = JSON.parse(r.value);
   const out: any = structuredClone(DEFAULT_SETTINGS);
-  for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' ? { ...out[k], ...saved[k] } : saved[k];
+  for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...saved[k] } : saved[k];
   return out;
 }
 
@@ -65,7 +70,7 @@ async function startSession(c: Call, userId: string) {
 }
 
 async function me(c: Call, id: string) {
-  const [u] = await c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number from users where id=?', [id]);
+  const [u] = await c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number,alert_area,alert_lat,alert_lng,alert_km from users where id=?', [id]);
   const [v] = await c.db.all('select id_type,id_last4,status,note from verifications where user_id=?', [id]);
   return { ...u, is_admin: !!u.is_admin, verification: v ?? null };
 }
@@ -78,6 +83,27 @@ const orderFor = async (c: Call) => {
   need(o && (o.owner_id === u.id || u.is_admin), 'We could not find that order.', 404);
   return o;
 };
+const goodPin = (pin: string) => {
+  need(/^\d{5}$/.test(pin), 'Your code is 5 digits.');
+  need(!easyPin(pin), 'That code is too easy to guess. Pick another.');
+};
+const easyPin = (pin: string) => /^(\d)\1{4}$/.test(pin) || ['12345', '54321', '01234'].includes(pin);
+/** Asks for the code again before anything that could send money to the wrong place. */
+async function confirmPin(c: Call, pin: unknown) {
+  if (c.ctx.demo) return;
+  const u = user(c);
+  await throttle(c, `confirm:${u.id}`, 5, 15);
+  const [r] = await c.db.all('select pin_hash,pin_salt from users where id=?', [u.id]);
+  need(sameText(await hashPin(str(pin, 10), r.pin_salt, c.ctx.secret), r.pin_hash), 'That is not your 5 digit code.', 403);
+  await c.db.run('delete from throttle where key=?', [`confirm:${u.id}`]);
+}
+/** Turns typed text into a safe "contains" search. */
+const like = (v: unknown) => `%${str(v, 60).replace(/[\\%_]/g, '\\$&')}%`;
+const PAGE = 40;
+const pageOf = (c: Call) => (Number.isInteger(c.body.page) && c.body.page > 0 ? Math.min(c.body.page, 10_000) : 0) * PAGE;
+/** Turns a phone typed as 0803... into the +234803... it is stored as, so it can be searched. */
+const phoneLike = (v: unknown) => like(str(v, 30).replace(/[\s()-]/g, '').replace(/^0(?=\d)/, '+234'));
+
 const parse = (o: Row): Row => ({ ...o, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
 
 interface StoredQuote extends Quote { terms: { service: number; printCost: number; referral: number } }
@@ -116,6 +142,21 @@ async function completeOrder(c: Call, o: Row, actor: string) {
   ]);
 }
 
+/** Tells workers who asked to hear about jobs this close to the campaign. */
+async function tellWorkers(c: Call, orderId: string) {
+  const [o] = await c.db.all(`select id,owner_id,title,area,lat,lng,(select max(pay) from slots where order_id=orders.id and status='open') pay from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  if (!o?.pay) return;
+  const near = (await c.db.all('select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>?', [o.owner_id]))
+    .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km);
+  for (let i = 0; i < near.length; i += 200) await c.db.batch(near.slice(i, i + 200).map((u): [string, unknown[]] =>
+    ['insert or ignore into alerts(user_id,order_id,km,created_at) values(?,?,?,?)', [u.id, o.id, Math.round(u.away), c.now]]));
+  if (!c.ctx.push || !near.length) return;
+  const ids = new Set(near.map((u) => u.id));
+  const phones = (await c.db.all('select p.user_id,p.endpoint,p.p256dh,p.auth from phones p join users u on u.id=p.user_id where u.alert_km is not null')).filter((p) => ids.has(p.user_id));
+  const gone = await c.ctx.push.send(phones as any, { title: `New job near you: ${o.title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
+  if (gone.length) await c.db.batch(gone.map((e) => ['delete from phones where endpoint=?', [e]]));
+}
+
 const ops: Record<string, Handler> = {
   async boot(c) {
     return { settings: await getSettings(c.db), user: c.user ? await me(c, c.user.id) : null, today: c.today, demo: !!c.ctx.demo };
@@ -127,9 +168,10 @@ const ops: Record<string, Handler> = {
     need(/^\d{5}$/.test(pin), 'Your code is 5 digits.');
     await throttle(c, `pin:${phone}`, 5, 15);
     await throttle(c, `ip:${c.ip}`, 300, 60);
-    const [u] = await c.db.all('select id,pin_hash,pin_salt from users where phone=?', [phone]);
+    const [u] = await c.db.all('select id,pin_hash,pin_salt,blocked from users where phone=?', [phone]);
     if (!u) return { newAccount: true };
     need(sameText(await hashPin(pin, u.pin_salt, c.ctx.secret), u.pin_hash), 'That phone number and code do not match.', 401);
+    need(!u.blocked, 'This account is paused. Please contact GIBISBIG.', 403);
     await c.db.run('delete from throttle where key=?', [`pin:${phone}`]);
     await startSession(c, u.id);
     return { user: await me(c, u.id) };
@@ -139,8 +181,7 @@ const ops: Record<string, Handler> = {
     const phone = cleanPhone(c.body.phone);
     const pin = str(c.body.pin, 10);
     const name = str(c.body.name, 60);
-    need(/^\d{5}$/.test(pin), 'Your code is 5 digits.');
-    need(!/^(\d)\1{4}$/.test(pin) && !['12345', '54321', '01234'].includes(pin), 'That code is too easy to guess. Pick another.');
+    goodPin(pin);
     need(name.length >= 2, 'Enter your name.');
     need(c.body.adult === true, 'You must be 18 or older to use GIBISBIG.');
     await throttle(c, `ip:${c.ip}`, 300, 60);
@@ -153,6 +194,17 @@ const ops: Record<string, Handler> = {
     const made = await c.db.run(
       `insert into users(id,phone,name,pin_hash,pin_salt,ref_code,referred_by,is_admin,created_at) values(?,?,?,?,?,?,?,?,?) on conflict(phone) do nothing`,
       [id, phone, name, await hashPin(pin, salt, c.ctx.secret), salt, ref, partner?.id ?? null, isAdmin ? 1 : 0, c.now]);
+    if (made !== 1 && isAdmin) {
+      // The setup key also lets a team number back in when its code is forgotten.
+      const [old] = await c.db.all('select id from users where phone=?', [phone]);
+      await c.db.batch([
+        ['update users set pin_hash=?, pin_salt=?, is_admin=1, blocked=0 where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, old.id]],
+        ['delete from sessions where user_id=?', [old.id]],
+        audit(old.id, 'recover-account', old.id, c.now),
+      ]);
+      await startSession(c, old.id);
+      return { user: await me(c, old.id) };
+    }
     need(made === 1, 'That number already has an account. Sign in with your code.', 409);
     await startSession(c, id);
     return { user: await me(c, id) };
@@ -164,14 +216,26 @@ const ops: Record<string, Handler> = {
     return {};
   },
 
+  async changePin(c) {
+    const u = user(c); const pin = str(c.body.pin, 10);
+    goodPin(pin);
+    await confirmPin(c, c.body.old);
+    const salt = randomToken(12);
+    await c.db.batch([
+      ['update users set pin_hash=?, pin_salt=? where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, u.id]],
+      ['delete from sessions where user_id=? and token_hash<>?', [u.id, await sha256(c.token!)]],
+    ]);
+    return {};
+  },
+
   // ---- Hirers ----
   async createCampaign(c) {
     const u = user(c);
     const s = c.body.spec as CampaignSpec;
     need(s && typeof s === 'object', 'Your campaign is empty.');
-    const problem = checkCampaign(s, c.today);
-    need(!problem, problem ?? '');
     const set = await getSettings(c.db);
+    const problem = checkCampaign(s, c.today, set);
+    need(!problem, problem ?? '');
     const q = withTerms(quoteCampaign(s, set), set);
     const thumb = isImage(c.body.thumb, 400_000) ? c.body.thumb : null;
     const id = newId();
@@ -193,16 +257,18 @@ const ops: Record<string, Handler> = {
 
   async createShopOrder(c) {
     const u = user(c);
+    const set = await getSettings(c.db);
+    need(set.open.shop, 'The print shop is closed right now. Please check back soon.');
     const items = (Array.isArray(c.body.items) ? c.body.items : []).slice(0, 30) as CartItem[];
     need(items.length, 'Your basket is empty.');
     for (const i of items) {
       need(PRODUCTS.includes(i.product) && Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 5000, 'Check the amounts in your basket.');
+      need(set.sell[i.product], 'One of your prints is no longer on sale. Refresh to see what is.');
       if (i.product === 'banner') need(Number.isInteger(i.w) && Number.isInteger(i.h) && i.w! >= 3 && i.w! <= 60 && i.h! >= 2 && i.h! <= 20, 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.');
       if (i.product === 'poster') need(['A2', 'A1', 'A0'].includes(i.posterSize!), 'Choose a poster size.');
     }
     const address = str(c.body.address, 200); const state = str(c.body.state, 60);
     need(address.length > 5 && state, 'Add your delivery address and state.');
-    const set = await getSettings(c.db);
     const q = withTerms(quoteCart(items, state, set), set);
     const id = newId();
     const spec = { address, items: items.map(({ product, qty, w, h, posterSize }) => ({ product, qty, w, h, posterSize })) };
@@ -224,14 +290,21 @@ const ops: Record<string, Handler> = {
     const o = parse(await orderFor(c));
     const [owner] = await c.db.all('select name,phone from users where id=?', [o.owner_id]);
     const crew = await c.db.all(
-      `select s.id,s.role,s.pay,s.status,u.name, v.status verified from slots s left join users u on u.id=s.worker_id
+      `select s.id,s.role,s.pay,s.status,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
        left join verifications v on v.user_id=u.id where s.order_id=? order by s.worker_id is null, s.role`, [o.id]);
     return { ...o, owner, crew };
   },
 
   async sentPayment(c) {
-    const o = await orderFor(c);
-    const n = await c.db.run(`update orders set status='payment_sent', sent_at=? where id=? and status='awaiting_payment'`, [c.now, o.id]);
+    const o = await orderFor(c); const solana = c.body.method === 'solana';
+    const usdc = solana ? usdcFor(o.total, await getSettings(c.db)) : null, ref = solana ? findSignature(str(c.body.ref, 300)) : null;
+    if (solana) {
+      need(usdc, 'Solana payment is not available right now. Please pay by bank transfer.');
+      need(ref, 'Paste the transaction signature or link from your wallet.');
+      need(!(await c.db.all('select 1 from orders where pay_ref=? and id<>?', [ref, o.id])).length, 'That transaction was already used for another invoice.', 409);
+    }
+    const n = await c.db.run(`update orders set status='payment_sent', sent_at=?, pay_method=?, pay_usdc=?, pay_ref=? where id=? and status='awaiting_payment'`,
+      [c.now, solana ? 'solana' : 'bank', usdc, ref, o.id]);
     need(n === 1, 'This invoice has already moved on. Refresh to see it.', 409);
     return {};
   },
@@ -276,8 +349,54 @@ const ops: Record<string, Handler> = {
     return [...jobs.values()];
   },
 
+  /** Saves where a worker wants to hear about jobs, or stops it when `km` is null. */
+  async saveAlerts(c) {
+    const u = user(c); const { km, lat, lng } = c.body;
+    if (km === null) { await c.db.run('update users set alert_area=null,alert_lat=null,alert_lng=null,alert_km=null where id=?', [u.id]); return { user: await me(c, u.id) }; }
+    need(ALERT_KM.includes(km), 'Choose a distance.');
+    need(typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180, 'Choose your area.');
+    // About one kilometre is close enough for this, so the exact spot is never kept.
+    const rough = (n: number) => Math.round(n * 100) / 100;
+    await c.db.run('update users set alert_area=?,alert_lat=?,alert_lng=?,alert_km=? where id=?', [str(c.body.area, 60) || 'My location', rough(lat), rough(lng), km, u.id]);
+    return { user: await me(c, u.id) };
+  },
+
+  async alerts(c) {
+    const u = user(c);
+    return c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,o.title,o.area,o.date from alerts a join orders o on o.id=a.order_id
+      where a.user_id=? and o.status='funded' and o.date>=? and exists(select 1 from slots where order_id=o.id and status='open') order by a.created_at desc limit 30`, [u.id, c.today]);
+  },
+
+  async seenAlerts(c) {
+    await c.db.run('update alerts set seen_at=? where user_id=? and seen_at is null', [c.now, user(c).id]);
+    return {};
+  },
+
+  async pushKey(c) {
+    user(c); need(c.ctx.push, 'Phone notifications are not available here.');
+    return { key: await c.ctx.push.publicKey() };
+  },
+
+  async savePhone(c) {
+    const u = user(c); const endpoint = str(c.body.endpoint, 1000), p256dh = str(c.body.p256dh, 200), auth = str(c.body.auth, 100);
+    let host = ''; try { const url = new URL(endpoint); if (url.protocol === 'https:' && !url.port) host = url.hostname; } catch { /* refused below */ }
+    // The server sends to this address, so only the browser makers' own push services are accepted.
+    need(/^(fcm\.googleapis\.com|(.+\.)?push\.services\.mozilla\.com|(.+\.)?push\.apple\.com|(.+\.)?notify\.windows\.com)$/.test(host) && /^[\w-]{80,100}$/.test(p256dh) && /^[\w-]{16,40}$/.test(auth), 'This browser cannot get notifications.');
+    await c.db.batch([
+      ['insert into phones(endpoint,user_id,p256dh,auth,created_at) values(?,?,?,?,?) on conflict(endpoint) do update set user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth', [endpoint, u.id, p256dh, auth, c.now]],
+      ['delete from phones where user_id=? and endpoint not in (select endpoint from phones where user_id=? order by created_at desc limit 5)', [u.id, u.id]],
+    ]);
+    return {};
+  },
+
+  async forgetPhone(c) {
+    await c.db.run('delete from phones where endpoint=? and user_id=?', [str(c.body.endpoint, 1000), user(c).id]);
+    return {};
+  },
+
   async takeJob(c) {
     const u = user(c);
+    need((await getSettings(c.db)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
     const [o] = await c.db.all(`select id,owner_id,date from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
     need(o && o.date >= c.today, 'That job is no longer open.', 404);
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
@@ -301,7 +420,7 @@ const ops: Record<string, Handler> = {
 
   async myWork(c) {
     return c.db.all(
-      `select s.id,s.role,s.pay,s.status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,json_extract(o.spec,'$.meeting') meeting
+      `select s.id,s.role,s.pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,json_extract(o.spec,'$.meeting') meeting
        from slots s join orders o on o.id=s.order_id where s.worker_id=? order by o.date desc limit 200`, [user(c).id]);
   },
 
@@ -318,7 +437,7 @@ const ops: Record<string, Handler> = {
 
   async verify(c) {
     const u = user(c); const b = c.body;
-    need(Object.hasOwn(ID_TYPES, b.idType), 'Choose your ID.');
+    need(Object.hasOwn(ID_TYPES, b.idType) && (await getSettings(c.db)).ids[b.idType as IdType], 'Choose your ID.');
     const number = str(b.idNumber, 30).toUpperCase().replace(/\s/g, '');
     need(/^[A-Z0-9]{6,20}$/.test(number), 'Enter the number on your ID.');
     need(isImage(b.idPhoto) && isImage(b.face), 'Add a photo of your ID and take your face photo.');
@@ -362,8 +481,9 @@ const ops: Record<string, Handler> = {
       coalesce(sum(case when status in ('funded') then total end),0) held, coalesce(sum(case when status in ('funded','completed') then total end),0) received,
       coalesce(sum(case when status='funded' then 1 else 0 end),0) live from orders`);
     return {
+      settings: await getSettings(c.db),
       totals: t,
-      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,u.name owner,u.phone from orders o join users u on u.id=o.owner_id
+      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
         order by case o.status when 'payment_sent' then 0 when 'awaiting_payment' then 1 else 2 end, o.number desc limit 200`),
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
@@ -392,9 +512,11 @@ const ops: Record<string, Handler> = {
 
   async adminConfirmPayment(c) {
     const a = admin(c); const id = str(c.body.id, 40);
-    const n = await c.db.run(`update orders set status='funded', funded_at=? where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, id]);
+    const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,'bank') where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
     await c.db.batch([audit(a.id, 'confirm-payment', id, c.now)]);
+    // The payment is confirmed either way: a problem telling workers must not undo it or look like a failure.
+    await tellWorkers(c, id).catch((e) => console.error('alerts failed', e));
     return {};
   },
 
@@ -445,25 +567,156 @@ const ops: Record<string, Handler> = {
     return {};
   },
 
+  /** Saves the sections it is given and leaves the rest alone, so two people can work on different sections. */
   async adminSaveSettings(c) {
-    const a = admin(c); const out: any = structuredClone(DEFAULT_SETTINGS);
-    const fill = (base: any, given: any) => {
+    const a = admin(c); const given = c.body.settings;
+    need(given && typeof given === 'object', 'Nothing to save.');
+    const now: any = await getSettings(c.db), out: any = structuredClone(now), changed: string[] = [];
+    const fill = (base: any, from: any, path: string) => {
       for (const k of Object.keys(base)) {
-        if (typeof base[k] === 'object') fill(base[k], given?.[k] ?? {});
-        else if (typeof base[k] === 'number') {
-          const v = given?.[k], percent = /Percent$/.test(k) && k !== 'serviceFeePercent';
-          need(Number.isInteger(v) && v >= 0 && v <= (percent ? 100 : 10_000_000), 'Prices must be whole numbers.');
-          base[k] = v;
-        } else base[k] = str(given?.[k], 160);
+        if (!(k in from)) continue;
+        const v = from[k], at = path + k;
+        if (typeof base[k] === 'object') { need(v && typeof v === 'object', 'Those settings are not valid.'); fill(base[k], v, `${at}.`); continue; }
+        if (typeof base[k] === 'number') {
+          const max = ['printCostPercent', 'referralPercent'].includes(k) ? 100 : 10_000_000;
+          need(Number.isInteger(v) && v >= 0 && v <= max, max === 100 ? 'Percentages go from 0 to 100.' : 'Prices must be whole numbers.');
+        } else if (typeof base[k] === 'boolean') need(typeof v === 'boolean', 'Those settings are not valid.');
+        const next = typeof base[k] === 'string' ? str(v, at === 'notice' ? 240 : 160) : v;
+        if (next !== base[k]) { base[k] = next; changed.push(at); }
+        if (PLACEHOLDERS.includes(at) && next !== '' && !out.confirmed.includes(at)) out.confirmed.push(at);
       }
     };
-    fill(out, c.body.settings);
+    const { confirmed: _, ...sections } = given;
+    fill(out, sections, '');
+    const { minHours, maxHours, maxPeople } = out.limits;
     need(!out.bank.accountNumber || /^\d{10}$/.test(out.bank.accountNumber), 'The account number should be 10 digits.');
+    need(!out.solana.address || isAddress(out.solana.address), 'That is not a Solana wallet address. Copy it again from your wallet.');
+    need(!out.solana.address || out.solana.nairaPerUsdc > 0, 'Add how many naira one USDC is worth.');
+    need(minHours >= 1 && maxHours <= 12 && minHours <= maxHours, 'Hours should be from 1 to 12, lowest first.');
+    need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
+    need(Object.values(out.elections).every((d: any) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d))), 'Choose both polling days.');
+    need(Object.values(out.ids).some(Boolean), 'Accept at least one kind of ID.');
+    // Someone who finds a signed-in phone must not be able to point customers at their own account.
+    if (changed.some((k) => k.startsWith('bank.') || k === 'solana.address')) await confirmPin(c, c.body.pin);
     await c.db.batch([
       [`insert into settings(key,value) values('settings',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify(out)]],
-      audit(a.id, 'settings', 'settings', c.now),
+      ...(changed.length ? [audit(a.id, 'settings', changed.join(', ').slice(0, 400), c.now)] : []),
     ]);
     return { settings: out };
+  },
+
+  async adminOrders(c) {
+    admin(c); const { status, type } = c.body; const q = str(c.body.q, 60);
+    const rows = await c.db.all(
+      `select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.created_at,o.refund_due,o.refunded_at,o.pay_method,u.name owner,u.phone,
+        (select count(*) from slots where order_id=o.id) slots, (select count(*) from slots where order_id=o.id and worker_id is not null) filled
+       from orders o join users u on u.id=o.owner_id
+       where (?='' or o.status=?) and (?='' or o.type=?) and (?='' or o.title like ? escape '\\' or u.name like ? escape '\\' or u.phone like ? escape '\\' or 'GB-'||o.number like ? escape '\\')
+       order by o.number desc limit ? offset ?`,
+      [str(status, 20), str(status, 20), str(type, 20), str(type, 20), q, like(q), like(q), phoneLike(q), like(q), PAGE + 1, pageOf(c)]);
+    return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
+  },
+
+  /** Stops an order at any point before it is finished. Money already received becomes a refund to send. */
+  async adminCancel(c) {
+    const a = admin(c); const o = await orderFor(c); const reason = str(c.body.reason, 200);
+    need(reason, 'Say why, so the customer knows.');
+    const [came] = await c.db.all(`select count(*) n from slots where order_id=? and status='checked_in'`, [o.id]);
+    need(!came.n, 'Workers have already checked in. Finish the campaign instead, so they are paid.', 409);
+    const n = await c.db.run(
+      `update orders set status='cancelled', cancel_reason=?, refund_due=case when status='funded' then total else 0 end
+       where id=? and status in ('awaiting_payment','payment_sent','funded') and not exists(select 1 from slots where order_id=orders.id and status='checked_in')`, [reason, o.id]);
+    need(n === 1, 'That order can no longer be cancelled.', 409);
+    await c.db.batch([audit(a.id, 'cancel', o.id, c.now)]);
+    return {};
+  },
+
+  async adminPeople(c) {
+    admin(c); const q = str(c.body.q, 60), kind = str(c.body.kind, 20);
+    const only: Record<string, string> = { team: 'and u.is_admin=1', blocked: 'and u.blocked=1', verified: `and v.status='approved'`, workers: 'and exists(select 1 from slots where worker_id=u.id)', hirers: 'and exists(select 1 from orders where owner_id=u.id)' };
+    const rows = await c.db.all(
+      `select u.id,u.name,u.phone,u.is_admin,u.blocked,u.created_at,u.bank_name,u.account_name,u.account_number,v.status verified,
+        (select count(*) from orders where owner_id=u.id) orders,
+        (select count(*) from slots where worker_id=u.id and status in ('approved','paid')) worked,
+        (select count(*) from slots where worker_id=u.id and status='no_show') missed,
+        (select count(*) from users x where x.referred_by=u.id) brought
+       from users u left join verifications v on v.user_id=u.id
+       where (?='' or u.name like ? escape '\\' or u.phone like ? escape '\\') ${Object.hasOwn(only, kind) ? only[kind] : ''}
+       order by u.created_at desc, u.id limit ? offset ?`, [q, like(q), phoneLike(q), PAGE + 1, pageOf(c)]);
+    return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
+  },
+
+  async adminPerson(c) {
+    const a = admin(c); const id = str(c.body.user, 40), does = c.body.does;
+    const [p] = await c.db.all('select id,is_admin,blocked from users where id=?', [id]);
+    need(p, 'We could not find that person.', 404);
+    need(id !== a.id, 'You cannot do this to your own account.');
+    if (does === 'reset') {
+      let pin: string;
+      do pin = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000).padStart(5, '0'); while (easyPin(pin));
+      if (p.is_admin) await confirmPin(c, c.body.pin);
+      const salt = randomToken(12), [u] = await c.db.all('select phone from users where id=?', [id]);
+      await c.db.batch([
+        ['update users set pin_hash=?, pin_salt=? where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, id]],
+        ['delete from sessions where user_id=?', [id]], ['delete from throttle where key=?', [`pin:${u.phone}`]],
+        audit(a.id, 'reset-code', id, c.now),
+      ]);
+      return { pin };
+    }
+    if (does === 'team' || does === 'unteam') await confirmPin(c, c.body.pin);
+    if (does === 'block') need(!p.is_admin, 'Take this person off the team first.');
+    const set: Record<string, [string, string]> = { block: ['blocked=1', 'block'], unblock: ['blocked=0', 'unblock'], team: ['is_admin=1, blocked=0', 'add-to-team'], unteam: ['is_admin=0', 'remove-from-team'] };
+    need(typeof does === 'string' && Object.hasOwn(set, does), 'Not found.', 404);
+    await c.db.batch([
+      [`update users set ${set[does][0]} where id=?`, [id]],
+      ...(does === 'block' ? [['delete from sessions where user_id=?', [id]] as [string, unknown[]]] : []),
+      audit(a.id, set[does][1], id, c.now),
+    ]);
+    return {};
+  },
+
+  /** Month by month. Profit counts finished orders only, worked out the same way as the partner share. */
+  async adminMoney(c) {
+    admin(c);
+    const by = (sql: string) => c.db.all(sql);
+    const [received, finished, workers, partners, refunds] = await Promise.all([
+      by(`select substr(funded_at,1,7) month, count(*) orders, sum(total) amount from orders where funded_at is not null group by 1`),
+      by(`select substr(o.completed_at,1,7) month, sum(json_extract(o.quote,'$.print')*(100-json_extract(o.quote,'$.terms.printCost'))/100
+           + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid')),0)*json_extract(o.quote,'$.terms.service')/100) amount
+          from orders o where o.status='completed' group by 1`),
+      by(`select substr(paid_at,1,7) month, sum(pay) amount from slots where status='paid' group by 1`),
+      by(`select substr(created_at,1,7) month, sum(amount) amount from referral_earnings group by 1`),
+      by(`select substr(refunded_at,1,7) month, sum(refund_due) amount from orders where refunded_at is not null group by 1`),
+    ]);
+    const months = [...new Set([received, finished, workers, partners, refunds].flat().map((r) => r.month as string))].sort().reverse().slice(0, 24);
+    const pick = (l: Row[], m: string) => l.find((r) => r.month === m)?.amount ?? 0;
+    return months.map((month) => {
+      const profit = pick(finished, month), partner = pick(partners, month);
+      return { month, orders: received.find((r) => r.month === month)?.orders ?? 0, received: pick(received, month), workers: pick(workers, month), refunds: pick(refunds, month), profit, partner, kept: profit - partner };
+    });
+  },
+
+  /** Rows for a spreadsheet. Bank details are included only where money is still to be sent. */
+  async adminExport(c) {
+    const a = admin(c);
+    const sheets: Record<string, string> = {
+      orders: `select 'GB-'||o.number invoice,o.type,o.title,u.name customer,u.phone,o.total,o.status,o.state,o.area,o.date,o.pay_method paid_by,o.pay_usdc usdc,o.pay_ref transaction_id,o.created_at,o.funded_at,o.completed_at,o.refund_due,o.refunded_at from orders o join users u on u.id=o.owner_id order by o.number desc limit 5000`,
+      payouts: `select 'GB-'||o.number invoice,o.title,s.role,u.name worker,u.phone,s.pay amount,u.bank_name bank,u.account_number,u.account_name,coalesce(v.status,'not sent') id_check from slots s join orders o on o.id=s.order_id join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 5000`,
+      people: `select u.name,u.phone,u.created_at joined,coalesce(v.status,'none') id_check,(select count(*) from orders where owner_id=u.id) orders,(select count(*) from slots where worker_id=u.id and status in ('approved','paid')) jobs_worked,(select count(*) from slots where worker_id=u.id and status='no_show') jobs_missed from users u left join verifications v on v.user_id=u.id order by u.created_at desc limit 5000`,
+    };
+    const what = str(c.body.what, 20);
+    need(Object.hasOwn(sheets, what), 'Not found.', 404);
+    await c.db.batch([audit(a.id, 'export', what, c.now)]);
+    return c.db.all(sheets[what]);
+  },
+
+  async adminActivity(c) {
+    admin(c);
+    const rows = await c.db.all(
+      `select a.id,a.at,a.action,coalesce(u.name,'Someone') who, coalesce('GB-'||o.number, w.name, case when a.action in ('settings','export') then a.target end) what
+       from audit a left join users u on u.id=a.actor left join orders o on o.id=a.target left join slots s on s.id=a.target left join users w on w.id=coalesce(s.worker_id,a.target)
+       order by a.id desc limit ? offset ?`, [PAGE + 1, pageOf(c)]);
+    return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
   },
 };
 
@@ -476,7 +729,7 @@ export async function dispatch(op: string, body: any, ctx: Ctx, io: Io): Promise
     need(body && typeof body === 'object' && !Array.isArray(body), 'Send a JSON object.');
     const now = ctx.now?.() ?? new Date();
     const [found] = io.token
-      ? await ctx.db.all('select u.id,u.name,u.is_admin from sessions s join users u on u.id=s.user_id where s.token_hash=? and s.expires_at>?', [await sha256(io.token), now.toISOString()]) : [];
+      ? await ctx.db.all('select u.id,u.name,u.is_admin from sessions s join users u on u.id=s.user_id where s.token_hash=? and s.expires_at>? and u.blocked=0', [await sha256(io.token), now.toISOString()]) : [];
     const data = await ops[op]({
       ...io, ctx, db: ctx.db, body, user: found ?? null, now: now.toISOString(),
       // Nigeria is UTC+1 all year.

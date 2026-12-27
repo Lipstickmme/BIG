@@ -1,63 +1,179 @@
 import { useEffect, useState } from 'react';
-import { ID_TYPES, PLACEHOLDERS, type Settings } from '../../shared/config.ts';
+import { ID_TYPES } from '../../shared/config.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
-import { api } from '../api.ts';
+import { txLink } from '../../shared/solana.ts';
+import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
-import { niceDate, shortState, useAction, useApp } from '../ui.tsx';
+import { Pin } from '../SignIn.tsx';
+import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
+import { TeamSettings, toFix } from './TeamSettings.tsx';
 
-const LABEL: Record<string, string> = {
-  prices: 'Print prices', rates: 'Worker pay per hour', bank: 'Account customers pay into', company: 'Invoice letterhead', logistics: 'Delivery and coordination', shirt: 'Shirt', flagSmall: 'Small flag', flagBig: 'Big flag', posterA2: 'Poster A2', posterA1: 'Poster A1', posterA0: 'Poster A0',
-  bannerPerSqFt: 'Banner, per square foot', bannerMinimum: 'Banner, lowest price', cap: 'Cap', bandana: 'Bandana', flyerPack: '500 flyers', mug: 'Gift mug', mascotCostume: 'Mascot costume hire', hold: 'Hold banner, flag or poster', wear: 'Wear the shirt', talk: 'Talk to customers', dance: 'Dance', mascot: 'Mascot',
-  serviceFeePercent: 'Service fee, % of worker pay', printCostPercent: 'What printing costs you, % of price', referralPercent: 'Partner share, % of profit', lagos: 'Lagos', other: 'Other states', bankName: 'Bank', accountName: 'Account name', accountNumber: 'Account number', name: 'Name', address: 'Address', phone: 'Phone', email: 'Email',
-};
+type Tab = 'today' | 'orders' | 'people' | 'money' | 'settings' | 'activity';
+type Does = (op: string, body: object, msg: string) => void;
+const bank = (r: any) => (r.account_number ? `${r.bank_name} ${r.account_number}, ${r.account_name}` : 'No bank details yet');
 
 export function Team() {
   const app = useApp(); const [act, busy] = useAction();
-  const [d, setD] = useState<any>(null);
+  const [d, setD] = useState<any>(null), [tab, setTab] = useState<Tab>('today'), [stop, setStop] = useState<any>(null), [why, setWhy] = useState('');
   const load = async () => setD(await api('adminOverview'));
   useEffect(() => { if (app.user?.is_admin) load().catch((e) => app.toast(e.message, true)); }, [app.user?.id]);
   if (!app.user?.is_admin) return <main className="page"><h1>Team desk</h1><p className="empty">This page is for the GIBISBIG team.</p></main>;
   if (!d) return <main className="page"><p className="empty">Opening the desk…</p></main>;
-  const does = (op: string, body: object, msg: string) => act(async () => { await api(op, body); await load(); }, msg);
-  const bank = (r: any) => (r.account_number ? `${r.bank_name} ${r.account_number}, ${r.account_name}` : 'No bank details yet');
+  const does: Does = (op, body, msg) => act(async () => { await api(op, body); await load(); }, msg);
+  const fixes = toFix(d.settings);
   return (
     <main className="page team">
       <h1>Team desk</h1>
-      <div className="nums"><div><strong>{naira(d.totals.held)}</strong>held for live orders</div><div><strong>{d.totals.live}</strong>live orders</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
+      <Chips label="Team desk pages" value={tab} onChange={setTab} options={[['today', 'To do'], ['orders', 'Orders'], ['people', 'People'], ['money', 'Money'], ['settings', 'Prices and settings'], ['activity', 'Activity']]} />
+      {tab === 'today' && <>
+        {fixes.length > 0 && <section className="note"><h3>Before you open</h3><ul>{fixes.map((f) => <li key={f}>{f}</li>)}</ul><button className="btn small" onClick={() => setTab('settings')}>Open settings</button></section>}
+        <div className="nums"><div><strong>{naira(d.totals.held)}</strong>in live orders</div><div><strong>{d.totals.live}</strong>live orders</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
 
-      <h2>Payments and orders</h2>
-      {!d.orders.length && <p className="empty">No open orders.</p>}
-      <ul className="rows">{d.orders.map((o: any) => (
-        <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span><em>{o.status === 'awaiting_payment' ? 'Waiting for transfer' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
-          <div className="btns"><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a>
-            {['awaiting_payment', 'payment_sent'].includes(o.status) && <button className="btn small" disabled={busy} onClick={() => does('adminConfirmPayment', { id: o.id }, 'Payment confirmed. It is live.')}>Money received</button>}
-            {o.status === 'funded' && o.type === 'shop' && <button className="btn small" disabled={busy} onClick={() => does('adminComplete', { id: o.id }, 'Marked as delivered.')}>Delivered</button>}
-            {o.refund_due > 0 && !o.refunded_at && <button className="btn small" disabled={busy} onClick={() => does('adminRefund', { id: o.id }, 'Refund recorded.')}>Refunded {naira(o.refund_due)}</button>}</div></li>
-      ))}</ul>
+        <h2>Payments and orders</h2>
+        {!d.orders.length && <p className="empty">No open orders.</p>}
+        <ul className="rows">{d.orders.map((o: any) => (
+          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${o.pay_usdc} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? 'the wallet they paid from' : bank(o)}</span>}<em>{o.status === 'awaiting_payment' ? 'Waiting for transfer' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
+            <div className="btns"><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a>{o.pay_ref && <a className="btn small ghost" href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">Check payment</a>}
+              {['awaiting_payment', 'payment_sent'].includes(o.status) && <button className="btn small" disabled={busy} onClick={() => does('adminConfirmPayment', { id: o.id }, 'Payment confirmed. It is live.')}>Money received</button>}
+              {o.status === 'funded' && o.type === 'shop' && <button className="btn small" disabled={busy} onClick={() => does('adminComplete', { id: o.id }, 'Marked as delivered.')}>Delivered</button>}
+              {o.refund_due > 0 && !o.refunded_at && <button className="btn small" disabled={busy} onClick={() => does('adminRefund', { id: o.id }, 'Refund recorded.')}>Refunded {naira(o.refund_due)}</button>}
+              {!['completed', 'cancelled'].includes(o.status) && <button className="text" onClick={() => setStop(o)}>Cancel order</button>}</div></li>
+        ))}</ul>
 
-      <h2>ID checks</h2>
-      {!d.verifications.length && <p className="empty">No one is waiting.</p>}
-      {d.verifications.map((v: any) => <Check key={v.user_id} v={v} does={does} busy={busy} />)}
+        <h2>ID checks</h2>
+        {!d.verifications.length && <p className="empty">No one is waiting.</p>}
+        {d.verifications.map((v: any) => <Check key={v.user_id} v={v} does={does} busy={busy} />)}
 
-      <h2>Pay workers</h2>
-      {!d.payouts.length && <p className="empty">No one is owed.</p>}
-      <ul className="rows">{d.payouts.map((p: any) => (
-        <li key={p.id}><div><strong>{p.name} · {naira(p.pay)}</strong><span>GB-{p.number} {p.title}, {ROLE_LABEL[p.role as Role]}</span><span>{bank(p)}</span>{p.verified !== 'approved' && <em>ID not verified yet</em>}</div><button className="btn small" disabled={busy || p.verified !== 'approved' || !p.account_number} onClick={() => does('adminPayWorker', { slot: p.id }, 'Marked as paid.')}>I have paid</button></li>
-      ))}</ul>
+        <h2>Pay workers</h2>
+        {!d.payouts.length && <p className="empty">No one is owed.</p>}
+        <ul className="rows">{d.payouts.map((p: any) => (
+          <li key={p.id}><div><strong>{p.name} · {naira(p.pay)}</strong><span>GB-{p.number} {p.title}, {ROLE_LABEL[p.role as Role]}</span><span>{bank(p)}</span>{p.verified !== 'approved' && <em>ID not verified yet</em>}</div><button className="btn small" disabled={busy || p.verified !== 'approved' || !p.account_number} onClick={() => does('adminPayWorker', { slot: p.id }, 'Marked as paid.')}>I have paid</button></li>
+        ))}</ul>
 
-      <h2>Pay partners</h2>
-      {!d.referrals.length && <p className="empty">No partner is owed.</p>}
-      <ul className="rows">{d.referrals.map((p: any) => (
-        <li key={p.order_id}><div><strong>{p.name} · {naira(p.amount)}</strong><span>Brought GB-{p.number} {p.title} (profit {naira(p.profit)})</span><span>{bank(p)}</span></div><button className="btn small" disabled={busy || !p.account_number} onClick={() => does('adminPayReferral', { id: p.order_id }, 'Marked as paid.')}>I have paid</button></li>
-      ))}</ul>
-
-      <SettingsForm />
+        <h2>Pay partners</h2>
+        {!d.referrals.length && <p className="empty">No partner is owed.</p>}
+        <ul className="rows">{d.referrals.map((p: any) => (
+          <li key={p.order_id}><div><strong>{p.name} · {naira(p.amount)}</strong><span>Brought GB-{p.number} {p.title} (profit {naira(p.profit)})</span><span>{bank(p)}</span></div><button className="btn small" disabled={busy || !p.account_number} onClick={() => does('adminPayReferral', { id: p.order_id }, 'Marked as paid.')}>I have paid</button></li>
+        ))}</ul>
+      </>}
+      {tab === 'orders' && <Orders />}
+      {tab === 'people' && <People />}
+      {tab === 'money' && <Money />}
+      {tab === 'settings' && <TeamSettings start={d.settings} onSaved={(settings) => { app.setSettings(settings); setD({ ...d, settings }); }} />}
+      {tab === 'activity' && <Activity />}
+      {stop && <Dialog title={`Cancel GB-${stop.number}?`} onClose={() => setStop(null)}>
+        <p>{stop.status === 'funded' ? `${naira(stop.total)} will be listed as a refund for you to send.` : 'If money has already arrived for it, tap Money received first, so the refund is recorded.'}</p>
+        <label className="field" htmlFor="why">Reason, which the customer will see<input id="why" maxLength={200} value={why} onChange={(e) => setWhy(e.target.value)} /></label>
+        <button className="btn wide" disabled={busy || !why.trim()} onClick={() => { void does('adminCancel', { id: stop.id, reason: why }, 'Order cancelled.'); setStop(null); setWhy(''); }}>Cancel this order</button>
+      </Dialog>}
     </main>
   );
 }
 
-function Check({ v, does, busy }: { v: any; does: (op: string, body: object, msg: string) => void; busy: boolean }) {
+/** Loads a list page by page and starts again when the search changes. */
+function useList(op: string, filter: Record<string, string>) {
+  const app = useApp(); const [rows, setRows] = useState<any[] | null>(null), [more, setMore] = useState(false), [page, setPage] = useState(0), [again, setAgain] = useState(0);
+  const key = JSON.stringify(filter);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => api(op, { ...filter, page: 0 }).then((r) => { if (live) { setRows(r.rows); setMore(r.more); setPage(0); } }, (e) => live && app.toast(e.message, true)), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [key, again]);
+  const next = () => api(op, { ...filter, page: page + 1 }).then((r) => { setRows((o) => [...(o ?? []), ...r.rows]); setMore(r.more); setPage(page + 1); }, (e) => app.toast(e.message, true));
+  return { rows, reload: () => setAgain((n) => n + 1), foot: more && <button className="btn ghost" onClick={next}>Show more</button> };
+}
+
+function Orders() {
+  const [q, setQ] = useState(''), [status, setStatus] = useState(''), [type, setType] = useState('');
+  const { rows, foot } = useList('adminOrders', { q, status, type });
+  return <>
+    <div className="find">
+      <label className="field" htmlFor="o-q">Search<input id="o-q" type="search" placeholder="Name, phone or GB number" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      <label className="field" htmlFor="o-s">Status<select id="o-s" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any</option>{Object.entries(TEAM_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label className="field" htmlFor="o-t">Type<select id="o-t" value={type} onChange={(e) => setType(e.target.value)}><option value="">Any</option><option value="campaign">Campaigns</option><option value="shop">Print orders</option></select></label>
+      <Download what="orders" />
+    </div>
+    {rows && !rows.length && <p className="empty">No orders match.</p>}
+    <ul className="rows">{rows?.map((o) => (
+      <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)} · {o.type === 'shop' ? 'Print order' : `${niceDate(o.date)}, ${o.filled} of ${o.slots} joined`}{o.state && ` · ${shortState(o.state)}`}</span><em>{TEAM_STATUS[o.status]}{o.refund_due > 0 && ` · refund ${naira(o.refund_due)} ${o.refunded_at ? 'sent' : 'due'}`}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
+    ))}</ul>
+    {foot}
+  </>;
+}
+const TEAM_STATUS: Record<string, string> = { ...STATUS, awaiting_payment: 'Waiting for payment', payment_sent: 'Customer says they paid' };
+
+function People() {
+  const app = useApp(); const [act, busy] = useAction();
+  const [q, setQ] = useState(''), [kind, setKind] = useState(''), [ask, setAsk] = useState<{ p: any; does: string; title: string; text: string } | null>(null), [pin, setPin] = useState(''), [fresh, setFresh] = useState<{ name: string; pin: string } | null>(null);
+  const { rows, foot, reload } = useList('adminPeople', { q, kind });
+  const go = () => act(async () => {
+    const { p, does } = ask!; const r = await api('adminPerson', { user: p.id, does, pin });
+    setAsk(null); setPin(''); if (r.pin) setFresh({ name: p.name, pin: r.pin }); reload();
+  }, ask?.does === 'reset' ? undefined : 'Done.');
+  const needsPin = !DEMO && ask && (['team', 'unteam'].includes(ask.does) || (ask.does === 'reset' && ask.p.is_admin));
+  return <>
+    <div className="find">
+      <label className="field" htmlFor="p-q">Search<input id="p-q" type="search" placeholder="Name or phone" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      <label className="field" htmlFor="p-k">Show<select id="p-k" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">Everyone</option><option value="workers">Workers</option><option value="verified">Verified</option><option value="hirers">Hirers</option><option value="team">Team</option><option value="blocked">Paused</option></select></label>
+      <Download what="people" />
+    </div>
+    {rows && !rows.length && <p className="empty">Nobody matches.</p>}
+    <ul className="rows">{rows?.map((p) => (
+      <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · joined {niceDate(p.created_at.slice(0, 10))}</span><span>{p.orders} {p.orders === 1 ? 'order' : 'orders'} · {p.worked} jobs worked{p.missed > 0 && ` · ${p.missed} missed`}{p.brought > 0 && ` · brought ${p.brought}`}</span><span>{bank(p)}</span>{(p.is_admin || p.blocked || p.verified) ? <em>{[p.is_admin && 'Team', p.blocked && 'Paused', p.verified === 'approved' ? 'ID verified' : p.verified === 'pending' ? 'ID waiting' : p.verified && 'ID sent back'].filter(Boolean).join(' · ')}</em> : null}</div>
+        {p.id !== app.user!.id && <div className="btns">
+          <button className="btn small ghost" onClick={() => setAsk({ p, does: 'reset', title: `New code for ${p.name}?`, text: 'Their old code stops working and they are signed out. Make sure you are really talking to them: call the number on the account.' })}>New code</button>
+          {p.blocked ? <button className="btn small ghost" onClick={() => setAsk({ p, does: 'unblock', title: `Let ${p.name} back in?`, text: 'They can sign in again.' })}>Unpause</button> : !p.is_admin && <button className="btn small ghost" onClick={() => setAsk({ p, does: 'block', title: `Pause ${p.name}?`, text: 'They are signed out and cannot sign in until you unpause them. Pay and refunds they are owed stay on your list.' })}>Pause</button>}
+          <button className="text" onClick={() => setAsk(p.is_admin ? { p, does: 'unteam', title: `Take ${p.name} off the team?`, text: 'They lose access to this desk.' } : { p, does: 'team', title: `Add ${p.name} to the team?`, text: 'They will be able to see every order, confirm payments, view IDs and change prices.' })}>{p.is_admin ? 'Remove from team' : 'Add to team'}</button>
+        </div>}</li>
+    ))}</ul>
+    {foot}
+    {ask && <Dialog title={ask.title} onClose={() => { setAsk(null); setPin(''); }}><form onSubmit={(e) => { e.preventDefault(); void go(); }}><p>{ask.text}</p>{needsPin && <Pin id="ask-pin" label="Your own 5 digit code" value={pin} onChange={setPin} />}<button className="btn wide" disabled={busy}>Yes, go ahead</button></form></Dialog>}
+    {fresh && <Dialog title={`${fresh.name}’s new code`} onClose={() => setFresh(null)}><p className="acct">{fresh.pin}</p><p>Read it to them now. It is not shown again. They can change it under Me.</p></Dialog>}
+  </>;
+}
+
+function Money() {
+  const app = useApp(); const [m, setM] = useState<any[] | null>(null);
+  useEffect(() => { api('adminMoney').then(setM, (e) => app.toast(e.message, true)); }, []);
+  if (!m) return <p className="empty">Adding it up…</p>;
+  const name = (x: string) => new Date(`${x}-15T12:00:00`).toLocaleDateString('en-NG', { month: 'short', year: 'numeric' });
+  return <>
+    <p>Money received is counted when you confirm it. Profit is counted when a campaign or order is finished, using the print cost you set.</p>
+    {!m.length ? <p className="empty">Nothing yet. Your first confirmed payment appears here.</p> : <div className="wide-table"><table className="bill"><thead><tr>{['Month', 'Orders paid', 'Received', 'Paid to workers', 'Refunded', 'Profit', 'Partner share', 'You keep'].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{m.map((r) => <tr key={r.month}><td>{name(r.month)}</td><td>{r.orders}</td>{[r.received, r.workers, r.refunds, r.profit, r.partner, r.kept].map((n, i) => <td key={i}>{naira(n)}</td>)}</tr>)}</tbody></table></div>}
+    <h2>Download for your spreadsheet</h2>
+    <div className="btns"><Download what="orders" /><Download what="payouts" /><Download what="people" /></div>
+  </>;
+}
+
+const SHEET = { orders: 'All orders', payouts: 'Workers to pay', people: 'People' };
+function Download({ what }: { what: keyof typeof SHEET }) {
+  const [act, busy] = useAction();
+  const save = () => act(async () => {
+    const rows: Record<string, unknown>[] = await api('adminExport', { what });
+    if (!rows.length) throw new Error('There is nothing to download yet.');
+    // A leading = + - or @ would run as a formula in a spreadsheet, so those are kept as text.
+    const cell = (v: unknown) => { const t = v == null ? '' : String(v); return `"${(/^[=+\-@\t\r]/.test(t) && !/^\+\d+$/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+    const csv = [Object.keys(rows[0]).join(','), ...rows.map((r) => Object.values(r).map(cell).join(','))].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv' })); a.download = `gibisbig-${what}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  return DEMO ? null : <button className="btn small ghost" disabled={busy} onClick={save}>Download: {SHEET[what]}</button>;
+}
+
+const DID: Record<string, string> = {
+  complete: 'finished', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
+  settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:',
+};
+function Activity() {
+  const { rows, foot } = useList('adminActivity', {});
+  return <><p>Every step the team takes, newest first.</p>
+    {rows && !rows.length && <p className="empty">Nothing yet.</p>}
+    <ul className="rows plain">{rows?.map((r) => <li key={r.id}><div><strong>{r.who} {DID[r.action] ?? r.action} {r.what}</strong><span>{new Date(r.at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</span></div></li>)}</ul>{foot}</>;
+}
+
+function Check({ v, does, busy }: { v: any; does: Does; busy: boolean }) {
   const [act] = useAction();
   const [pics, setPics] = useState<{ id: string; face: string; number: string } | null>(null), [note, setNote] = useState('');
   const show = () => act(async () => {
@@ -73,25 +189,5 @@ function Check({ v, does, busy }: { v: any; does: (op: string, body: object, msg
         <button className="btn small ghost" disabled={busy || !note.trim()} onClick={() => does('adminVerify', { user: v.user_id, approve: false, note }, 'Sent back to the worker.')}>Send back</button>
       </>}
     </section>
-  );
-}
-
-function SettingsForm() {
-  const app = useApp(); const [act, busy] = useAction();
-  const [s, setS] = useState<any>(() => structuredClone(app.settings));
-  const row = (path: string, value: string | number, put: (v: string | number) => void) => {
-    const key = path.split('.').at(-1)!;
-    return <label className="field" htmlFor={`set-${path}`} key={path}><span>{LABEL[key]}{PLACEHOLDERS.includes(path) && <em className="tag">confirm</em>}</span><input id={`set-${path}`} inputMode={typeof value === 'number' ? 'numeric' : undefined} value={value} onChange={(e) => put(typeof value === 'number' ? Number(e.target.value.replace(/\D/g, '')) : e.target.value)} /></label>;
-  };
-  const groups = Object.entries(s).filter(([, v]) => typeof v === 'object') as [string, Record<string, string | number>][];
-  const singles = Object.entries(s).filter(([, v]) => typeof v === 'number') as [string, number][];
-  return (
-    <form className="settings" onSubmit={(e) => { e.preventDefault(); void act(async () => app.setSettings((await api('adminSaveSettings', { settings: s as Settings })).settings), 'Saved. New prices apply from the next order.'); }}>
-      <h2>Prices, pay and account</h2>
-      <p>Anything tagged <em className="tag">confirm</em> is a starting figure to check before launch. Orders already made keep their old prices.</p>
-      {groups.map(([g, v]) => <fieldset key={g}><legend>{LABEL[g]}</legend>{Object.entries(v).map(([k, x]) => row(`${g}.${k}`, x, (n) => setS({ ...s, [g]: { ...v, [k]: n } })))}</fieldset>)}
-      <fieldset><legend>Percentages</legend>{singles.map(([k, x]) => row(k, x, (n) => setS({ ...s, [k]: n })))}</fieldset>
-      <button className="btn" disabled={busy}>Save changes</button>
-    </form>
   );
 }

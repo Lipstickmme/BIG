@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ID_TYPES } from '../../shared/config.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
+import { turnOffPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
+import { Pin } from '../SignIn.tsx';
 import { niceDate, readPicture, shortState, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 
@@ -19,7 +21,7 @@ export function Account() {
   const ok = user.verification?.status === 'approved';
   return (
     <main className="page account">
-      <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await api('signOut'); app.setUser(null); })}>Sign out</button></header>
+      <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await turnOffPush().catch(() => {}); await api('signOut'); app.setUser(null); })}>Sign out</button></header>
       <div className="nums"><div><strong>{naira(owed)}</strong>waiting to be paid</div><div><strong>{naira(paid)}</strong>paid to you</div><div><strong>{ok ? 'Yes' : 'Not yet'}</strong>ID verified</div></div>
 
       <h2>My jobs</h2>
@@ -27,8 +29,8 @@ export function Account() {
       <ul className="rows">{work?.map((w) => (
         <li key={w.id}>
           {w.thumb && <img src={w.thumb} alt="" />}
-          <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}<em>{WORK[w.status]}</em></div>
-          {w.status === 'taken' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
+          <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}<em>{w.order_status === 'cancelled' ? 'This campaign was cancelled' : WORK[w.status]}</em></div>
+          {w.status === 'taken' && w.order_status === 'funded' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
         </li>
       ))}</ul>
 
@@ -40,13 +42,16 @@ export function Account() {
 
       <h2>Get paid</h2>
       <div className="paid"><Verify /><Bank /></div>
+
+      <ChangeCode />
     </main>
   );
 }
 
 function Verify() {
   const app = useApp(); const v = app.user!.verification; const [act, busy] = useAction();
-  const [type, setType] = useState<keyof typeof ID_TYPES>('passport'), [number, setNumber] = useState(''), [idPhoto, setId] = useState(''), [face, setFace] = useState(''), [consent, setConsent] = useState(false);
+  const types = (Object.keys(ID_TYPES) as (keyof typeof ID_TYPES)[]).filter((k) => app.settings.ids[k]);
+  const [type, setType] = useState(types[0]), [number, setNumber] = useState(''), [idPhoto, setId] = useState(''), [face, setFace] = useState(''), [consent, setConsent] = useState(false);
   if (v?.status === 'approved') return <section className="card ok"><Icon name="shield" size={64} /><h3>You are verified</h3><p>{ID_TYPES[v.id_type as keyof typeof ID_TYPES]} ending {v.id_last4}</p></section>;
   if (v?.status === 'pending') return <section className="card"><Icon name="clock" size={64} /><h3>We are checking your ID</h3><p>You can keep joining jobs. We pay you once this is done.</p></section>;
   return (
@@ -54,9 +59,9 @@ function Verify() {
       <Icon name="shield" size={64} /><h3>Verify your ID and face</h3>
       {DEMO && <p className="note">This is a preview. Use any number and any picture, not your real ID. Nothing leaves this browser.</p>}
       {v?.status === 'rejected' && <p className="note">Your last try was not accepted: {v.note}</p>}
-      <label className="field" htmlFor="v-type">Which ID do you have?<select id="v-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>{Object.entries(ID_TYPES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+      <label className="field" htmlFor="v-type">Which ID do you have?<select id="v-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>{types.map((k) => <option key={k} value={k}>{ID_TYPES[k]}</option>)}</select></label>
       <label className="field" htmlFor="v-num">ID number<input id="v-num" autoComplete="off" required value={number} onChange={(e) => setNumber(e.target.value)} /></label>
-      <label className="pick">{idPhoto ? <img src={idPhoto} alt="Your ID" /> : <><Icon name="camera" size={44} />Photo of the ID page</>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(async () => setId(await readPicture(f, 1200))); }} /></label>
+      <label className="pick">{idPhoto ? <img src={idPhoto} alt="Your ID" /> : <><Icon name="camera" size={44} />Photo of your ID</>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(async () => setId(await readPicture(f, 1200))); }} /></label>
       <FaceCapture value={face} onChange={setFace} />
       <label className="check"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />I agree that GIBISBIG may check my ID and face photo to pay me. My ID photo is deleted after the check.</label>
       <button className="btn wide" disabled={busy || !idPhoto || !face}>{busy ? 'Sending…' : 'Send for checking'}</button>
@@ -104,5 +109,18 @@ function Bank() {
       <label className="field" htmlFor="b-name">Account name<input id="b-name" required maxLength={80} value={accountName} onChange={(e) => setName(e.target.value)} /></label>
       <button className="btn wide" disabled={busy}>Save</button>
     </form>
+  );
+}
+
+function ChangeCode() {
+  const [act, busy] = useAction(); const [old, setOld] = useState(''), [pin, setPin] = useState('');
+  return (
+    <details className="card"><summary>Change my 5 digit code</summary>
+      <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('changePin', { old, pin }); setOld(''); setPin(''); }, 'Your code is changed. Other phones are signed out.'); }}>
+        <Pin id="c-old" label="Code you use now" value={old} onChange={setOld} />
+        <Pin id="c-new" label="New code" value={pin} onChange={setPin} fresh />
+        <button className="btn wide" disabled={busy}>Change my code</button>
+      </form>
+    </details>
   );
 }

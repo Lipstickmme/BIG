@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
-import { naira, ROLE_LABEL, type Line, type Role } from '../../shared/pricing.ts';
+import qrcode from 'qrcode-generator';
+import { useEffect, useMemo, useState } from 'react';
+import { payLink, txLink } from '../../shared/solana.ts';
+import { naira, ROLE_LABEL, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
-import { copy, niceDate, shortState, useAction, useApp } from '../ui.tsx';
+import { Chips, copy, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 
 export const STATUS: Record<string, string> = { awaiting_payment: 'Waiting for your transfer', payment_sent: 'Checking your transfer', funded: 'Paid', completed: 'Completed', cancelled: 'Cancelled' };
 const SLOT: Record<string, string> = { open: 'Place open', taken: 'Joined', checked_in: 'Present', approved: 'Worked', no_show: 'Did not come', paid: 'Worked and paid' };
@@ -10,11 +12,13 @@ const SLOT: Record<string, string> = { open: 'Place open', taken: 'Joined', chec
 export function Invoice({ id }: { id: string }) {
   const app = useApp(); const [act, busy] = useAction(); const { settings } = app;
   const [o, setO] = useState<any>(null), [error, setError] = useState('');
+  const [way, setWay] = useState<'bank' | 'solana'>('bank'), [tx, setTx] = useState('');
   const load = () => api('order', { id }).then(setO, (e) => setError(e.message));
   useEffect(() => { setError(''); if (app.user) void load(); }, [app.user?.id]);
   if (!app.user) return <main className="page"><h1>Your invoice</h1><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in to see it</button></main>;
   if (!o) return <main className="page"><p className="empty">{error || 'Opening your invoice…'}</p></main>;
-  const { bank, company } = settings, ready = bank.accountNumber && bank.bankName && bank.accountName;
+  const { bank, company, solana } = settings, bankReady = !!(bank.accountNumber && bank.bankName && bank.accountName), usdc = usdcFor(o.total, settings);
+  const ready = bankReady || usdc != null, method = usdc != null && (way === 'solana' || !bankReady) ? 'solana' : 'bank';
   const ref = `GB-${o.number}`, due = ['awaiting_payment', 'payment_sent'].includes(o.status), camp = o.type === 'campaign';
   const joined = o.crew.filter((c: any) => c.name);
   const canFinish = camp && o.status === 'funded' && (app.demo || o.date <= app.today);
@@ -37,7 +41,10 @@ export function Invoice({ id }: { id: string }) {
           {(o.quote.lines as Line[]).map((l) => <tr key={l.label}><td>{l.label}{['print', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
           <tr className="total"><td>Total to pay</td><td>{naira(o.total)}</td></tr>
         </tbody></table>
-        {due && (ready ? (
+        {o.status === 'cancelled' && o.cancel_reason && <p className="note">This order was cancelled: {o.cancel_reason}{o.refund_due > 0 && ` ${naira(o.refund_due)} ${o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}`}</p>}
+        {o.pay_ref && <p>Paid with {o.pay_usdc} USDC on Solana. <a href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">See the transaction</a></p>}
+        {o.status === 'awaiting_payment' && bankReady && usdc != null && <Chips label="How to pay" value={method} onChange={setWay} options={[['bank', 'Bank transfer'], ['solana', 'USDC on Solana']]} />}
+        {due && !(o.status === 'payment_sent' && o.pay_method === 'solana') && (ready ? method === 'solana' ? <PaySolana address={solana.address} usdc={usdc!} rate={solana.nairaPerUsdc} memo={ref} /> : (
           <section className="payto">
             <h2>Pay by bank transfer</h2>
             <p className="acct">{bank.accountNumber}<button className="btn small dark" onClick={() => act(() => copy(bank.accountNumber), 'Account number copied.')}>Copy</button></p>
@@ -49,8 +56,9 @@ export function Invoice({ id }: { id: string }) {
         <footer>Worker pay and refunds follow the <a href="#rules">GIBISBIG rules</a>.</footer>
       </article>
       <div className="actions">
-        {o.status === 'awaiting_payment' && ready && <button className="btn wide" disabled={busy} onClick={() => does('sentPayment', { id }, 'Thank you. We will confirm once the money lands.')}>I have sent the transfer</button>}
-        {o.status === 'payment_sent' && <p className="note">Thank you! Your campaign goes live as soon as the team sees your transfer.</p>}
+        {o.status === 'awaiting_payment' && method === 'solana' && <label className="field" htmlFor="tx">Transaction signature or link<input id="tx" autoComplete="off" placeholder="Copy it from your wallet after you send" value={tx} onChange={(e) => setTx(e.target.value)} /></label>}
+        {o.status === 'awaiting_payment' && ready && <button className="btn wide" disabled={busy || (method === 'solana' && !tx.trim())} onClick={() => does('sentPayment', { id, method, ref: tx }, 'Thank you. We will confirm once the money lands.')}>I have sent the transfer</button>}
+        {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : 'order starts'} as soon as the team sees your payment.</p>}
         {!DEMO && <button className="btn ghost wide" onClick={() => print()}>Print or save as PDF</button>}
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
       </div>
@@ -64,7 +72,7 @@ export function Invoice({ id }: { id: string }) {
         <h2>Your crew: {joined.length} of {o.crew.length} joined</h2>
         {!joined.length && <p className="empty">Your campaign is on the job map now. Names appear here as workers join.</p>}
         <ul>{joined.map((c: any) => (
-          <li key={c.id}><span><strong>{c.name}</strong><small>{ROLE_LABEL[c.role as Role]}{c.verified === 'approved' && ' · verified'}</small></span><span>{SLOT[c.status]}</span>
+          <li key={c.id}><span><strong>{c.name}</strong><small>{ROLE_LABEL[c.role as Role]}{c.phone && ` · ${c.phone}`}{c.verified === 'approved' && ' · verified'}</small></span><span>{SLOT[c.status]}</span>
             {canFinish && <button className="btn small ghost" disabled={busy} onClick={() => does('setPresent', { slot: c.id, present: c.status === 'taken' })}>{c.status === 'taken' ? 'Mark present' : 'Mark absent'}</button>}</li>
         ))}</ul>
         {canFinish && <button className="btn wide" disabled={busy} onClick={() => does('completeCampaign', { id }, 'Campaign finished. Your crew will be paid.')}>Finish the campaign and pay the crew</button>}
@@ -72,5 +80,23 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'completed' && o.refund_due > 0 && <p className="note">{naira(o.refund_due)} for empty places {o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}</p>}
       </section>}
     </main>
+  );
+}
+
+function PaySolana({ address, usdc, rate, memo }: { address: string; usdc: number; rate: number; memo: string }) {
+  const [act] = useAction(); const link = payLink(address, usdc, memo);
+  const code = useMemo(() => { const q = qrcode(0, 'M'); q.addData(link); q.make(); return q.createDataURL(5, 12); }, [link]);
+  return (
+    <section className="payto solana">
+      <div>
+        <h2>Pay with USDC on Solana</h2>
+        <p className="acct">{usdc} USDC<button className="btn small dark" onClick={() => act(() => copy(String(usdc)), 'Amount copied.')}>Copy</button></p>
+        <p className="wallet">{address}</p>
+        <div className="btns"><button className="btn small dark" onClick={() => act(() => copy(address), 'Wallet address copied.')}>Copy address</button>{!DEMO && <a className="btn small ghost" href={link}>Open my wallet</a>}</div>
+        <p>Send USDC on the Solana network only. Other coins or networks can be lost for good. Rate: {naira(rate)} for 1 USDC.</p>
+        {DEMO && <p className="note">This is a preview. Do not send real money.</p>}
+      </div>
+      {!DEMO && <img src={code} alt="Scan with a Solana wallet to pay" />}
+    </section>
   );
 }

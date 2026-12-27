@@ -13,9 +13,9 @@ const spec: CampaignSpec = {
 };
 let clock = new Date('2027-03-01T10:00:00Z');
 
-async function world() {
+async function world(extra: Partial<Ctx> = {}) {
   clock = new Date('2027-03-01T10:00:00Z');
-  const ctx: Ctx = { db: await openLibsql(':memory:'), secret: 'test-secret', adminPhones: ['+2348000000001'], adminKey: 'team-key', now: () => clock };
+  const ctx: Ctx = { db: await openLibsql(':memory:'), secret: 'test-secret', adminPhones: ['+2348000000001'], adminKey: 'team-key', now: () => clock, ...extra };
   const person = () => {
     let cookie = '';
     const raw = async (op: string, body: unknown = {}) => {
@@ -51,9 +51,9 @@ test('bigger banners need more people and cost more', () => {
 
 test('political campaigns stop 24 hours before polling day and have no mascots', () => {
   const p = { ...spec, kind: 'political' as const, election: 'national' as const };
-  assert.equal(checkCampaign({ ...p, date: '2027-01-14' }, '2026-12-27'), null);
-  assert.match(checkCampaign({ ...p, date: '2027-01-15' }, '2026-12-27')!, /24 hours/);
-  assert.match(checkCampaign({ ...p, date: '2027-01-10', mascots: 1 }, '2026-12-27')!, /Masquerades/);
+  assert.equal(checkCampaign({ ...p, date: '2027-01-14' }, '2026-12-27', DEFAULT_SETTINGS), null);
+  assert.match(checkCampaign({ ...p, date: '2027-01-15' }, '2026-12-27', DEFAULT_SETTINGS)!, /24 hours/);
+  assert.match(checkCampaign({ ...p, date: '2027-01-10', mascots: 1 }, '2026-12-27', DEFAULT_SETTINGS)!, /Masquerades/);
 });
 
 test('full journey: invoice, funding, work, verification before pay, refund and 40% referral', async () => {
@@ -132,4 +132,105 @@ test('the server prices the order itself and rejects bad input', async () => {
   assert.equal((await a.raw('createShopOrder', { items: [{ product: 'shirt', qty: 0 }], address: '12 Allen Avenue', state: 'Lagos' })).status, 400);
   const shop = await a.ok('createShopOrder', { items: [{ product: 'shirt', qty: 3 }], address: '12 Allen Avenue', state: 'Lagos' });
   assert.equal((await a.ok('order', { id: shop.id })).total, 34000);
+});
+
+test('settings save section by section, need the code for payment details, and stay team only', async () => {
+  const { person, team } = await world();
+  const wallet = 'So11111111111111111111111111111111111111112';
+  await team.ok('adminSaveSettings', { settings: { prices: { cap: 5500 } } });
+  const { settings } = await team.ok('adminSaveSettings', { settings: { rates: { hold: 1800 } } });
+  assert.deepEqual([settings.prices.cap, settings.rates.hold, settings.prices.shirt], [5500, 1800, 8000]);
+  assert.ok(settings.confirmed.includes('prices.cap') && !settings.confirmed.includes('prices.mug'));
+  assert.equal((await team.raw('adminSaveSettings', { settings: { bank: { bankName: 'X', accountName: 'Y', accountNumber: '0123456789' } } })).status, 403, 'no code');
+  assert.equal((await team.raw('adminSaveSettings', { pin: '48213', settings: { solana: { address: 'not-a-wallet', nairaPerUsdc: 1500 } } })).status, 400);
+  assert.equal((await team.raw('adminSaveSettings', { pin: '48213', settings: { solana: { address: wallet, nairaPerUsdc: 0 } } })).status, 400);
+  await team.ok('adminSaveSettings', { pin: '48213', settings: { solana: { address: wallet, nairaPerUsdc: 1500 } } });
+  const a = person(); await a.join('08030000010');
+  assert.equal((await a.raw('adminSaveSettings', { settings: { prices: { shirt: 1 } } })).status, 403);
+  for (const op of ['adminOrders', 'adminPeople', 'adminMoney', 'adminActivity']) assert.equal((await a.raw(op)).status, 403, op);
+  await team.ok('adminSaveSettings', { settings: { sell: { shirt: false } } });
+  assert.match((await a.raw('createCampaign', { spec })).data.error, /Shirts are not available/);
+  await team.ok('adminSaveSettings', { settings: { open: { shop: false } } });
+  assert.match((await a.raw('createShopOrder', { items: [{ product: 'mug', qty: 1 }], address: '12 Allen Avenue', state: 'Lagos' })).data.error, /closed/);
+  assert.match((await team.ok('adminActivity')).rows[0].what, /open\.shop/);
+});
+
+test('USDC payment: amount from the set rate, one transaction per invoice', async () => {
+  const { person, team } = await world();
+  const a = person(); await a.join('08030000011');
+  const sig = '5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW';
+  const make = async () => (await a.ok('createShopOrder', { items: [{ product: 'shirt', qty: 3 }], address: '12 Allen Avenue', state: 'Lagos' })).id;
+  const [one, two] = [await make(), await make()];
+  assert.match((await a.raw('sentPayment', { id: one, method: 'solana', ref: sig })).data.error, /not available/, 'off until the team adds a wallet');
+  await team.ok('adminSaveSettings', { pin: '48213', settings: { solana: { address: 'So11111111111111111111111111111111111111112', nairaPerUsdc: 1500 } } });
+  assert.equal((await a.raw('sentPayment', { id: one, method: 'solana', ref: 'hello' })).status, 400);
+  await a.ok('sentPayment', { id: one, method: 'solana', ref: `https://solscan.io/tx/${sig}` });
+  assert.equal((await a.raw('sentPayment', { id: two, method: 'solana', ref: sig })).status, 409);
+  const o = await a.ok('order', { id: one });
+  assert.deepEqual([o.pay_usdc, o.pay_ref, o.status], [22.67, sig, 'payment_sent']);
+  await team.ok('adminConfirmPayment', { id: one });
+  await team.ok('adminComplete', { id: one });
+  const [m] = await team.ok('adminMoney');
+  assert.deepEqual([m.received, m.profit], [34000, 9600]);
+});
+
+test('cancelling a paid campaign refunds it, unless workers already came', async () => {
+  const { person, team } = await world();
+  const boss = person(), w = person(); await boss.join('08030000012'); await w.join('08030000013');
+  const make = async () => { const { id } = await boss.ok('createCampaign', { spec }); await team.ok('adminConfirmPayment', { id }); await w.raw('takeJob', { id, role: 'flag' }); return id; };
+  const id = await make(), { total } = await boss.ok('order', { id });
+  assert.equal((await boss.raw('adminCancel', { id, reason: 'x' })).status, 403);
+  await team.ok('adminCancel', { id, reason: 'Heavy rain' });
+  const o = await boss.ok('order', { id });
+  assert.deepEqual([o.status, o.refund_due, o.cancel_reason], ['cancelled', total, 'Heavy rain']);
+  assert.equal((await w.ok('myWork'))[0].order_status, 'cancelled');
+  assert.equal((await w.ok('jobs')).length, 0);
+  const second = await make(); clock = new Date('2027-03-02T09:00:00Z');
+  const slot = (await w.ok('myWork')).find((x: any) => x.order_id === second).id;
+  await w.ok('checkIn', { slot });
+  assert.equal((await team.raw('adminCancel', { id: second, reason: 'x' })).status, 409);
+});
+
+test('people: search, new code, pausing, and getting a team account back', async () => {
+  const { person, team } = await world();
+  const a = person(); const { user } = await a.join('08030000014');
+  const found = await team.ok('adminPeople', { q: '0803 000 0014' });
+  assert.deepEqual(found.rows.map((r: any) => r.id), [user.id]);
+  const { pin } = await team.ok('adminPerson', { user: user.id, does: 'reset' });
+  assert.equal((await a.raw('myOrders')).status, 401, 'old sessions end');
+  assert.equal((await a.raw('signIn', { phone: '08030000014', pin: '48213' })).status, 401);
+  await a.ok('signIn', { phone: '08030000014', pin });
+  await a.ok('changePin', { old: pin, pin: '60719' });
+  await team.ok('adminPerson', { user: user.id, does: 'block' });
+  assert.equal((await a.raw('myOrders')).status, 401);
+  assert.equal((await a.raw('signIn', { phone: '08030000014', pin: '60719' })).status, 403);
+  await team.ok('adminPerson', { user: user.id, does: 'unblock' });
+  assert.equal((await team.raw('adminPerson', { user: user.id, does: 'team' })).status, 403, 'needs the code');
+  await team.ok('adminPerson', { user: user.id, does: 'team', pin: '48213' });
+  await a.ok('signIn', { phone: '08030000014', pin: '60719' }); await a.ok('adminOverview');
+  const owner = person();
+  assert.equal((await owner.raw('signUp', { phone: '08000000001', pin: '73915', name: 'Own', adult: true, adminKey: 'wrong' })).status, 403);
+  await owner.join('08000000001', { pin: '73915', adminKey: 'team-key' }); await owner.ok('adminOverview');
+  assert.equal((await team.raw('adminOverview')).status, 401, 'the old team session ends');
+});
+
+test('job alerts reach only workers within their distance, once the campaign is paid', async () => {
+  const sent: { to: string[]; title: string }[] = [];
+  const { person, team } = await world({ push: { publicKey: async () => 'k', send: async (to, m) => { sent.push({ to: to.map((t) => t.endpoint), title: m.title }); return []; } } });
+  const phone = (n: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) });
+  const near = person(), far = person(), off = person(), boss = person();
+  await near.join('08030000015'); await far.join('08030000016'); await off.join('08030000017'); await boss.join('08030000018');
+  assert.equal((await near.raw('savePhone', { ...phone('x'), endpoint: 'https://internal.example/x' })).status, 400);
+  for (const [p, n] of [[near, 'near'], [far, 'far'], [off, 'off']] as const) await p.ok('savePhone', phone(n));
+  const { user } = await near.ok('saveAlerts', { km: 10, area: 'Ikeja', lat: 6.61234, lng: 3.36 });
+  assert.equal(user.alert_lat, 6.61, 'only a rough location is kept');
+  await far.ok('saveAlerts', { km: 25, area: 'Ibadan', lat: 7.43, lng: 3.91 });
+  await off.ok('saveAlerts', { km: 10, area: 'Ikeja', lat: 6.6, lng: 3.35 }); await off.ok('saveAlerts', { km: null });
+  const { id } = await boss.ok('createCampaign', { spec });
+  assert.equal((await near.ok('alerts')).length, 0, 'nothing before it is paid for');
+  await team.ok('adminConfirmPayment', { id });
+  assert.deepEqual(sent.map((s) => s.to), [['https://fcm.googleapis.com/fcm/send/near']]);
+  assert.match(sent[0].title, /Mama Put Kitchen/);
+  assert.deepEqual([(await near.ok('alerts')).length, (await far.ok('alerts')).length, (await off.ok('alerts')).length], [1, 0, 0]);
+  await near.ok('seenAlerts'); assert.ok((await near.ok('alerts'))[0].seen_at);
 });
