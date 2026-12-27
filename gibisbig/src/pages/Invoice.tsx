@@ -4,6 +4,7 @@ import { payLink, txLink } from '../../shared/solana.ts';
 import { naira, ROLE_LABEL, usdcFor, type Line, type Role } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
+import { NewTicket } from './Support.tsx';
 import { Chips, copy, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 
 export const STATUS: Record<string, string> = { awaiting_payment: 'Waiting for your transfer', payment_sent: 'Checking your transfer', funded: 'Paid', completed: 'Completed', cancelled: 'Cancelled' };
@@ -12,7 +13,7 @@ const SLOT: Record<string, string> = { open: 'Place open', taken: 'Joined', chec
 export function Invoice({ id }: { id: string }) {
   const app = useApp(); const [act, busy] = useAction(); const { settings } = app;
   const [o, setO] = useState<any>(null), [error, setError] = useState('');
-  const [way, setWay] = useState<'bank' | 'solana'>('bank'), [tx, setTx] = useState('');
+  const [way, setWay] = useState<'bank' | 'solana'>('bank'), [tx, setTx] = useState(''), [ask, setAsk] = useState(false);
   const load = () => api('order', { id }).then(setO, (e) => setError(e.message));
   useEffect(() => { setError(''); if (app.user) void load(); }, [app.user?.id]);
   if (!app.user) return <main className="page"><h1>Your invoice</h1><button className="btn" onClick={() => app.signedIn(() => {})}>Sign in to see it</button></main>;
@@ -34,7 +35,7 @@ export function Invoice({ id }: { id: string }) {
         <dl>
           <div><dt>Invoice number</dt><dd>{ref}</dd></div><div><dt>Date</dt><dd>{niceDate(o.created_at.slice(0, 10))}</dd></div>
           <div><dt>Billed to</dt><dd>{o.owner.name}<br />{o.owner.phone}</dd></div>
-          {camp ? <div><dt>Campaign</dt><dd>{o.title}<br />{niceDate(o.date)}, {o.start}, {o.hours} hours<br />{o.area}, {shortState(o.state)}</dd></div> : <div><dt>Deliver to</dt><dd>{o.spec.address}<br />{shortState(o.state)}</dd></div>}
+          {camp ? <div><dt>Campaign</dt><dd>{o.title}<br />{niceDate(o.date)}, {o.start}, {o.hours} hours<br />{o.area}, {shortState(o.state)}</dd></div> : o.type === 'pass' ? <div><dt>For</dt><dd>{o.title}, {o.spec.days} days</dd></div> : <div><dt>Deliver to</dt><dd>{o.spec.address}<br />{shortState(o.state)}</dd></div>}
         </dl>
         {o.thumb && <img src={o.thumb} alt="How the campaign will look" />}
         <table className="bill"><thead><tr><th>Item</th><th>Amount</th></tr></thead><tbody>
@@ -58,10 +59,12 @@ export function Invoice({ id }: { id: string }) {
       <div className="actions">
         {o.status === 'awaiting_payment' && method === 'solana' && <label className="field" htmlFor="tx">Transaction signature or link<input id="tx" autoComplete="off" placeholder="Copy it from your wallet after you send" value={tx} onChange={(e) => setTx(e.target.value)} /></label>}
         {o.status === 'awaiting_payment' && ready && <button className="btn wide" disabled={busy || (method === 'solana' && !tx.trim())} onClick={() => does('sentPayment', { id, method, ref: tx }, 'Thank you. We will confirm once the money lands.')}>I have sent the transfer</button>}
-        {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : 'order starts'} as soon as the team sees your payment.</p>}
+        {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : o.type === 'pass' ? 'pass starts' : 'order starts'} as soon as the team sees your payment.</p>}
         {!DEMO && <button className="btn ghost wide" onClick={() => print()}>Print or save as PDF</button>}
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
+        {o.owner_id === app.user.id && <button className="text" onClick={() => setAsk(true)}>Ask us about this order</button>}
       </div>
+      {ask && <NewTicket order={id} about={`${ref}, ${o.title}`} onClose={() => setAsk(false)} />}
       {app.user.is_admin && o.design && <section className="crew">
         <h2>For the printer</h2>
         <p><strong>{o.design.name || 'No name given'}</strong>{o.design.line && <><br />{o.design.line}</>}</p>

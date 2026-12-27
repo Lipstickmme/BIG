@@ -12,6 +12,7 @@ export function Rules() {
         <li>You pay the full invoice before the campaign is shown to workers.</li>
         <li>After the campaign you mark who came. Only those workers are paid.</li>
         <li>If a place was empty, or someone did not come, their pay and its {s.serviceFeePercent}% service fee are refunded to you. Prints already made are not refunded.</li>
+        <li>With the small business package, you get the full price back if nobody came.</li>
         <li>You need the right permits for the place you choose. Many states and local governments charge for outdoor advertising.</li>
       </ul>
       <h2>If you are working</h2>
@@ -20,6 +21,7 @@ export function Rules() {
         <li>You can join jobs right away, but you are paid only after your international ID and face are checked.</li>
         <li>Your ID photo and full ID number are deleted as soon as the check is done. We keep the last four digits and your face photo.</li>
         <li>Turn on job alerts and we tell you when a campaign is posted within the distance you choose. We keep only your rough area, and you can stop alerts at any time.</li>
+        {s.pass.on && <li>Joining jobs and job alerts are always free. The Next Job Pass is optional: it books the next nearby job that needs people to hold, wave or wear, when it is your turn. If none comes within {s.pass.days} days, you get your money back. If you are booked and do not turn up, the pass is used.</li>}
         <li>If a hirer marks you absent and you were there, contact us before the campaign is closed.</li>
       </ul>
       <h2>Political campaigns</h2>

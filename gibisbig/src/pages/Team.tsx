@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 import { ID_TYPES } from '../../shared/config.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
 import { txLink } from '../../shared/solana.ts';
+import { canPush, turnOnPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
 import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
+import { Chat } from './Support.tsx';
 import { TeamSettings, toFix } from './TeamSettings.tsx';
 
-type Tab = 'today' | 'orders' | 'people' | 'money' | 'settings' | 'activity';
+type Tab = 'today' | 'support' | 'orders' | 'people' | 'money' | 'settings' | 'activity';
 type Does = (op: string, body: object, msg: string) => void;
 const bank = (r: any) => (r.account_number ? `${r.bank_name} ${r.account_number}, ${r.account_name}` : 'No bank details yet');
 
@@ -25,7 +27,7 @@ export function Team() {
   return (
     <main className="page team">
       <h1>Team desk</h1>
-      <Chips label="Team desk pages" value={tab} onChange={setTab} options={[['today', 'To do'], ['orders', 'Orders'], ['people', 'People'], ['money', 'Money'], ['settings', 'Prices and settings'], ['activity', 'Activity']]} />
+      <Chips label="Team desk pages" value={tab} onChange={setTab} options={[['today', 'To do'], ['support', 'Support'], ['orders', 'Orders'], ['people', 'People'], ['money', 'Money'], ['settings', 'Prices and settings'], ['activity', 'Activity']]} />
       {tab === 'today' && <>
         {fixes.length > 0 && <section className="note"><h3>Before you open</h3><ul>{fixes.map((f) => <li key={f}>{f}</li>)}</ul><button className="btn small" onClick={() => setTab('settings')}>Open settings</button></section>}
         <div className="nums"><div><strong>{naira(d.totals.held)}</strong>in live orders</div><div><strong>{d.totals.live}</strong>live orders</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
@@ -57,6 +59,7 @@ export function Team() {
           <li key={p.order_id}><div><strong>{p.name} · {naira(p.amount)}</strong><span>Brought GB-{p.number} {p.title} (profit {naira(p.profit)})</span><span>{bank(p)}</span></div><button className="btn small" disabled={busy || !p.account_number} onClick={() => does('adminPayReferral', { id: p.order_id }, 'Marked as paid.')}>I have paid</button></li>
         ))}</ul>
       </>}
+      {tab === 'support' && <Tickets />}
       {tab === 'orders' && <Orders />}
       {tab === 'people' && <People />}
       {tab === 'money' && <Money />}
@@ -84,6 +87,22 @@ function useList(op: string, filter: Record<string, string>) {
   return { rows, reload: () => setAgain((n) => n + 1), foot: more && <button className="btn ghost" onClick={next}>Show more</button> };
 }
 
+function Tickets() {
+  const [q, setQ] = useState(''), [status, setStatus] = useState('open'), [open, setOpen] = useState(''); const [act, busy] = useAction();
+  const { rows, foot, reload } = useList('adminTickets', { q, status });
+  if (open) return <><button className="text" onClick={() => { setOpen(''); reload(); }}>All conversations</button><Chat id={open} /></>;
+  return <>
+    <div className="find">
+      <label className="field" htmlFor="t-q">Search<input id="t-q" type="search" placeholder="Name, phone or topic" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      <label className="field" htmlFor="t-s">Show<select id="t-s" value={status} onChange={(e) => setStatus(e.target.value)}><option value="open">Open</option><option value="closed">Closed</option><option value="">All</option></select></label>
+      {canPush() && <button className="btn small ghost" disabled={busy} onClick={() => act(async () => { if (!(await turnOnPush())) throw new Error('Notifications are blocked. Allow them for this site in your browser settings.'); }, 'This phone will be told about new messages.')}>Notify this phone</button>}
+    </div>
+    {rows && !rows.length && <p className="empty">{status === 'open' ? 'Nobody is waiting. New messages appear here.' : 'No conversations match.'}</p>}
+    <ul className="rows">{rows?.map((t) => <li key={t.id}><div><strong>{t.topic}</strong><span>{t.name}, {t.phone}</span><span>{t.last}</span><em>{t.for_team ? 'Waiting for you' : t.status === 'closed' ? 'Closed' : 'Answered'}</em></div><button className="btn small ghost" onClick={() => setOpen(t.id)}>Open</button></li>)}</ul>
+    {foot}
+  </>;
+}
+
 function Orders() {
   const [q, setQ] = useState(''), [status, setStatus] = useState(''), [type, setType] = useState('');
   const { rows, foot } = useList('adminOrders', { q, status, type });
@@ -91,12 +110,12 @@ function Orders() {
     <div className="find">
       <label className="field" htmlFor="o-q">Search<input id="o-q" type="search" placeholder="Name, phone or GB number" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <label className="field" htmlFor="o-s">Status<select id="o-s" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any</option>{Object.entries(TEAM_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-      <label className="field" htmlFor="o-t">Type<select id="o-t" value={type} onChange={(e) => setType(e.target.value)}><option value="">Any</option><option value="campaign">Campaigns</option><option value="shop">Print orders</option></select></label>
+      <label className="field" htmlFor="o-t">Type<select id="o-t" value={type} onChange={(e) => setType(e.target.value)}><option value="">Any</option><option value="campaign">Campaigns</option><option value="shop">Print orders</option><option value="pass">Worker passes</option></select></label>
       <Download what="orders" />
     </div>
     {rows && !rows.length && <p className="empty">No orders match.</p>}
     <ul className="rows">{rows?.map((o) => (
-      <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)} · {o.type === 'shop' ? 'Print order' : `${niceDate(o.date)}, ${o.filled} of ${o.slots} joined`}{o.state && ` · ${shortState(o.state)}`}</span><em>{TEAM_STATUS[o.status]}{o.refund_due > 0 && ` · refund ${naira(o.refund_due)} ${o.refunded_at ? 'sent' : 'due'}`}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
+      <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)} · {o.type === 'shop' ? 'Print order' : o.type === 'pass' ? 'Worker pass' : `${niceDate(o.date)}, ${o.filled} of ${o.slots} joined`}{o.state && ` · ${shortState(o.state)}`}</span><em>{TEAM_STATUS[o.status]}{o.refund_due > 0 && ` · refund ${naira(o.refund_due)} ${o.refunded_at ? 'sent' : 'due'}`}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
     ))}</ul>
     {foot}
   </>;

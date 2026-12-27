@@ -10,6 +10,8 @@ import { Jobs } from './pages/Jobs.tsx';
 import { Partner } from './pages/Partner.tsx';
 import { Rules } from './pages/Rules.tsx';
 import { Shop } from './pages/Shop.tsx';
+import { Small } from './pages/Small.tsx';
+import { Support } from './pages/Support.tsx';
 import { Studio } from './pages/Studio.tsx';
 import { Team } from './pages/Team.tsx';
 
@@ -22,7 +24,7 @@ export function App() {
   const [page, setPage] = useState(here);
   const [note, setNote] = useState<{ text: string; bad?: boolean; id: number } | null>(null);
   const [asking, setAsking] = useState(false);
-  const [fresh, setFresh] = useState(0);
+  const [news, setNews] = useState({ jobs: 0, support: 0, team: 0 });
   const next = useRef<((u: User) => void) | null>(null);
 
   const load = useCallback(() => { setError(''); api<Boot>('boot').then(setBoot, (e) => setError(e.message)); }, []);
@@ -37,11 +39,13 @@ export function App() {
 
   const me = boot?.user?.id;
   useEffect(() => {
-    if (!me) { setFresh(0); return; }
-    const look = () => { if (document.visibilityState === 'visible') api<{ seen_at: string | null }[]>('alerts').then((l) => setFresh(l.filter((a) => !a.seen_at).length), () => {}); };
+    if (!me) { setNews({ jobs: 0, support: 0, team: 0 }); return; }
+    const look = () => { if (document.visibilityState === 'visible') api<typeof news>('news').then(setNews, () => {}); };
     look();
+    const timer = setInterval(look, 60_000);
     document.addEventListener('visibilitychange', look);
-    return () => document.removeEventListener('visibilitychange', look);
+    addEventListener('gibisbig-read', look);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); removeEventListener('gibisbig-read', look); };
   }, [me, page]);
 
   const app = useMemo<AppState | null>(() => boot && {
@@ -60,9 +64,9 @@ export function App() {
       {error && <button className="btn" onClick={load}>Try again</button>}
     </main>
   );
-  const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : [page, ''];
+  const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : page.startsWith('support-') ? ['support', page.slice(8)] : [page, ''];
   const view: Record<string, React.ReactNode> = {
-    studio: <Studio />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, invoice: <Invoice key={id} id={id} />,
+    studio: <Studio />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, invoice: <Invoice key={id} id={id} />,
   };
   return (
     <AppContext.Provider value={app}>
@@ -70,16 +74,17 @@ export function App() {
       <header className="top">
         <a className="logo" href="#home"><Icon name="flag" size={34} />GIBISBIG</a>
         <nav aria-label="Main">
-          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && fresh > 0 && <b className="badge" aria-label={`${fresh} new near you`}>{fresh}</b>}</a>)}
+          {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support > 0 && <b className="badge" aria-label="New reply from support">{news.support}</b>}</a>)}
         </nav>
-        {name === 'studio' && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk</a> : <a className="btn small" href="#studio">Build a campaign</a>}
+        {['studio', 'small'].includes(name) && !app.user?.is_admin ? <span /> : app.user?.is_admin ? <a className="btn small" href="#team">Team desk{news.team > 0 && <b className="badge in" aria-label={`${news.team} waiting for a reply`}>{news.team}</b>}</a> : <a className="btn small" href="#studio">Build a campaign</a>}
       </header>
       {app.settings.notice && <p className="notice">{app.settings.notice}</p>}
       {view[name] ?? <Home />}
-      {name !== 'studio' && <footer className="foot">
+      {!['studio', 'small'].includes(name) && <footer className="foot">
         <p className="logo">GIBISBIG</p>
         <p>Real people. Real streets. Your name, big.</p>
         <p><a href="#rules">How it works, and the rules</a></p>
+        <p><a href="#support">Help and support</a></p>
       </footer>}
       {asking && <SignIn onClose={() => { setAsking(false); next.current = null; }} onDone={(u) => { app.setUser(u); setAsking(false); const f = next.current; next.current = null; f?.(u); }} />}
       <div aria-live="polite">{note && <p key={note.id} className={`toast${note.bad ? ' bad' : ''}`}>{note.text}</p>}</div>

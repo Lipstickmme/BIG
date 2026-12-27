@@ -38,6 +38,11 @@ export function Home() {
         <div className="offers">{buy.map(([icon, title, price]) => <a key={title} href="#studio"><Icon name={icon} size={64} /><strong>{title}</strong><span>{price}</span></a>)}</div>
       </section>
 
+      {settings.small.on && <section className="band pack">
+        <div><h2>Small business? {naira(settings.small.price)}, all in.</h2><p>One printed banner with your name, and one person holding it in your area for {settings.small.hours} hours at rush hour. Printing and delivery included.</p></div>
+        <a className="btn dark" href="#small">Get the package</a>
+      </section>}
+
       <section className="band yellow">
         <h2>From idea to street in four moves</h2>
         <ol className="moves">

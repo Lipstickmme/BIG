@@ -1,0 +1,62 @@
+import { useMemo, useState } from 'react';
+import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, type Election } from '../../shared/config.ts';
+import { checkCampaign, naira, RUSH_HOURS, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
+import { api } from '../api.ts';
+import { AreaMap, type Area } from '../AreaMap.tsx';
+import { snapshot, type Design } from '../scene.ts';
+import { Stage } from '../Stage.tsx';
+import { Chips, niceDate, readPicture, shortState, stored, useAction, useApp } from '../ui.tsx';
+import { AreaSelect, DEFAULT_DESIGN, PALETTE } from './Studio.tsx';
+
+type Start = keyof typeof RUSH_HOURS;
+export const rushLabel = (start: Start, hours: number) => {
+  const say = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'am' : 'pm'}`, from = Number(start.slice(0, 2));
+  return `${RUSH_HOURS[start]}, ${say(from)} to ${say(from + hours)}`;
+};
+
+/** The fixed-price package: one small banner, one person, rush hour. */
+export function Small() {
+  const app = useApp(); const { settings, today } = app, { small } = settings; const [act, busy] = useAction();
+  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
+  const [area, setArea] = useState<Area | null>(null), [start, setStart] = useState<Start>('07:00'), [meeting, setMeeting] = useState('');
+  const [date, setDate] = useState(() => new Date(Date.parse(today) + 4 * 86400_000).toISOString().slice(0, 10));
+  const [kind, setKind] = useState<CampaignSpec['kind']>('business'), [election, setElection] = useState<Election>('national');
+  const spec = useMemo(() => smallPackage({ title: '', kind, election, date, start, meeting, area: area?.area ?? '', state: area?.state ?? '', lat: area?.lat ?? null, lng: area?.lng ?? null } as CampaignSpec, settings), [kind, election, date, start, meeting, area, settings]);
+  const look = (p: Partial<Design>) => setDesign((d) => { const n = { ...d, ...p }; stored.set('gibisbig-design', { ...n, art: {} }); return n; });
+  if (!small.on) return <main className="page"><h1>Small business package</h1><p className="empty">This package is not on sale right now. <a href="#studio">Build your own campaign</a>.</p></main>;
+  const order = () => {
+    const full = { ...spec, title: design.name }, problem = checkCampaign(full, today, settings);
+    if (problem) { app.toast(problem, true); return; }
+    app.signedIn(() => void act(async () => { const { id } = await api('createCampaign', { spec: full, design, thumb: await snapshot(full, design, 'junction') }); app.go(`invoice-${id}`); }));
+  };
+  return (
+    <main className="studio">
+      <section className="studio-stage"><Stage spec={spec} design={design} place="junction" label="One person holding your banner at a busy junction" /></section>
+      <div className="studio-panel">
+        <h1>Small business package</h1>
+        <p className="price-tag">{naira(small.price)} <span>all in</span></p>
+        <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {small.hours} hours</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li></ul>
+        <section>
+          <h2>Your name on it</h2>
+          <label className="field" htmlFor="m-name">Business name<input id="m-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
+          <label className="field" htmlFor="m-line">Short message<input id="m-line" maxLength={80} placeholder="Now open, come and chop!" value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
+          <div className="swatches" role="group" aria-label="Colours">{PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}</div>
+          <label className="btn ghost">Upload my design<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => look({ art: { banner: await readPicture(f) } }), 'Your artwork is on.'); }} /></label>
+        </section>
+        <section>
+          <h2>Where and when</h2>
+          <AreaMap value={area} onPick={setArea} />
+          <AreaSelect value={area} onPick={setArea} />
+          {small.lagosOnly && <p className="small">This price is for Lagos for now.</p>}
+          <label className="field" htmlFor="m-date">Date<input id="m-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <Chips label="Time" value={start} onChange={setStart} options={(Object.keys(RUSH_HOURS) as Start[]).map((k) => [k, rushLabel(k, small.hours)])} />
+          <label className="field spaced" htmlFor="m-meet">Exact spot (only the worker sees this)<input id="m-meet" maxLength={200} placeholder="In front of my shop, 12 Allen Avenue" value={meeting} onChange={(e) => setMeeting(e.target.value)} /></label>
+          <label className="field" htmlFor="m-kind">Who is it for?<select id="m-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          {kind === 'political' && <div className="note"><label className="field" htmlFor="m-elec">Which election?<select id="m-elec" value={election} onChange={(e) => setElection(e.target.value as Election)}>{Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label><p>The last campaign day is <strong>{niceDate(lastCampaignDay(settings.elections[election]))}</strong>.</p></div>}
+        </section>
+        <p>Need more people, flags or a bigger banner? <a href="#studio">Build your own campaign</a>.</p>
+      </div>
+      <div className="paybar"><div><small>{area ? `${area.area}, ${shortState(area.state)}` : 'Pick your area'}</small><strong>{naira(small.price)}</strong></div><button className="btn" disabled={busy} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button></div>
+    </main>
+  );
+}

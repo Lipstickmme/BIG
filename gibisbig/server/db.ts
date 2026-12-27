@@ -1,4 +1,4 @@
-/** The small slice of SQL access the app needs. Implemented by libSQL (server) and sql.js (browser demo). */
+/** The small slice of SQL access the app needs. Implemented by Postgres (server) and SQLite (browser demo). */
 export type Row = Record<string, any>;
 export interface Db {
   all(sql: string, args?: unknown[]): Promise<Row[]>;
@@ -8,12 +8,14 @@ export interface Db {
   batch(stmts: [string, unknown[]][]): Promise<void>;
 }
 
+/** Change this whenever SCHEMA changes, so servers know to apply it. Add columns with `alter table` once there is double precision data. */
+export const SCHEMA_VERSION = '1';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
   ref_code text not null unique, referred_by text references users(id), is_admin integer not null default 0, blocked integer not null default 0,
   bank_name text, account_name text, account_number text,
-  alert_area text, alert_lat real, alert_lng real, alert_km integer, created_at text not null);
+  alert_area text, alert_lat double precision, alert_lng double precision, alert_km integer, created_at text not null);
 create table if not exists sessions(
   token_hash text primary key, user_id text not null references users(id), expires_at text not null);
 create table if not exists throttle(key text primary key, count integer not null, reset_at text not null);
@@ -26,11 +28,15 @@ create table if not exists verifications(
   note text, created_at text not null, decided_at text);
 create table if not exists orders(
   id text primary key, number integer not null unique, owner_id text not null references users(id),
-  type text not null check(type in ('campaign','shop')), title text not null, spec text not null, quote text not null,
+  type text not null check(type in ('campaign','shop','pass')), title text not null, spec text not null, quote text not null,
   total integer not null check(total > 0), status text not null check(status in ('awaiting_payment','payment_sent','funded','completed','cancelled')),
-  area text, state text, lat real, lng real, date text, start text, hours integer, thumb text, design text,
+  -- kind and meeting repeat what is in spec, so lists can read them. margin is the profit apart from the service fee.
+  kind text, meeting text, margin integer not null default 0, service integer not null default 0,
+  -- A pass: when it runs out, its place in the queue, and the job it got.
+  pass_until text, pass_at text, pass_slot text,
+  area text, state text, lat double precision, lng double precision, date text, start text, hours integer, thumb text, design text,
   created_at text not null, sent_at text, funded_at text, completed_at text,
-  pay_method text check(pay_method in ('bank','solana')), pay_usdc real, pay_ref text unique, cancel_reason text,
+  pay_method text check(pay_method in ('bank','solana')), pay_usdc double precision, pay_ref text unique, cancel_reason text,
   refund_due integer not null default 0, refunded_at text);
 create index if not exists orders_owner on orders(owner_id);
 create index if not exists orders_status on orders(status, date);
@@ -49,5 +55,16 @@ create index if not exists phones_user on phones(user_id);
 create table if not exists alerts(
   user_id text not null references users(id), order_id text not null references orders(id), km integer not null,
   created_at text not null, seen_at text, primary key(user_id, order_id));
+create table if not exists tickets(
+  id text primary key, number integer not null unique, user_id text not null references users(id), order_id text references orders(id),
+  topic text not null, status text not null check(status in ('open','closed')), created_at text not null, updated_at text not null,
+  -- Who still has something to read.
+  for_user integer not null default 0, for_team integer not null default 1);
+create index if not exists tickets_user on tickets(user_id);
+create index if not exists tickets_status on tickets(status, updated_at);
+create table if not exists messages(
+  id text primary key, ticket_id text not null references tickets(id), user_id text not null references users(id),
+  from_team integer not null, body text not null, created_at text not null);
+create index if not exists messages_ticket on messages(ticket_id, created_at);
 create table if not exists audit(id integer primary key autoincrement, at text not null, actor text not null, action text not null, target text not null);
 `;

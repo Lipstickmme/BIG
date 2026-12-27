@@ -121,7 +121,7 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
     const inset = Math.min(1.1, s.bannerW * 0.16);
     banners.push({
       role: 'banner', hold: raised ? 'raised' : 'low', size: [s.bannerW, s.bannerH], w: s.bannerW + 1.6, tall: raised ? 7 + s.bannerH : 5.8,
-      members: Array.from({ length: holders }, (_, i) => ({ sprite: ROLE_SPRITES.banner[(i + b) % 2], flip: i % 4 > 1, dx: -s.bannerW / 2 + inset + ((s.bannerW - 2 * inset) * i) / (holders - 1) })),
+      members: Array.from({ length: holders }, (_, i) => ({ sprite: ROLE_SPRITES.banner[(i + b) % 2], flip: i % 4 > 1, dx: -s.bannerW / 2 + inset + ((s.bannerW - 2 * inset) * i) / Math.max(1, holders - 1) + (holders === 1 ? s.bannerW / 2 - inset : 0) })),
     });
   }
   const flagW = FLAG_SIZES[s.flagSize].w;

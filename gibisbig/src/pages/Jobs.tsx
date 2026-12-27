@@ -43,6 +43,7 @@ export function Jobs() {
       <section className="jobs-list">
         <h1>Jobs near you</h1>
         <Alerts onOpen={(id) => { const j = jobs?.find((x) => x.id === id); if (j) setOpen(j); }} />
+        <Pass />
         <div className="jobs-tools">
           <button className="btn small" onClick={locate}><Icon name="pin" size={22} />Use my location</button>
           <label className="sr" htmlFor="j-role">Type of work</label>
@@ -115,6 +116,28 @@ function Alerts({ onOpen }: { onOpen: (id: string) => void }) {
         <div className="btns stack"><button className="btn wide" disabled={busy || !spot} onClick={save}>{busy ? 'Saving…' : 'Save alerts'}</button>
           {user?.alert_km && <button className="text" disabled={busy} onClick={stop}>Turn alerts off</button>}</div>
       </Dialog>}
+    </section>
+  );
+}
+
+/** The paid pass. Everything else about finding work stays free. */
+function Pass() {
+  const app = useApp(); const { user, settings } = app; const [act, busy] = useAction();
+  const [p, setP] = useState<any>(null);
+  useEffect(() => { setP(null); if (user) api('myPass').then((r) => setP(r.pass), () => {}); }, [user?.id]);
+  if (!p && !settings.pass.on) return null;
+  const buy = () => app.signedIn((u) => {
+    if (!u.alert_km) { app.toast('Turn on job alerts first, so we know your area.', true); return; }
+    void act(async () => { const { id } = await api('buyPass'); app.go(`invoice-${id}`); });
+  });
+  return (
+    <section className="alerts pass">
+      <Icon name="clock" size={44} />
+      <div><strong>Next Job Pass{p ? '' : `: ${naira(settings.pass.price)}`}</strong>
+        <small>{!p ? `We book you on the next holding, waving or wearing job near you. Money back if none comes in ${settings.pass.days} days. Joining jobs yourself is always free.`
+          : p.status !== 'funded' ? 'Waiting for your payment.' : p.title ? `You are booked: ${p.title}, ${p.area}, ${niceDate(p.date)}. See it under Me.`
+            : `Active until ${niceDate(p.pass_until)}. ${p.ahead ? `${p.ahead} ${p.ahead === 1 ? 'person is' : 'people are'} ahead of you.` : 'You are first in line.'}`}</small></div>
+      {!p ? <button className="btn small" disabled={busy} onClick={buy}>Get the pass</button> : <a className="btn small ghost" href={p.title ? '#account' : `#invoice-${p.id}`}>Open</a>}
     </section>
   );
 }

@@ -10,8 +10,8 @@ This folder is a separate app. It shares nothing with the betting platform in th
 ```bash
 cd gibisbig
 npm install
-npm run dev          # http://localhost:5173, with a local database file in data/
-npm test             # money, jobs, sign-in and verification rules
+npm run dev          # http://localhost:5173, with a local database in data/
+npm test             # the rules, on a local Postgres. DB=sqlite and TEST_DATABASE_URL=… run them on others
 npm run build:demo   # a preview with sample people and jobs that needs no server
 ```
 
@@ -20,15 +20,18 @@ with that number.
 
 ## Put it online (Vercel)
 
-1. Create a database at [turso.tech](https://turso.tech) and copy its URL and token.
-2. In Vercel, add a **new** project from this repository with **Root Directory** set to `gibisbig`.
-3. Under Settings, Environment Variables, add these and tick Production:
+1. In [Supabase](https://supabase.com/dashboard), make a **new** project for GIBISBIG and keep its database password.
+2. Press **Connect** at the top of the project and copy the **Transaction pooler** address (port 6543). Put the
+   database password in place of `[YOUR-PASSWORD]`. If the password has symbols, make one with only letters and numbers.
+   The app makes its own tables on the first visit, so there is nothing else to set up in Supabase, and it does not use the
+   Supabase API keys. Row level security is on for every table, so those keys cannot read the data either.
+3. In Vercel, add a **new** project from this repository with **Root Directory** set to `gibisbig`. Under Settings,
+   Environment Variables, add these and tick Production:
 
    | Name | Value |
    | --- | --- |
    | `APP_SECRET` | A random text of 32 characters or more, for example from `openssl rand -hex 32`. Never change it later: every code would stop working. |
-   | `TURSO_DATABASE_URL` | The database URL, starting `libsql://` |
-   | `TURSO_AUTH_TOKEN` | The database token |
+   | `DATABASE_URL` | The address from step 2. Not needed if you connected Supabase through Vercel's Storage tab, which adds `POSTGRES_URL` by itself. |
    | `ADMIN_PHONES` | Your phone number, such as `08031234567`. Separate several with commas. |
    | `ADMIN_SETUP_KEY` | A long password only you know. It opens the team account, and lets you back in if you forget your code. |
 
@@ -46,6 +49,7 @@ Prices, pay, fees, bank account, Solana wallet, accepted IDs, election dates and
 | Starting prices and settings, before the team edits them | `shared/config.ts` |
 | Quotes and booking rules, used by both browser and server | `shared/pricing.ts` |
 | Every server operation | `server/app.ts` |
+| Database: Supabase online, a local Postgres in development, SQLite in the preview | `server/postgres.ts`, `server/pglite.ts`, `server/sqlite.ts` |
 | Phone notifications | `server/push.ts`, `src/alerts.ts`, `public/sw.js` |
 | Team desk | `src/pages/Team.tsx`, `src/pages/TeamSettings.tsx` |
 | The simulator | `src/scene.ts` |
@@ -58,6 +62,18 @@ profit. The team makes each bank transfer by hand and records it.
 Job alerts: a worker chooses an area and a distance. When the team confirms a campaign's payment, everyone within that
 distance gets an alert in the app, and on their phone if they allowed notifications. iPhones only allow this after
 GIBISBIG is added to the Home Screen.
+
+Small business package: one 3 × 2 ft banner and one person for three rush hours at one price. The price, hours and what the
+banner costs to make are in the Team desk. It is for Lagos only at first, because delivery elsewhere costs more than it earns.
+
+Next Job Pass: a worker pays to be booked on the next holding, waving or wearing job near them, first come first served.
+Passes can take only part of each job's places, alerts and joining stay free, and a pass that finds nothing in time is
+refunded. **It is off until the team turns it on.** Section 71 of the Nigerian Labour Act requires the Minister's consent to
+run a fee-charging employment agency, and ILO Convention 181, which Nigeria has ratified, says agencies should not charge
+workers. Take legal advice first.
+
+Support: customers and workers write from Help and support, and the team answers in the Team desk. Both sides see new
+messages within seconds while the conversation is open, and by phone notification if they allowed it.
 
 USDC on Solana: the customer pays the wallet set in the Team desk at the naira rate set there, then pastes the
 transaction signature. The team opens it on Solscan to check the amount, coin and wallet before confirming. Central Bank

@@ -1,0 +1,44 @@
+import postgres from 'postgres';
+import { SCHEMA, SCHEMA_VERSION, type Db } from './db.ts';
+
+/** Turns the shared `?` placeholders into Postgres's $1, $2. The app's SQL never has a question mark inside quotes. */
+export const numbered = (sql: string) => { let n = 0; return sql.replace(/\?/g, () => `$${++n}`); };
+
+/**
+ * The same tables for Postgres. Supabase can publish tables in `public` to anyone holding its public key, so every
+ * table is locked with row level security and no policies. The app itself connects as the owner, which is not affected.
+ */
+export const POSTGRES_SCHEMA = `${SCHEMA.replace('integer primary key autoincrement', 'bigint generated always as identity primary key')}
+${[...SCHEMA.matchAll(/create table if not exists (\w+)/g)].map(([, t]) => `alter table ${t} enable row level security;`).join('\n')}
+do $$ declare r text; t text; begin
+  foreach r in array array['anon','authenticated'] loop
+    if exists(select 1 from pg_roles where rolname = r) then
+      foreach t in array array[${[...SCHEMA.matchAll(/create table if not exists (\w+)/g)].map(([, t]) => `'${t}'`).join(',')}] loop
+        execute format('revoke all on table %I from %I', t, r);
+      end loop;
+    end if;
+  end loop;
+end $$;
+insert into settings(key,value) values('schema','${SCHEMA_VERSION}') on conflict(key) do update set value=excluded.value;`;
+
+const number = { from: [20, 1700], to: 1700, serialize: String, parse: Number };
+
+export async function openPostgres(address: string): Promise<Db> {
+  const url = new URL(address);
+  const local = ['localhost', '127.0.0.1'].includes(url.hostname);
+  // Extras such as ?sslmode or ?supa are for other tools. This driver would pass them on to the database.
+  url.search = '';
+  const sql = postgres(url.href, {
+    // Supabase's transaction pooler does not keep prepared statements between queries.
+    prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10, ssl: local ? false : 'require', types: { number }, onnotice: () => {},
+  });
+  const ready = await sql.unsafe(`select to_regclass('public.settings') is not null as there`);
+  const version = ready[0].there ? (await sql.unsafe(`select value from settings where key='schema'`))[0]?.value : null;
+  // The lock keeps two servers that start together from creating the tables twice.
+  if (version !== SCHEMA_VERSION) await sql.begin(async (t) => { await t.unsafe('select pg_advisory_xact_lock(4102027)'); await t.unsafe(POSTGRES_SCHEMA); });
+  return {
+    all: async (q, args = []) => (await sql.unsafe(numbered(q), args as any[])).map((r) => ({ ...r })),
+    run: async (q, args = []) => (await sql.unsafe(numbered(q), args as any[])).count,
+    batch: async (stmts) => void (await sql.begin(async (t) => { for (const [q, args] of stmts) await t.unsafe(numbered(q), args as any[]); })),
+  };
+}

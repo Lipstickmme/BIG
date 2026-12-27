@@ -1,7 +1,6 @@
 /** Preview build only: runs the real server code against an in-page SQLite database, with sample people and jobs. */
-import initSqlJs from 'sql.js/dist/sql-asm.js';
 import { dispatch, type Ctx } from '../server/app.ts';
-import { SCHEMA, type Db } from '../server/db.ts';
+import { openSqlite } from '../server/sqlite.ts';
 import type { CampaignSpec } from '../shared/pricing.ts';
 import { snapshot, type Design, type Place } from './scene.ts';
 
@@ -24,21 +23,12 @@ const store = async (mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
     open.onsuccess = () => { const r = run(open.result.transaction('db', mode).objectStore('db')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); };
   } catch { ok(null); }
 });
-const SAVE = 'v2';
+const SAVE = 'v3';
 
 async function open(): Promise<Ctx> {
-  const SQL = await initSqlJs();
   const saved = await store('readonly', (s) => s.get(SAVE));
-  const raw = new SQL.Database(saved ?? undefined);
-  raw.exec(SCHEMA);
   let timer = 0;
-  const changed = () => { clearTimeout(timer); timer = window.setTimeout(() => void store('readwrite', (s) => s.put(raw.export(), SAVE)), 400); };
-  const run = (sql: string, args: unknown[] = []) => { raw.run(sql, args as any); return raw.getRowsModified(); };
-  const db: Db = {
-    async all(sql, args = []) { const st = raw.prepare(sql); try { st.bind(args as any); const out = []; while (st.step()) out.push(st.getAsObject()); return out; } finally { st.free(); } },
-    async run(sql, args) { const n = run(sql, args); changed(); return n; },
-    async batch(list) { raw.exec('begin'); try { for (const [sql, args] of list) run(sql, args); raw.exec('commit'); } catch (e) { raw.exec('rollback'); throw e; } changed(); },
-  };
+  const db = await openSqlite(saved, (dump) => { clearTimeout(timer); timer = window.setTimeout(() => void store('readwrite', (s) => s.put(dump(), SAVE)), 400); });
   const c: Ctx = { db, secret: 'demo-only', adminPhones: ['+2348030000009'], adminKey: 'demo', demo: true };
   if (!saved) await seed(c);
   else try { token = localStorage.getItem(TOKEN); } catch { /* start signed out */ }
@@ -53,7 +43,7 @@ async function seed(c: Ctx) {
   };
   const [hirer, worker, team] = [as({ t: null }), as({ t: null }), as({ t: null })];
   for (const [i, call] of [hirer, worker, team].entries()) await call('signUp', { phone: DEMO_PEOPLE[i].phone, name: DEMO_PEOPLE[i].name, pin: PIN, adult: true, adminKey: 'demo' });
-  await team('adminSaveSettings', { settings: { bank: { bankName: 'Sample Bank', accountName: 'GIBISBIG (SAMPLE)', accountNumber: '0000000000' } } });
+  await team('adminSaveSettings', { settings: { bank: { bankName: 'Sample Bank', accountName: 'GIBISBIG (SAMPLE)', accountNumber: '0000000000' }, pass: { on: true } } });
   await worker('saveAlerts', { km: 25, area: 'Ikeja', lat: 6.6, lng: 3.35 });
   const day = (n: number) => new Date(Date.now() + 3600_000 + n * 86400_000).toISOString().slice(0, 10);
   const base: CampaignSpec = {

@@ -2,6 +2,8 @@ import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, MAX_PEOPLE, POSTER_SIZES, S
 import type { CampaignKind, Election, PosterSize, Settings, Sold } from './config.ts';
 
 export interface CampaignSpec {
+  /** Set for the fixed-price small business package. */
+  pack?: 'small';
   title: string;
   kind: CampaignKind;
   election?: Election;
@@ -47,12 +49,15 @@ export interface Quote {
   logistics: number;
   total: number;
   profit: number;
+  /** Profit apart from the service fee, which depends on who turns up. */
+  margin: number;
   referral: number;
 }
 
 /** Up to 4.5 ft a banner is gripped by its top edge; anything taller goes up on poles. */
 export const isRaised = (h: number) => h > 4.5;
-export const holdersFor = (w: number, h: number) => Math.max(2, Math.ceil(w / (isRaised(h) ? 4 : 5)));
+/** One person can stretch a banner up to 3 ft wide. */
+export const holdersFor = (w: number, h: number) => (w <= 3 && !isRaised(h) ? 1 : Math.max(2, Math.ceil(w / (isRaised(h) ? 4 : 5))));
 
 export function rolesFor(s: CampaignSpec): Record<Role, number> {
   const banner = s.banners * holdersFor(s.bannerW, s.bannerH);
@@ -71,10 +76,10 @@ export const posterPrice = (size: PosterSize, set: Settings) => set.prices[`post
 function finish(lines: Line[], roles: Quote['roles'], set: Settings): Quote {
   const sum = (g: Line['group']) => lines.filter((l) => l.group === g).reduce((a, l) => a + l.amount, 0);
   const [print, labour, fee, logistics] = [sum('print'), sum('people'), sum('fee'), sum('area')];
-  const profit = Math.round(fee + (print * (100 - set.printCostPercent)) / 100);
+  const margin = Math.round((print * (100 - set.printCostPercent)) / 100), profit = fee + margin;
   return {
     lines, roles, people: roles.reduce((a, r) => a + r.count, 0), print, labour, fee, logistics,
-    total: print + labour + fee + logistics, profit,
+    total: print + labour + fee + logistics, profit, margin,
     referral: Math.floor((profit * set.referralPercent) / 100),
   };
 }
@@ -84,7 +89,31 @@ const area = (state: string, set: Settings): Line => {
   return { label: `Delivery and coordination, ${state}`, qty: 1, unit: amount, amount, group: 'area' };
 };
 
+export const RUSH_HOURS = { '07:00': 'Morning rush', '16:00': 'Evening rush' } as const;
+/** Fills in everything the small business package fixes, whatever was sent. */
+export const smallPackage = (s: CampaignSpec, set: Settings): CampaignSpec => ({
+  ...s, pack: 'small', people: 1, banners: 1, bannerW: 3, bannerH: 2, flags: 0, flagSize: 'small', posters: 0, posterSize: 'A2', dancers: 0, talkers: 0, mascots: 0,
+  shirts: false, caps: false, bandanas: false, flyerPacks: 0, hours: set.small.hours, start: Object.hasOwn(RUSH_HOURS, s.start) ? s.start : '07:00',
+});
+function quoteSmall(s: CampaignSpec, set: Settings): Quote {
+  const { price, hours, printCost } = set.small, labour = set.rates.hold * hours, logistics = s.state && s.state !== 'Lagos' ? set.logistics.other : set.logistics.lagos;
+  // One price for everything, so the costs come out of it instead of being added to it. This can be a loss.
+  const margin = price - labour - printCost - logistics;
+  return {
+    lines: [{ label: `Small business package: 3 × 2 ft banner and one person for ${hours} hours`, qty: 1, unit: price, amount: price, group: 'area' }],
+    roles: [{ role: 'banner', count: 1, rate: set.rates.hold }], people: 1, print: 0, labour, fee: 0, logistics, total: price, profit: margin, margin,
+    referral: Math.max(0, Math.floor((margin * set.referralPercent) / 100)),
+  };
+}
+export function passQuote({ pass }: Settings): Quote {
+  return {
+    lines: [{ label: `Next Job Pass, ${pass.days} days`, qty: 1, unit: pass.price, amount: pass.price, group: 'area' }],
+    roles: [], people: 0, print: 0, labour: 0, fee: 0, logistics: 0, total: pass.price, profit: pass.price, margin: pass.price, referral: 0,
+  };
+}
+
 export function quoteCampaign(s: CampaignSpec, set: Settings): Quote {
+  if (s.pack === 'small') return quoteSmall(s, set);
   const lines: Line[] = [];
   const add = (group: Line['group'], label: string, qty: number, unit: number) => {
     if (qty > 0) lines.push({ label, qty, unit, amount: qty * unit, group });
@@ -147,12 +176,16 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   if (!int(s.bannerW, 3, 60) || !int(s.bannerH, 2, 20)) return 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.';
   const people = peopleFor(s);
   if (people < 1) return 'Add at least one person to your campaign.';
+  if (s.pack === 'small') {
+    if (!set.small.on) return 'The small business package is not on sale right now.';
+    if (set.small.lagosOnly && s.state && s.state !== 'Lagos') return 'The small business package is for Lagos only for now. Pick an area in Lagos.';
+  }
   const uses: [Sold, unknown][] = [['banner', s.banners], [s.flagSize === 'big' ? 'flagBig' : 'flagSmall', s.flags], ['poster', s.posters], ['mascot', s.mascots], ['shirt', s.shirts], ['cap', s.caps], ['bandana', s.bandanas], ['flyer', s.flyerPacks]];
-  const gone = uses.find(([k, n]) => n && !set.sell[k]);
+  const gone = !s.pack && uses.find(([k, n]) => n && !set.sell[k]);
   if (gone) return `${SOLD_LABEL[gone[0]]} are not available right now. Remove them to continue.`;
   const { minHours, maxHours, maxPeople } = set.limits;
   if (people > maxPeople) return `One campaign can have up to ${maxPeople} people. Contact us for more.`;
-  if (!int(s.hours, minHours, maxHours)) return `Campaigns run for ${minHours} to ${maxHours} hours.`;
+  if (!s.pack && !int(s.hours, minHours, maxHours)) return `Campaigns run for ${minHours} to ${maxHours} hours.`;
   if (!s.state || !s.area || typeof s.lat !== 'number' || typeof s.lng !== 'number') return 'Pick your campaign area on the map.';
   if (typeof s.meeting !== 'string' || s.meeting.length > 200) return 'Keep the meeting point under 200 letters.';
   if (!isDate(s.date) || s.date <= today) return 'Choose a date from tomorrow onwards.';

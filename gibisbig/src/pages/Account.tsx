@@ -43,6 +43,7 @@ export function Account() {
       <h2>Get paid</h2>
       <div className="paid"><Verify /><Bank /></div>
 
+      <p className="spaced"><a className="btn ghost" href="#support">Help and support</a></p>
       <ChangeCode />
     </main>
   );
