@@ -125,3 +125,11 @@ Profit is the service fee on people who worked, plus the print price less its co
 
 Map boundaries: [geoBoundaries](https://www.geoboundaries.org) (CC BY 4.0). Street map: OpenStreetMap contributors.
 People and street pictures were generated with Higgsfield and show nobody real.
+
+## Keeping it fast
+
+- Phones load the small pictures in `public/art/s/`. After adding or changing a picture in `public/art/`, run
+  `python3 scripts/small-art.py` (needs Pillow). Without it, phones will not find a new picture.
+- Browsers keep pictures for a week. To replace one sooner, save it under a new name.
+- `vercel.json` runs the server in Dublin (`dub1`), beside the Supabase database in eu-west-1. If the database moves, move this too.
+- The help tips are in `src/Guide.tsx`. Each one points at a CSS selector, and is left out when nothing matches it.

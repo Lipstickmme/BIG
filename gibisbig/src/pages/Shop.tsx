@@ -1,14 +1,13 @@
 import { VEHICLE_NOTE } from '../../shared/config.ts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PosterSize } from '../../shared/config.ts';
 import { cartLine, naira, quoteCart, type CartItem, type Product } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
-import { loadAreas } from '../AreaMap.tsx';
+import { loadAreas } from '../areas.ts';
+import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { loadImage, paintDesign, type Design, vehicle } from '../scene.ts';
-import { Chips, readPicture, shortState, Stepper, stored, useAction, useApp } from '../ui.tsx';
-import { DEFAULT_DESIGN, PALETTE } from './Studio.tsx';
+import { Chips, readPicture, shortState, Stepper, stored, useAction, useApp, useNear } from '../ui.tsx';
 
-const art = (n: string) => `${import.meta.env.BASE_URL}art/${n}.webp`;
 /** Photo, whether the fabric takes the background colour, and where the print sits: x, y, width, height out of 800. */
 const MOCK: Partial<Record<Product, { photo: string; mask?: string; panel: boolean; box: [number, number, number, number]; turn?: number }>> = {
   shirt: { photo: 'p_shirt', mask: 'p_shirt_mask', panel: false, box: [272, 250, 256, 210] }, bandana: { photo: 'p_bandana', panel: true, box: [86, 88, 628, 628] },
@@ -22,8 +21,9 @@ const DYE: Partial<Record<Product, [number, number, number, number]>> = { polo: 
 const BACK: Partial<Record<Product, string>> = { cap: '#6b3df5', flagSmall: '#00b8a9', flagBig: '#1769ff', poster: '#ffc800', banner: '#ff6a00', polo: '#ffc800', hoodie: '#00b8a9', tote: '#ff86b3', apron: '#6b3df5', fan: '#ff6a00', umbrella: '#1769ff', bottle: '#ffc800', stickers: '#00b8a9', wristbands: '#ff86b3', rollup: '#eadfd5', car: '#ffc800', supercar: '#00b8a9', truck: '#ff86b3', bus: '#6b3df5' };
 
 function Mock({ product, design, w = 6, h = 3 }: { product: Product; design: Design; w?: number; h?: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const [ref, near] = useNear<HTMLCanvasElement>();
   useEffect(() => {
+    if (!near) return;
     let live = true;
     const run = async () => {
       await document.fonts.load('20px "Bagel Fat One"').catch(() => {});
@@ -111,7 +111,7 @@ function Mock({ product, design, w = 6, h = 3 }: { product: Product; design: Des
     };
     void run().catch(() => {});
     return () => { live = false; };
-  }, [product, design, w, h]);
+  }, [product, design, w, h, near]);
   return <canvas ref={ref} width={800} height={800} role="img" aria-label={`${NAMES[product]} with your design`} />;
 }
 
@@ -121,7 +121,8 @@ export function Shop() {
   const [qty, setQty] = useState<Partial<Record<Product, number>>>({});
   const [poster, setPoster] = useState<PosterSize>('A2'), [w, setW] = useState(6), [h, setH] = useState(3);
   const [state, setState] = useState('Lagos'), [address, setAddress] = useState(''), [states, setStates] = useState<string[]>(['Lagos']);
-  useEffect(() => { loadAreas().then((l) => setStates([...new Set(l.map((f) => f.properties.s))].sort()), () => {}); }, []);
+  const [basket, near] = useNear<HTMLElement>();
+  useEffect(() => { if (near) loadAreas().then((l) => setStates([...new Set(l.map((f) => f.properties.s))].sort()), () => {}); }, [near]);
   const [group, setGroup] = useState('Wear');
   const onSale = (Object.keys(NAMES) as Product[]).filter((p) => settings.sell[p]);
   const extra = (p: Product) => (p === 'poster' ? { posterSize: poster } : p === 'banner' ? { w, h } : {});
@@ -153,7 +154,7 @@ export function Shop() {
           <Stepper label={`${NAMES[p]} quantity`} value={qty[p] ?? 0} max={5000} onChange={(n) => setQty({ ...qty, [p]: n })} />
         </li>
       ))}</ul>
-      <section className="basket">
+      <section className="basket" ref={basket}>
         <h2>Your order</h2>
         {!items.length ? <p className="empty">Nothing here yet. Tap + on a print to add it.</p> : <>
           <table className="bill"><tbody>{quote.lines.map((l) => <tr key={l.label}><td>{l.label}{l.group === 'print' && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}<tr className="total"><td>Total</td><td>{naira(quote.total)}</td></tr></tbody></table>

@@ -1,22 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, DEMO, type Boot, type User } from './api.ts';
 import { Icon, Logo, type IconName } from './icons.tsx';
-import { AppContext, whatsapp, type AppState } from './ui.tsx';
+import { Guide, hasGuide } from './Guide.tsx';
+import { AppContext, startFresh, stored, whatsapp, type AppState } from './ui.tsx';
 import { StopEmails } from './Emails.tsx';
-import { TAGLINE } from '../shared/config.ts';
+import { DEFAULT_SETTINGS, TAGLINE, withDefaults, type Settings } from '../shared/config.ts';
 import { SignIn } from './SignIn.tsx';
-import { Account } from './pages/Account.tsx';
+import { loadMap } from './AreaMap.tsx';
 import { Home } from './pages/Home.tsx';
-import { Invoice } from './pages/Invoice.tsx';
-import { Jobs } from './pages/Jobs.tsx';
 import { Packages } from './pages/Packages.tsx';
-import { Partner } from './pages/Partner.tsx';
-import { Rules } from './pages/Rules.tsx';
-import { Shop } from './pages/Shop.tsx';
-import { Small } from './pages/Small.tsx';
-import { Support } from './pages/Support.tsx';
-import { Studio } from './pages/Studio.tsx';
-import { Team } from './pages/Team.tsx';
+
+// Home and packages come with the app. Every other page is fetched when it is opened, or while the phone is idle.
+const loadStudio = () => import('./pages/Studio.tsx'), loadAccount = () => import('./pages/Account.tsx'), loadJobs = () => import('./pages/Jobs.tsx');
+const Studio = lazy(() => loadStudio().then((m) => ({ default: m.Studio }))), Account = lazy(() => loadAccount().then((m) => ({ default: m.Account }))), Jobs = lazy(() => loadJobs().then((m) => ({ default: m.Jobs })));
+const Invoice = lazy(() => import('./pages/Invoice.tsx').then((m) => ({ default: m.Invoice }))), Partner = lazy(() => import('./pages/Partner.tsx').then((m) => ({ default: m.Partner }))), Rules = lazy(() => import('./pages/Rules.tsx').then((m) => ({ default: m.Rules })));
+const Shop = lazy(() => import('./pages/Shop.tsx').then((m) => ({ default: m.Shop }))), Small = lazy(() => import('./pages/Small.tsx').then((m) => ({ default: m.Small }))), Support = lazy(() => import('./pages/Support.tsx').then((m) => ({ default: m.Support }))), Team = lazy(() => import('./pages/Team.tsx').then((m) => ({ default: m.Team })));
+/** Pages that show the same thing to everyone, so they can open on the prices seen last time while the new ones arrive. */
+const OPEN = ['packages', 'studio', 'small', 'shop', 'rules'];
+const lagosDay = () => new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
+/** The prices from the last visit. They are only for show: the server always works out the bill itself. */
+const lastSettings = () => { const s = DEMO ? null : stored.get<{ settings?: Settings }>('gibisbig-last', {}).settings; return s ? withDefaults(s) : null; };
 
 const NAV: [string, string, IconName][] = [['packages', 'Create', 'megaphone'], ['jobs', 'Jobs', 'pin'], ['shop', 'Prints', 'shirt'], ['partner', 'Partner', 'link'], ['account', 'Me', 'user']];
 /** The team signs in at /team, which nothing on the public site links to. The preview has no server paths, so it keeps #team. */
@@ -37,10 +40,23 @@ export function App() {
   const [asking, setAsking] = useState(false);
   const [news, setNews] = useState({ jobs: 0, support: 0, team: 0 });
   const next = useRef<((u: User) => void) | null>(null);
+  const [last] = useState(lastSettings), [guide, setGuide] = useState(false);
+  const loading = useRef<Promise<Boot> | null>(null);
 
-  const load = useCallback(() => { setError(''); api<Boot>('boot').then(setBoot, (e) => setError(e.message)); }, []);
+  const load = useCallback(() => {
+    setError('');
+    const p = loading.current = api<Boot>('boot').then((b) => {
+      stored.set('gibisbig-last', { settings: b.settings });
+      // Same prices as last time: keep the same object, so nothing on the page is drawn twice.
+      const settings = last && JSON.stringify(withDefaults(b.settings)) === JSON.stringify(last) ? last : b.settings, fresh = { ...b, settings };
+      setBoot(fresh);
+      return fresh;
+    });
+    p.catch((e) => { loading.current = null; setError(e.message); if (last) setNote({ text: e.message, bad: true, id: Math.random() }); });
+    return p;
+  }, []);
   useEffect(() => {
-    load();
+    void load().catch(() => {});
     try { const ref = new URLSearchParams(location.search).get('ref'); if (ref) localStorage.setItem('gibisbig-ref', ref); } catch { /* storage is optional */ }
     const f = () => { setPage(here()); scrollTo(0, 0); };
     addEventListener('hashchange', f); addEventListener('popstate', f);
@@ -59,20 +75,30 @@ export function App() {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); removeEventListener('gibisbig-read', look); };
   }, [me, page]);
 
-  const app = useMemo<AppState | null>(() => boot && {
-    ...boot,
+  useEffect(() => {
+    if (!boot) return;
+    const t = setTimeout(() => { for (const f of [loadStudio, loadMap, loadJobs, loadAccount]) void f().catch(() => {}); }, 4000);
+    return () => clearTimeout(t);
+  }, [!boot]);
+
+  const app = useMemo<AppState>(() => ({
+    ...(boot ?? { settings: last ?? DEFAULT_SETTINGS, user: null, today: lagosDay(), demo: DEMO, emails: 'off' }),
+    ready: !!(boot || last),
     setUser: (user) => setBoot((b) => b && { ...b, user }),
     setSettings: (settings) => setBoot((b) => b && { ...b, settings }),
-    signedIn: (then) => { if (boot.user) then(boot.user); else { next.current = then; setAsking(true); } },
+    signedIn: (then) => {
+      const go = (u: User | null) => { if (u) then(u); else { next.current = then; setAsking(true); } };
+      if (boot) go(boot.user); else (loading.current ?? load()).then((b) => go(b.user), (e) => setNote({ text: e.message, bad: true, id: Math.random() }));
+    },
     toast: (text, bad) => setNote({ text, bad, id: Math.random() }),
     go: (p) => { if (p === 'team' && !DEMO) { history.pushState(null, '', '/team'); setPage('team'); scrollTo(0, 0); } else location.hash = p; },
-  }, [boot]);
+  }), [boot]);
 
-  if (!app) return (
+  const wait = (
     <main className="wait">
       <Logo size={72} />
-      <p>{error || TAGLINE}</p>
-      {error && <button className="btn" onClick={load}>Try again</button>}
+      {error ? <p>{error}</p> : <p className="loading" role="status"><span className="sr">Loading</span></p>}
+      {error && <button className="btn" onClick={() => void load().catch(() => {})}>Try again</button>}
     </main>
   );
   const wa = whatsapp(app.settings.company.whatsapp);
@@ -80,6 +106,8 @@ export function App() {
   const view: Record<string, React.ReactNode> = {
     studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, small: <Small />, support: <Support id={id} />, stop: <StopEmails key={id} link={id} />, invoice: <Invoice key={id} id={id} />,
   };
+  // Home shows its top half without waiting for anything.
+  const can = !view[name] || (OPEN.includes(name) ? app.ready : !!boot);
   return (
     <AppContext.Provider value={app}>
       {DEMO && <DemoBar app={app} />}
@@ -88,10 +116,12 @@ export function App() {
         <nav aria-label="Main">
           {NAV.map(([p, label, icon]) => <a key={p} href={`#${p}`} aria-current={name === p || (p === 'packages' && ['studio', 'small'].includes(name)) ? 'page' : undefined}><Icon name={icon} size={26} /><span>{label}</span>{p === 'jobs' && news.jobs > 0 && <b className="badge" aria-label={`${news.jobs} new near you`}>{news.jobs}</b>}{p === 'account' && news.support + news.team > 0 && <b className="badge" aria-label={news.team ? 'Messages waiting' : 'New reply from support'}>{news.support + news.team}</b>}</a>)}
         </nav>
-        {!app.user ? <button className="btn small" onClick={() => app.signedIn(() => {})}>Sign up</button> : ['studio', 'small'].includes(name) ? <span /> : <a className="btn small" href="#packages">Build a campaign</a>}
+        <button className="help" aria-label="Show me how this page works" hidden={!!view[name] && !hasGuide(name)} onClick={() => setGuide(true)}>?</button>
+        {!app.user && !boot && !error ? <span className="sign-wait" /> : !app.user ? <button className="btn small" onClick={() => app.signedIn(() => {})}>Sign up</button> : ['studio', 'small'].includes(name) ? <span /> : <a className="btn small" href="#studio" onClick={startFresh}>Build a campaign</a>}
       </header>
       {app.settings.notice && <p className="notice">{app.settings.notice}</p>}
-      {view[name] ?? <Home />}
+      {can ? <Suspense fallback={wait}>{view[name] ?? <Home wait={wait} />}</Suspense> : wait}
+      <Guide key={name} page={view[name] ? name : 'home'} ready={can && app.ready} busy={asking} open={guide} onOpen={setGuide} />
       {!['studio', 'small'].includes(name) && <footer className="foot">
         <p className="logo"><Logo size={36} colour="#ff6a00" />GIBISBIG</p>
         <p className="tagline">{TAGLINE}</p>

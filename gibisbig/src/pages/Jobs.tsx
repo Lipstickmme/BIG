@@ -3,10 +3,10 @@ import { ALERT_KM, kmBetween } from '../../shared/geo.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
 import { canPush, iphoneTab, turnOffPush, turnOnPush } from '../alerts.ts';
 import { api } from '../api.ts';
-import { AreaMap, type Area, type Pin } from '../AreaMap.tsx';
+import { AreaMap, AreaSelect, type Pin } from '../AreaMap.tsx';
+import type { Area } from '../areas.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
-import { AreaSelect } from './Studio.tsx';
 
 interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; roles: { role: Role; pay: number; open: number }[] }
 export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt' };

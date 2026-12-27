@@ -2,22 +2,22 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { TAGLINE } from '../../shared/config.ts';
 import { naira } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
+import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import type { Design, SceneSpec } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { niceDate, Photo, Stars, stored, useApp } from '../ui.tsx';
+import { niceDate, Photo, Stars, startFresh, stored, useApp } from '../ui.tsx';
 import { PackageCards } from './Packages.tsx';
-import { DEFAULT_DESIGN, PALETTE } from './Studio.tsx';
 
 const CREW: SceneSpec = { people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 4, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 2, talkers: 0, mascots: 1, shirts: true, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
-const art = (n: string) => `${import.meta.env.BASE_URL}art/${n}.webp`;
 
-export function Home() {
-  const { settings, go } = useApp();
+/** The top of the page needs no prices, so it shows at once. `wait` stands in for the rest until they arrive. */
+export function Home({ wait }: { wait: React.ReactNode }) {
+  const { settings, go, ready } = useApp();
   const [look, setLook] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
   const name = useDeferredValue(look.name);
   const design = useMemo(() => ({ ...look, name: name || 'Your name here', line: look.line || 'Big on every street' }), [look, name]);
-  const start = () => { stored.set('gibisbig-design', look); go('packages'); };
+  const start = () => { stored.set('gibisbig-design', look); startFresh(); go('studio'); };
   const p = settings.prices, r = settings.rates, x = settings.extras, sell = settings.sell;
   const buy: [IconName, string, string][] = [
     ['shirt', 'Wear your shirt', `Shirts ${naira(p.shirt)}`], ['flag', 'Wave your flag', `Flags from ${naira(p.flagSmall)}`], ['poster', 'Hold your poster', `Posters from ${naira(p.posterA2)}`],
@@ -34,11 +34,12 @@ export function Home() {
           <p>Hire verified people to hold it, wave it, wear it and dance for it. Type your name and watch.</p>
           <label className="sr" htmlFor="hero-name">Your business or campaign name</label>
           <div className="hero-row"><input id="hero-name" maxLength={60} placeholder="Type your business name" value={look.name} onChange={(e) => setLook({ ...look, name: e.target.value })} /><button className="btn">Build it</button></div>
-          <div className="swatches" role="group" aria-label="Colours">{PALETTE.slice(0, 8).map(([bg, ink]) => <button type="button" key={bg} aria-label={`Use ${bg}`} aria-pressed={look.bg === bg} style={{ background: bg, color: ink }} onClick={() => setLook({ ...look, bg, ink })}>A</button>)}</div>
+          <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>{PALETTE.slice(0, 8).map(([bg, ink]) => <button type="button" key={bg} aria-label={`Use ${bg}`} aria-pressed={look.bg === bg} style={{ background: bg, color: ink }} onClick={() => setLook({ ...look, bg, ink })}>A</button>)}</div>
         </form>
       </section>
 
-      <section className="band">
+      {!ready ? wait : <>
+      <section className="band packs-band">
         <h2>Start small. Add as you like.</h2>
         <PackageCards swipe />
         <p><a href="#packages">Compare all packages, or build your own</a></p>
@@ -87,6 +88,7 @@ export function Home() {
         <p>Know a business, a church or a candidate? Share your link. Each time someone you brought completes a campaign, {settings.referralPercent}% of the profit we make on it goes to you.</p>
         <a className="btn dark" href="#partner">Become a partner</a>
       </section>
+      </>}
     </main>
   );
 }

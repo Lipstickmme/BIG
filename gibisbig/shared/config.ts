@@ -199,3 +199,10 @@ export const SOLD_LABEL: Record<Sold, string> = {
   polo: 'Polo shirts', hoodie: 'Hoodies', tote: 'Tote bags', apron: 'Aprons', fan: 'Hand fans', umbrella: 'Umbrellas', bottle: 'Water bottles', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stands',
   food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations',
 };
+
+/** Saved settings on top of the starting ones, so a setting added later is never missing. */
+export function withDefaults(saved: any): Settings {
+  const out: any = structuredClone(DEFAULT_SETTINGS);
+  for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...saved[k] } : saved[k];
+  return out;
+}

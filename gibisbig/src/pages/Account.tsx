@@ -6,7 +6,7 @@ import { api, DEMO } from '../api.ts';
 import { EmailCard } from '../Emails.tsx';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
-import { niceDate, readPicture, shortState, useAction, useApp } from '../ui.tsx';
+import { niceDate, readPicture, shortState, startFresh, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 
 const WORK: Record<string, string> = { taken: 'You are booked', checked_in: 'Checked in', approved: 'Done, payment coming', no_show: 'Marked absent', paid: 'Paid' };
@@ -38,7 +38,7 @@ export function Account() {
       ))}</ul>
 
       <h2>My campaigns and orders</h2>
-      {orders && !orders.length && <p className="empty">Nothing yet. <a href="#studio">Build a campaign</a> and see how it looks.</p>}
+      {orders && !orders.length && <p className="empty">Nothing yet. <a href="#studio" onClick={startFresh}>Build a campaign</a> and see how it looks.</p>}
       <ul className="rows">{orders?.map((o) => (
         <li key={o.id}>{o.thumb && <img src={o.thumb} alt="" />}<div><strong>{o.title}</strong><span>GB-{o.number} · {naira(o.total)}</span>{o.type === 'campaign' && <span>{niceDate(o.date)} · {o.filled} of {o.slots} joined</span>}<em>{STATUS[o.status]}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
       ))}</ul>

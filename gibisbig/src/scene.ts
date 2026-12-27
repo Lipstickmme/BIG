@@ -4,6 +4,7 @@
  * tinted with the user's own design; the photo's folds and shadows show through (multiply blending).
  */
 import { FLAG_SIZES, POSTER_SIZES } from '../shared/config.ts';
+import { art as artUrl } from './design.ts';
 import { holdersFor, isRaised, rolesFor, type CampaignSpec, type Role } from '../shared/pricing.ts';
 
 export type ArtSlot = 'all' | 'banner' | 'flag' | 'poster' | 'shirt';
@@ -54,11 +55,12 @@ const VEHICLES: Record<Vehicle, { box: [number, number, number, number]; wheels:
 };
 /** A plain white vehicle in the customer's colours, with their name on its side. */
 export async function vehicle(kind: Vehicle, design: Design, picture: HTMLImageElement | null) {
-  const im = await art(`x_${kind}`), { box, wheels, panel } = VEHICLES[kind], c = canvas(im.width, im.height), g = c.getContext('2d')!;
-  g.drawImage(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = design.bg; g.fillRect(0, 0, c.width, c.height);
+  const im = await art(`x_${kind}`), { box, wheels, panel } = VEHICLES[kind], c = canvas(1000, (1000 * im.height) / im.width), g = c.getContext('2d')!;
+  const photo = () => g.drawImage(im, 0, 0, c.width, c.height);
+  photo(); g.globalCompositeOperation = 'multiply'; g.fillStyle = design.bg; g.fillRect(0, 0, c.width, c.height);
   g.globalCompositeOperation = 'source-over'; g.drawImage(paintDesign(design, picture, box[2] * 1.5, box[3] * 1.5, panel ? 'panel' : 'shirt'), ...box);
-  for (const [x, y, r] of wheels) { g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); g.drawImage(im, 0, 0); g.restore(); }
-  g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
+  for (const [x, y, r] of wheels) { g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip(); photo(); g.restore(); }
+  g.globalCompositeOperation = 'destination-in'; photo();
   return c;
 }
 const ARCH = { tall: 9.6, room: 1.4 };
@@ -67,7 +69,6 @@ const MAX_DRAWN = 90;
 const FLAG_FRAMES = 36, FLAG_PAD = 0.1;
 
 const images = new Map<string, Promise<HTMLImageElement>>();
-const base = import.meta.env.BASE_URL;
 export function loadImage(src: string) {
   let p = images.get(src);
   if (!p) {
@@ -77,7 +78,7 @@ export function loadImage(src: string) {
   }
   return p;
 }
-const art = (n: string) => loadImage(`${base}art/${n}.webp`);
+const art = (n: string) => loadImage(artUrl(n));
 const canvas = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const luma = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
 const FONT = '"Bagel Fat One", "Arial Black", sans-serif';
@@ -209,29 +210,38 @@ export class Scene {
 
   /** Loads what the scene needs, then swaps it in. A newer call wins over an older one still loading. */
   async set(spec: SceneSpec, design: Design, place: Place): Promise<boolean> {
-    const v = ++this.version;
-    await document.fonts.load(`20px ${FONT}`).catch(() => {});
-    const plan = layout(spec);
+    const v = ++this.version, plan = layout(spec), people = new Map<string, HTMLCanvasElement>(), props = new Map<Prop, HTMLImageElement | HTMLCanvasElement>();
+    const lettering = document.fonts.load(`20px ${FONT}`).catch(() => {});
     const pick = async (slot: ArtSlot) => { const src = design.art[slot] ?? design.art.all; return src ? loadImage(src).catch(() => null) : null; };
-    const [bg, banner, flag, poster, shirt, cap] = await Promise.all([art(`bg_${place}`), pick('banner'), pick('flag'), pick('poster'), pick('shirt'), art('cap')]);
-    const people = new Map<string, HTMLCanvasElement>();
+    const street = art(`bg_${place}`), cap = spec.caps ? art('cap') : null;
+    const prints = Promise.all([pick('banner'), pick('flag'), pick('poster'), pick('shirt'), lettering]);
+    const panels = prints.then(([banner, flag, poster]) => {
+      const f = FLAG_SIZES[spec.flagSize], wide = 1400 * Math.min(1, spec.bannerW / spec.bannerH / 2);
+      return new Map([
+        ['banner', paintDesign(design, banner, wide, (wide * spec.bannerH) / spec.bannerW, 'panel')],
+        ['poster', paintDesign(design, poster, 420, 594, 'panel')],
+        ['flag', paintDesign(design, flag, 360, (360 * f.h) / f.w, 'panel')],
+      ]);
+    });
+    // The first time there is nothing to look at yet, so show the street at once and let each person walk in as they arrive.
+    if (!this.spec) {
+      Object.assign(this, { plan, spec, place, people, props });
+      street.then((bg) => { this.bg ??= bg; }, () => {});
+      panels.then((p) => { if (!this.panels.size) this.panels = p; }, () => {});
+    }
     const wanted = new Set(plan.placed.flatMap((p) => p.unit.members.map((m) => `${m.sprite}|${m.flip}`)));
-    await Promise.all([...wanted].map(async (key) => {
-      const [name, flip] = key.split('|');
-      const [body, shirtMask, board] = await Promise.all([art(name), art(`${name}_shirt`), SPRITES[name].board ? art(`${name}_board`) : null]);
-      people.set(key, dress(name, flip === 'true', { body, shirtMask, board, cap, shirt, poster }, spec, design));
-    }));
-    const props = new Map<Prop, HTMLImageElement | HTMLCanvasElement>();
-    await Promise.all([...new Set(plan.placed.flatMap((p) => p.unit.prop ?? []))].map(async (p) => props.set(p, p in VEHICLES ? await vehicle(p as Vehicle, design, banner) : await art(`x_${p}`))));
-    const arch = spec.balloons ? balloonArch(Math.max(9, Math.min(18, plan.width * 0.86)), design) : null;
+    const [bg, ready] = await Promise.all([
+      street, panels,
+      ...[...wanted].map(async (key) => {
+        const [name, flip] = key.split('|');
+        const [body, shirtMask, board, hat, [, , poster, shirt]] = await Promise.all([art(name), spec.shirts ? art(`${name}_shirt`) : null, SPRITES[name].board ? art(`${name}_board`) : null, cap, prints]);
+        people.set(key, dress(name, flip === 'true', { body, shirtMask, board, cap: hat, shirt, poster }, spec, design));
+      }),
+      ...[...new Set(plan.placed.flatMap((p) => p.unit.prop ?? []))].map(async (p) => props.set(p, p in VEHICLES ? await vehicle(p as Vehicle, design, (await prints)[0]) : await art(`x_${p}`))),
+    ] as const);
     if (v !== this.version) return false;
-    const f = FLAG_SIZES[spec.flagSize];
-    this.panels = new Map([
-      ['banner', paintDesign(design, banner, 1400 * Math.min(1, spec.bannerW / spec.bannerH / 2), (1400 * Math.min(1, spec.bannerW / spec.bannerH / 2) * spec.bannerH) / spec.bannerW, 'panel')],
-      ['poster', paintDesign(design, poster, 420, 594, 'panel')],
-      ['flag', paintDesign(design, flag, 360, (360 * f.h) / f.w, 'panel')],
-    ]);
-    Object.assign(this, { props, arch, people, plan, spec, place, bg });
+    const arch = spec.balloons ? balloonArch(Math.max(9, Math.min(18, plan.width * 0.86)), design) : null;
+    Object.assign(this, { props, arch, people, plan, spec, place, bg, panels: ready });
     return true;
   }
 
@@ -257,6 +267,7 @@ export class Scene {
     for (const { unit, x, row } of [...plan.placed].sort((a, b) => b.row - a.row)) {
       const k = 1 / (1 + row * 0.13);
       const f = ppf * k, feet = horizon + (front - horizon) * k, cx = W * this.focus.x + x * f;
+      if (unit.prop ? !this.props.has(unit.prop) : !unit.members.every((m) => this.people.has(`${m.sprite}|${m.flip}`)) || !this.panels.size) continue;
       if (unit.prop) {
         const im = this.props.get(unit.prop)!, w = PROPS[unit.prop].w * f, h = (w * im.height) / im.width, beat = unit.prop === 'dj' ? Math.abs(Math.sin(t * 6)) * 0.006 : 0;
         g.fillStyle = 'rgba(20,10,0,.24)'; g.beginPath(); g.ellipse(cx, feet - f * 0.06, w * 0.5, f * 0.22, 0, 0, 7); g.fill();
@@ -378,13 +389,14 @@ function wave(g: CanvasRenderingContext2D, im: HTMLCanvasElement, x: number, y: 
   }
 }
 
-interface Kit { body: HTMLImageElement; shirtMask: HTMLImageElement; board: HTMLImageElement | null; cap: HTMLImageElement; shirt: HTMLImageElement | null; poster: HTMLImageElement | null }
+interface Kit { body: HTMLImageElement; shirtMask: HTMLImageElement | null; board: HTMLImageElement | null; cap: HTMLImageElement | null; shirt: HTMLImageElement | null; poster: HTMLImageElement | null }
 /** One person in the chosen kit, drawn once and reused every frame. */
 function dress(name: string, flip: boolean, k: Kit, spec: SceneSpec, d: Design) {
-  const sp = SPRITES[name], W = k.body.width, H = k.body.height;
+  // SPRITES is measured on the full-size photo. The phone copy is half that, and is drawn at the same size.
+  const sp = SPRITES[name], H = name.startsWith('flag') ? 1100 : 900, W = Math.round((k.body.width * H) / k.body.height);
   const c = canvas(W, H + PAD), g = c.getContext('2d')!;
   const fx = (x: number) => (flip ? W - x : x);
-  const put = (target: CanvasRenderingContext2D, im: CanvasImageSource) => { target.save(); if (flip) { target.translate(W, 0); target.scale(-1, 1); } target.drawImage(im, 0, 0); target.restore(); };
+  const put = (target: CanvasRenderingContext2D, im: CanvasImageSource) => { target.save(); if (flip) { target.translate(W, 0); target.scale(-1, 1); } target.drawImage(im, 0, 0, W, H); target.restore(); };
   g.translate(0, PAD); put(g, k.body);
   /** Paints a layer, keeps it inside the mask, and multiplies it into the photo. */
   const print = (mask: HTMLImageElement, paint: (l: CanvasRenderingContext2D) => void) => {
@@ -392,7 +404,7 @@ function dress(name: string, flip: boolean, k: Kit, spec: SceneSpec, d: Design) 
     l.save(); paint(l); l.restore(); l.globalCompositeOperation = 'destination-in'; put(l, mask);
     g.globalCompositeOperation = 'multiply'; g.drawImage(layer, 0, 0); g.globalCompositeOperation = 'source-over';
   };
-  if (spec.shirts) print(k.shirtMask, (l) => {
+  if (spec.shirts && k.shirtMask) print(k.shirtMask, (l) => {
     l.fillStyle = d.bg; l.fillRect(0, 0, W, H);
     if (sp.board) return; // the poster covers the chest
     const { x, y, w, tilt = 0 } = sp.chest;
@@ -420,7 +432,7 @@ function dress(name: string, flip: boolean, k: Kit, spec: SceneSpec, d: Design) 
     for (const [dx, dy] of [[-0.45, 0.32], [0, 0.42], [0.45, 0.32], [-0.22, 0.68], [0.22, 0.68], [0, 0.95]]) { g.beginPath(); g.arc(dx * r, dy * r, r * 0.075, 0, 7); g.fill(); }
     g.restore();
   }
-  if (sp.head && spec.caps) {
+  if (sp.head && spec.caps && k.cap) {
     const { x, top, w } = sp.head, cw = w * 1.24, ch = cw * 0.74, layer = canvas(cw * 2, ch * 2), l = layer.getContext('2d')!;
     l.drawImage(k.cap, 0, 0, layer.width, layer.height);
     l.globalCompositeOperation = 'multiply'; l.fillStyle = d.bg; l.fillRect(0, 0, layer.width, layer.height);
