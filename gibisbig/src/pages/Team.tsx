@@ -9,9 +9,10 @@ import { Pin } from '../SignIn.tsx';
 import { Chips, Dialog, Loading, niceDate, Photo, shortState, Stars, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 import { Chat } from './Support.tsx';
+import { TeamCrew } from './TeamCrew.tsx';
 import { settingNames, TeamSettings, toFix } from './TeamSettings.tsx';
 
-type Tab = 'today' | 'support' | 'orders' | 'people' | 'money' | 'settings' | 'activity';
+type Tab = 'today' | 'support' | 'orders' | 'people' | 'crew' | 'money' | 'settings' | 'activity';
 /** Opening an order and coming back returns to the same list. */
 let lastTab: Tab = 'today';
 type Does = (op: string, body: object, msg: string) => void;
@@ -32,7 +33,7 @@ export function Team() {
   return (
     <main className="page team">
       <h1>Team desk</h1>
-      <Chips label="Team desk pages" value={tab} onChange={setTab} options={[['today', 'To do'], ['support', 'Support'], ['orders', 'Orders'], ['people', 'People'], ['money', 'Money'], ['settings', 'Prices and settings'], ['activity', 'Activity']]} />
+      <Chips label="Team desk pages" value={tab} onChange={setTab} options={[['today', 'To do'], ['support', 'Support'], ['orders', 'Orders'], ['people', 'People'], ['crew', 'First crew'], ['money', 'Money'], ['settings', 'Prices and settings'], ['activity', 'Activity']]} />
       {tab === 'today' && <>
         {fixes.length > 0 && <section className="note"><h3>Before you open</h3><ul>{fixes.map((f) => <li key={f}>{f}</li>)}</ul><button className="btn small" onClick={() => setTab('settings')}>Open settings</button></section>}
         <div className="nums"><div><strong>{naira(d.totals.held)}</strong>in live orders</div><div><strong>{d.totals.live}</strong>live {d.totals.live === 1 ? 'order' : 'orders'}</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
@@ -77,6 +78,7 @@ export function Team() {
       {tab === 'support' && <Tickets />}
       {tab === 'orders' && <Orders />}
       {tab === 'people' && <People />}
+      {tab === 'crew' && <TeamCrew />}
       {tab === 'money' && <Money />}
       {tab === 'settings' && <TeamSettings start={d.settings} onSaved={(settings) => { app.setSettings(settings); setD({ ...d, settings }); }} />}
       {tab === 'activity' && <Activity />}
@@ -113,17 +115,17 @@ function SignUps({ open }: { open: () => void }) {
 }
 
 /** Loads a list page by page and starts again when the search changes. */
-function useList(op: string, filter: Record<string, string>) {
-  const app = useApp(); const [rows, setRows] = useState<any[] | null>(null), [more, setMore] = useState(false), [page, setPage] = useState(0), [again, setAgain] = useState(0), [failed, setFailed] = useState('');
+export function useList(op: string, filter: Record<string, string>) {
+  const app = useApp(); const [rows, setRows] = useState<any[] | null>(null), [more, setMore] = useState(false), [page, setPage] = useState(0), [again, setAgain] = useState(0), [failed, setFailed] = useState(''), [info, setInfo] = useState<any>(null);
   const key = JSON.stringify(filter);
   useEffect(() => {
     let live = true; setFailed('');
-    const t = setTimeout(() => api(op, { ...filter, page: 0 }).then((r) => { if (live) { setRows(r.rows); setMore(r.more); setPage(0); } }, (e) => live && setFailed(e.message)), 250);
+    const t = setTimeout(() => api(op, { ...filter, page: 0 }).then((r) => { if (live) { setInfo(r); setRows(r.rows); setMore(r.more); setPage(0); } }, (e) => live && setFailed(e.message)), 250);
     return () => { live = false; clearTimeout(t); };
   }, [key, again]);
   const next = () => api(op, { ...filter, page: page + 1 }).then((r) => { setRows((o) => [...(o ?? []), ...r.rows]); setMore(r.more); setPage(page + 1); }, (e) => app.toast(e.message, true));
   const reload = () => setAgain((n) => n + 1);
-  return { rows, reload, foot: !rows || failed ? <Loading text="Loading…" error={failed} retry={reload} /> : more && <button className="btn ghost" onClick={next}>Show more</button> };
+  return { rows, reload, info, foot: !rows || failed ? <Loading text="Loading…" error={failed} retry={reload} /> : more && <button className="btn ghost" onClick={next}>Show more</button> };
 }
 
 function Tickets() {
@@ -217,8 +219,8 @@ function Money() {
   </>;
 }
 
-const SHEET = { orders: 'All orders', payouts: 'Workers to pay', people: 'People' };
-function Download({ what }: { what: keyof typeof SHEET }) {
+const SHEET = { orders: 'All orders', payouts: 'Workers to pay', people: 'People', crew: 'First workers', early: 'Early businesses' };
+export function Download({ what }: { what: keyof typeof SHEET }) {
   const [act, busy] = useAction();
   const save = () => act(async () => {
     const rows: Record<string, unknown>[] = await api('adminExport', { what });
@@ -235,6 +237,7 @@ function Download({ what }: { what: keyof typeof SHEET }) {
 const DID: Record<string, string> = {
   complete: 'finished', 'change-plan': 'changed the time or meeting point of', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
   settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:', 'show-review': 'put on the home page:', 'hide-review': 'kept private the review of', 'delete-photo': 'deleted a photo from',
+  'crew-applied': 'moved back to applied:', 'crew-vetted': 'marked as vetted:', 'crew-trained': 'marked as trained:', 'crew-declined': 'turned down the application of', 'crew-photo': 'accepted the crew photo of', 'crew-no-photo': 'refused the crew photo of',
 };
 function Activity() {
   const { rows, foot } = useList('adminActivity', {});

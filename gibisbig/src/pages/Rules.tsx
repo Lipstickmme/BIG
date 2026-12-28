@@ -29,6 +29,8 @@ export function Rules() {
         <li>You must be 18 or older. Jobs are {naira(s.rates.hold)} an hour or more.</li>
         <li>You can join jobs right away, but you are paid only after your ID and face are checked.</li>
         <li>Your ID photo and full ID number are deleted as soon as the check is done. We keep the last four digits and your face photo.</li>
+        <li>Applying to the crew is free. We call someone vetted only after our team has checked their ID and face.</li>
+        <li>If you agree to be on the public crew list, customers see your first name, photo, area and skills, never your phone number. Untick the box at any time and we take you off and delete that photo.</li>
         <li>Turn on job alerts and we tell you when a campaign is posted within the distance you choose. We keep only your rough area, and you can stop alerts at any time.</li>
         {s.pass.on && <li>Joining jobs and job alerts are always free. The Next Job Pass is optional: it books the next nearby job that needs people to hold, wave or wear, when it is your turn. If none comes within {s.pass.days} days, you get your money back. If you are booked and do not turn up, the pass is used.</li>}
         <li>Some crews wear paint on the face and arms. The job says so before you join, and nobody is painted without agreeing.</li>

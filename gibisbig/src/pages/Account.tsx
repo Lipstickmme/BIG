@@ -8,6 +8,7 @@ import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
 import { bookAgain, niceDate, readPicture, shortState, startFresh, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
+import { JoinCrew } from './Jobs.tsx';
 
 const WORK: Record<string, string> = { taken: 'You are booked', checked_in: 'Checked in', approved: 'Done, payment coming', no_show: 'Marked absent', paid: 'Paid' };
 
@@ -56,6 +57,7 @@ export function Account() {
     <main className="page account">
       <header><div><h1>Hi, {user.name.split(' ')[0]}</h1><p>{user.phone}</p></div><button className="text" onClick={() => act(async () => { await turnOffPush().catch(() => {}); await api('signOut'); app.setUser(null); })}>Sign out</button></header>
       {user.is_admin && <p><button className="btn small dark" onClick={() => app.go('team')}>Open the Team desk</button></p>}
+      <JoinCrew />
       {lead ? lead.map((k) => <Fragment key={k}>{part[k]}</Fragment>) : <p className="empty">Opening your page…</p>}
 
       <p className="spaced"><a className="btn ghost" href="#support">Help and support</a></p>

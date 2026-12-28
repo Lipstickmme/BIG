@@ -108,7 +108,7 @@ export function Invoice({ id }: { id: string }) {
         <ul>{joined.map((c: any) => (
           <li key={c.id}><span><strong>{c.name}</strong><small>{ROLE_LABEL[c.role as Role]}{c.phone && ` · ${c.phone}`}{c.verified === 'approved' && ' · verified'}</small></span><span>{c.covered ? 'Did not come, place offered' : SLOT[c.status]}</span>
             {canFinish && <button className="btn small ghost" disabled={busy} onClick={() => does('setPresent', { slot: c.id, present: c.status !== 'checked_in' })}>{c.covered ? 'They came after all' : c.status === 'taken' ? 'Mark present' : 'Mark absent'}</button>}
-            {canFinish && c.status === 'taken' && o.quote.cover > 0 && <button className="text" disabled={busy} onClick={() => does('sendStandby', { slot: c.id }, 'We are telling workers nearby that this place is free.')}>Did not come, find a standby</button>}</li>
+            {canFinish && c.status === 'taken' && (o.quote.cover > 0 || o.quote.gift > 0) && <button className="text" disabled={busy} onClick={() => does('sendStandby', { slot: c.id }, 'We are telling workers nearby that this place is free.')}>Did not come, find a standby</button>}</li>
         ))}</ul>
         {looking > 0 && o.status === 'funded' && <p className="note">Looking for {looking === 1 ? 'a standby worker' : `${looking} standby workers`} nearby. If nobody comes, that pay is refunded to you when you finish.</p>}
         {canFinish && <button className="btn wide" disabled={busy} onClick={() => does('completeCampaign', { id }, 'Campaign finished. Your crew will be paid.')}>Finish the campaign and pay the crew</button>}

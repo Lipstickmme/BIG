@@ -990,3 +990,97 @@ test('a database that is too busy to answer says so instead of a plain error', a
   assert.equal((await ask(new Error('Max client connections reached'))).status, 503);
   assert.equal((await ask(new Error('a mistake'))).status, 500);
 });
+
+const apply = { state: 'Lagos', area: 'Ikeja', skills: ['dance', 'talk', 'nonsense'], days: ['sat'], about: 'I speak Hausa' };
+test('the crew: places, waiting list, vetting, and a public list with only people who agreed', async () => {
+  const { person, team } = await world(), JPG = 'data:image/jpeg;base64,/9j/4AAQ';
+  assert.equal((await team.raw('adminSaveSettings', { settings: { recruit: { places: 0 } } })).status, 400);
+  await team.ok('adminSaveSettings', { settings: { recruit: { places: 2, showFrom: 1, training: 'Saturday\nIkeja' } } });
+  const [a, b, d] = [person(), person(), person()], ids: string[] = [];
+  for (const [i, p] of [a, b, d].entries()) { clock = new Date(clock.getTime() + 60_000); ids.push((await p.join(`0803000060${i}`)).user.id); }
+  assert.equal((await person().raw('joinCrew', apply)).status, 401);
+  assert.equal((await a.raw('joinCrew', { ...apply, skills: ['nonsense'] })).status, 400);
+  assert.equal((await a.raw('joinCrew', { ...apply, show: true })).status, 400, 'being shown needs a photo');
+  let { mine } = await a.ok('joinCrew', { ...apply, show: true, photo: JPG });
+  assert.deepEqual([mine.place, mine.status, mine.skills], ['in', 'applied', ',talk,dance,']);
+  clock = new Date(clock.getTime() + 60_000); await b.ok('joinCrew', { ...apply, photo: JPG });
+  assert.equal((await b.ok('myCrew')).mine.photo, null, 'without permission no photo is kept');
+  clock = new Date(clock.getTime() + 60_000);
+  assert.equal((await d.ok('joinCrew', apply)).mine.place, 'waiting');
+  assert.equal((await person().ok('drive')).crewLeft, 0);
+
+  const move = (user: string, to: string) => team.raw('adminMoveCrew', { user, to });
+  assert.equal((await a.raw('adminMoveCrew', { user: ids[0], to: 'vetted' })).status, 403);
+  assert.equal((await move(ids[0], 'vetted')).status, 409, 'nobody is vetted without an ID check');
+  assert.equal((await move(ids[0], 'trained')).status, 409, 'and nobody skips a step');
+  for (const p of [a, d]) await p.ok('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true });
+  for (const user of [ids[0], ids[2]]) await team.ok('adminVerify', { user, approve: true });
+  assert.equal((await move(ids[2], 'vetted')).status, 409, 'the waiting list waits');
+  assert.equal((await move(ids[0], 'vetted')).status, 200);
+  assert.equal((await person().ok('crew')).open, false, 'the team has not looked at the photo yet');
+  const { photo_at } = await team.ok('adminCrewPhoto', { user: ids[0] });
+  assert.equal((await team.raw('adminCheckPhoto', { user: ids[0], at: 'older', ok: true })).status, 409);
+  await team.ok('adminCheckPhoto', { user: ids[0], at: photo_at, ok: true });
+  const list = await person().ok('crew');
+  assert.deepEqual(list.rows, [{ name: 'User', state: 'Lagos', area: 'Ikeja', skills: ',talk,dance,', photo: JPG, trained: false }], 'nothing private is sent');
+  assert.equal((await person().ok('crew', { skill: 'mascot' })).rows.length, 0);
+  assert.equal((await person().ok('crew', { state: 'Lagos', skill: 'dance' })).rows.length, 1);
+
+  // A new photo has to be looked at again. Changing answers keeps the stage and the place.
+  await a.ok('joinCrew', { ...apply, show: true, photo: `${JPG}AA` });
+  assert.equal((await person().ok('crew')).open, false);
+  assert.equal((await a.ok('myCrew')).mine.status, 'vetted');
+
+  // Turning someone down opens their place for the next in line, and coming back means the end of the line.
+  assert.equal((await team.raw('adminSaveSettings', { settings: { recruit: { places: 1 } } })).status, 400, 'nobody loses a place they were given');
+  await team.ok('adminMoveCrew', { user: ids[1], to: 'declined', note: 'Not now' });
+  assert.equal((await d.ok('myCrew')).mine.place, 'in');
+  assert.equal((await b.raw('joinCrew', apply)).status, 409);
+  clock = new Date(clock.getTime() + 60_000);
+  await team.ok('adminMoveCrew', { user: ids[1], to: 'applied' });
+  assert.equal((await b.ok('myCrew')).mine.place, 'waiting');
+  const { counts, rows } = await team.ok('adminCrew', { stage: 'waiting' });
+  assert.deepEqual([counts.applied, counts.waiting, counts.vetted, counts.photos, rows.length], [1, 1, 1, 1, 1]);
+  assert.equal((await team.ok('adminExport', { what: 'crew' })).length, 3);
+  await a.ok('leaveCrew');
+  assert.equal((await a.ok('myCrew')).mine, null);
+  assert.equal((await b.ok('myCrew')).mine.place, 'in');
+});
+
+test('the first businesses: an early look, and one campaign without the cover fee only while the offer is on', async () => {
+  const { person, team } = await world(), boss = person(), late = person(), JPG = 'data:image/jpeg;base64,/9j/4AAQ';
+  await boss.join('08030000701'); await late.join('08030000702');
+  await team.ok('adminSaveSettings', { settings: { early: { places: 1 } } });
+  assert.equal((await boss.ok('joinEarly', { business: 'Mama Put', state: 'Lagos', plan: '' })).mine.place, 'in');
+  clock = new Date(clock.getTime() + 60_000);
+  assert.equal((await late.ok('joinEarly', { business: 'Late Shop', state: 'Kano', plan: '' })).mine.place, 'waiting');
+  const w = person(), { user } = await w.join('08030000703');
+  await w.ok('joinCrew', { ...apply, show: true, photo: JPG });
+  await w.ok('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true });
+  await team.ok('adminVerify', { user: user.id, approve: true }); await team.ok('adminMoveCrew', { user: user.id, to: 'vetted' });
+  await team.ok('adminCheckPhoto', { user: user.id, at: (await team.ok('adminCrewPhoto', { user: user.id })).photo_at, ok: true });
+  assert.deepEqual([(await boss.ok('crew')).first, (await late.ok('crew')).open, (await person().ok('crew')).open], [true, false, false]);
+
+  const total = async (p: typeof boss, s = spec) => { const { id } = await p.ok('createCampaign', { spec: s, thumb: PNG }); return { id, ...(await p.ok('order', { id })) }; };
+  const normal = await total(boss);
+  assert.equal(normal.quote.cover, 2000, 'the offer starts off');
+  await boss.ok('cancelOrder', { id: normal.id });
+  await team.ok('adminSaveSettings', { settings: { early: { offer: true } } });
+  assert.equal((await boss.ok('myEarly')).free, true);
+  const small = await total(boss, { ...spec, pack: 'small' } as CampaignSpec);
+  assert.equal(small.total, DEFAULT_SETTINGS.promo.price - 2000, 'the package price of that day');
+  await boss.ok('cancelOrder', { id: small.id });
+  const free = await total(boss);
+  assert.deepEqual([free.total, free.quote.cover, free.quote.gift], [normal.total - 2000, 0, 2000]);
+  assert.equal((await total(boss)).total, normal.total, 'only the first campaign');
+  assert.equal((await total(late)).total, normal.total, 'only the first businesses');
+
+  // The customer is still covered: the standby worker gets the fee from GIBISBIG.
+  await team.ok('adminConfirmPayment', { id: free.id });
+  await w.ok('takeJob', { id: free.id, role: 'flag' });
+  clock = new Date('2027-03-02T09:00:00Z');
+  const slot = (await boss.ok('order', { id: free.id })).crew.find((x: any) => x.name).id;
+  await boss.ok('sendStandby', { slot });
+  const job = (await late.ok('jobs')).find((j: any) => j.id === free.id);
+  assert.ok(job.roles.some((r: any) => r.role === 'flag' && r.pay === DEFAULT_SETTINGS.rates.hold * 4 + 2000));
+});

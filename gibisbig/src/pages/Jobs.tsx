@@ -53,6 +53,7 @@ export function Jobs() {
       <section className="jobs-list">
         <h1>Jobs near you</h1>
         <Alerts onOpen={(id) => { const j = jobs?.find((x) => x.id === id); if (j) setOpen(j); }} />
+        <JoinCrew />
         <Pass />
         <div className="jobs-tools">
           <button className="btn small" onClick={locate}><Icon name="pin" size={22} />Use my location</button>
@@ -129,6 +130,15 @@ function Alerts({ onOpen }: { onOpen: (id: string) => void }) {
       </Dialog>}
     </section>
   );
+}
+
+/** The way into the founding crew for people who are here already. */
+export function JoinCrew() {
+  const { user, settings: { recruit } } = useApp(); const [m, setM] = useState<any>(undefined);
+  useEffect(() => { setM(undefined); if (user) api('myCrew').then((r) => setM(r.mine), () => {}); else setM(null); }, [user?.id]);
+  if (m === undefined || (!m && !recruit.on)) return null;
+  const says = !m ? 'Get checked and trained, so you are ready for campaigns. Applying is free.' : m.status === 'declined' ? 'We could not offer you a place this time.' : m.status === 'trained' ? 'You are vetted and trained.' : m.status === 'vetted' ? 'You are vetted. Training is next.' : m.place === 'waiting' ? 'You are on the waiting list.' : 'Your application is in. See what comes next.';
+  return <section className="alerts"><Icon name="people" size={44} /><div><strong>{m ? 'Your crew application' : `Join our first ${recruit.places.toLocaleString('en-NG')} workers`}</strong><small>{says}</small></div><a className="btn small" href="#join">{m ? 'Open' : 'Apply'}</a></section>;
 }
 
 /** The paid pass. Everything else about finding work stays free. */

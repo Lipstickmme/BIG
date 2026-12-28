@@ -14,7 +14,8 @@ export function AreaMap(props: MapProps) {
   return near ? <Suspense fallback={wait}><LeafletMap {...props} /></Suspense> : wait;
 }
 
-export function AreaSelect({ value, onPick }: { value: Area | null; onPick: (a: Area) => void }) {
+/** `only` asks for the state alone. */
+export function AreaSelect({ value, onPick, only }: { value: Area | null; onPick: (a: Area) => void; only?: { value: string; onChange: (state: string) => void } }) {
   const [list, setList] = useState<Lga[]>([]);
   const [state, setState] = useState(value?.state ?? 'Lagos');
   const [ref, near] = useNear<HTMLDivElement>();
@@ -22,6 +23,7 @@ export function AreaSelect({ value, onPick }: { value: Area | null; onPick: (a: 
   useEffect(() => { if (value?.state) setState(value.state); }, [value?.state]);
   const states = useMemo(() => [...new Set(list.map((f) => f.properties.s))].sort(), [list]);
   const lgas = list.filter((f) => f.properties.s === state).sort((a, b) => a.properties.n.localeCompare(b.properties.n));
+  if (only) return <div ref={ref}><label className="field" htmlFor="o-state">State<select id="o-state" value={only.value} onChange={(e) => only.onChange(e.target.value)}>{!states.length && <option value={only.value}>{shortState(only.value)}</option>}{states.map((s) => <option key={s} value={s}>{shortState(s)}</option>)}</select></label></div>;
   return (
     <div className="two" ref={ref}>
       <label className="field" htmlFor="a-state">State<select id="a-state" value={state} onChange={(e) => setState(e.target.value)}>{!states.length && <option value={state}>{shortState(state)}</option>}{states.map((s) => <option key={s} value={s}>{shortState(s)}</option>)}</select></label>
