@@ -36,7 +36,7 @@ export function Account() {
           {w.thumb && <img src={w.thumb} alt="" />}
           <div><strong>{w.title}</strong><span>{ROLE_LABEL[w.role as Role]} · {naira(w.pay)}{w.tip > 0 && `, with a ${naira(w.tip)} tip`}</span><span>{niceDate(w.date)}, {w.start} · {w.area}, {shortState(w.state)}</span>{w.meeting && <span>Meet: {w.meeting}</span>}{w.changed && w.status === 'taken' && w.order_status === 'funded' && <span className="moved">The customer changed the time or meeting point after you joined.</span>}<em>{w.order_status === 'cancelled' ? 'This campaign was cancelled' : WORK[w.status]}</em></div>
           {w.status === 'taken' && w.order_status === 'funded' && <div className="btns">{(app.demo || w.date === app.today) && <button className="btn small" disabled={busy} onClick={() => done('checkIn', { slot: w.id }, 'Checked in. Have fun out there!')}>I am here</button>}<button className="text" disabled={busy} onClick={() => done('leaveJob', { slot: w.id }, 'You left the job.')}>Leave job</button></div>}
-          {['checked_in', 'approved'].includes(w.status) && w.order_status !== 'cancelled' && (app.demo || w.date === app.today) && <Snap id={w.order_id} />}
+          {w.role !== 'exotic' && ['checked_in', 'approved'].includes(w.status) && w.order_status !== 'cancelled' && (app.demo || w.date === app.today) && <Snap id={w.order_id} />}
           {w.role === 'create' && w.order_status !== 'cancelled' && ['taken', 'checked_in', 'approved', 'paid'].includes(w.status) && <Post w={w} onSaved={load} />}
         </li>
       ))}</ul>
@@ -85,11 +85,11 @@ function Post({ w, onSaved }: { w: any; onSaved: () => Promise<unknown> }) {
 function Verify() {
   const app = useApp(); const v = app.user!.verification; const [act, busy] = useAction();
   const types = (Object.keys(ID_TYPES) as (keyof typeof ID_TYPES)[]).filter((k) => app.settings.ids[k]);
-  const [type, setType] = useState(types[0]), [number, setNumber] = useState(''), [idPhoto, setId] = useState(''), [face, setFace] = useState(''), [consent, setConsent] = useState(false);
-  if (v?.status === 'approved') return <section className="card ok"><Icon name="shield" size={64} /><h3>You are verified</h3><p>{ID_TYPES[v.id_type as keyof typeof ID_TYPES]} ending {v.id_last4}</p></section>;
+  const [type, setType] = useState(types[0]), [number, setNumber] = useState(''), [idPhoto, setId] = useState(''), [face, setFace] = useState(''), [consent, setConsent] = useState(false), [again, setAgain] = useState(false);
+  if (v?.status === 'approved' && !again) return <section className="card ok"><Icon name="shield" size={64} /><h3>You are verified</h3><p>{ID_TYPES[v.id_type as keyof typeof ID_TYPES]} ending {v.id_last4}</p>{!v.adult && app.settings.sell.exotic && <p className="small">For 18+ bookings and jobs we also check the date of birth on your ID. <button className="text" onClick={() => setAgain(true)}>Send it again</button></p>}</section>;
   if (v?.status === 'pending') return <section className="card"><Icon name="clock" size={64} /><h3>We are checking your ID</h3><p>You can keep joining jobs. We pay you once this is done.</p></section>;
   return (
-    <form className="card" onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await api('verify', { idType: type, idNumber: number, idPhoto, face, consent }); app.setUser(r.user); }, 'Sent. We will check it soon.'); }}>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await api('verify', { idType: type, idNumber: number, idPhoto, face, consent }); app.setUser(r.user); setAgain(false); }, 'Sent. We will check it soon.'); }}>
       <Icon name="shield" size={64} /><h3>Verify your ID and face</h3>
       {DEMO && <p className="note">This is a preview. Use any number and any picture, not your real ID. Nothing leaves this browser.</p>}
       {v?.status === 'rejected' && <p className="note">Your last try was not accepted: {v.note}</p>}
@@ -97,7 +97,7 @@ function Verify() {
       <label className="field" htmlFor="v-num">ID number<input id="v-num" autoComplete="off" required value={number} onChange={(e) => setNumber(e.target.value)} /></label>
       <label className="pick">{idPhoto ? <img src={idPhoto} alt="Your ID" /> : <><Icon name="camera" size={44} />Photo of your ID</>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(async () => setId(await readPicture(f, 1200))); }} /></label>
       <FaceCapture value={face} onChange={setFace} />
-      <label className="check"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />I agree that GIBISBIG may check my ID and face photo to pay me. My ID photo is deleted after the check.</label>
+      <label className="check"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />I agree that GIBISBIG may check my ID, my age and my face photo, to pay me or to let me book. My ID photo is deleted after the check.</label>
       <button className="btn wide" disabled={busy || !idPhoto || !face}>{busy ? 'Sending…' : 'Send for checking'}</button>
     </form>
   );

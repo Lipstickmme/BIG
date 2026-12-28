@@ -95,7 +95,7 @@ export function Invoice({ id }: { id: string }) {
         <div className="compare">{Object.entries(o.design.art as Record<string, string>).map(([k, src]) => <figure key={k}><img src={src} alt={`Customer artwork for ${k}`} /><figcaption>{k === 'all' ? 'For everything' : `For ${k}`} {!DEMO && <a href={src} download={`${ref}-${k}`}>Download</a>}</figcaption></figure>)}</div>
       </section>}
       {camp && ['funded', 'completed'].includes(o.status) && o.crew.some((c: any) => c.role === 'create') && <Videos o={o} busy={busy} approve={() => does('approvePost', { id }, 'Thank you. We have told your content creator.')} />}
-      {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
+      {camp && !o.spec.exotics && (o.crew.length > 0 || o.photos.length > 0) && ['funded', 'completed'].includes(o.status) && <section className="crew">
         <h2>Photos from the street</h2>
         {!o.photos.length && <p className="empty">{o.status === 'completed' ? 'No photos were sent for this campaign.' : 'On the day, your crew sends photos here as they work.'}</p>}
         <ul className="shots">{o.photos.map((p: any) => <li key={p.id}><Photo id={p.id} alt="Your crew at work" /><small>{new Date(p.created_at).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{p.km != null && (p.km <= 15 ? `, in or near ${o.area}` : `, about ${p.km} km from ${o.area}`)}</small>
@@ -103,15 +103,16 @@ export function Invoice({ id }: { id: string }) {
       </section>}
       {o.status === 'completed' && o.type !== 'pass' && (o.owner_id === app.user.id ? <Review id={id} old={o.review} photos={o.photos.length > 0} onSaved={load} /> : o.review && <section className="crew"><h2>Their review</h2><Stars n={o.review.stars} /><p>{o.review.words}</p></section>)}
       {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
-        <h2>Your crew: {places.filter((c: any) => c.name).length} of {places.length} joined</h2>
-        {!joined.length && <p className="empty">Your campaign is on the job map now. Names appear here as workers join.</p>}
+        <h2>{places.length ? <>Your crew: {places.filter((c: any) => c.name).length} of {places.length} joined</> : 'Your performers'}</h2>
+        {!places.length && <p>{o.status === 'completed' ? 'This campaign is finished.' : 'Our team books your performers and contacts you before the day.'}</p>}
+        {!!places.length && !joined.length && <p className="empty">Your campaign is on the job map now. Names appear here as workers join.</p>}
         <ul>{joined.map((c: any) => (
           <li key={c.id}><span><strong>{c.name}</strong><small>{ROLE_LABEL[c.role as Role]}{c.phone && ` · ${c.phone}`}{c.verified === 'approved' && ' · verified'}</small></span><span>{c.covered ? 'Did not come, place offered' : SLOT[c.status]}</span>
             {canFinish && <button className="btn small ghost" disabled={busy} onClick={() => does('setPresent', { slot: c.id, present: c.status !== 'checked_in' })}>{c.covered ? 'They came after all' : c.status === 'taken' ? 'Mark present' : 'Mark absent'}</button>}
             {canFinish && c.status === 'taken' && (o.quote.cover > 0 || o.quote.gift > 0) && <button className="text" disabled={busy} onClick={() => does('sendStandby', { slot: c.id }, 'We are telling workers nearby that this place is free.')}>Did not come, find a standby</button>}</li>
         ))}</ul>
         {looking > 0 && o.status === 'funded' && <p className="note">Looking for {looking === 1 ? 'a standby worker' : `${looking} standby workers`} nearby. If nobody comes, that pay is refunded to you when you finish.</p>}
-        {canFinish && <button className="btn wide" disabled={busy} onClick={() => does('completeCampaign', { id }, 'Campaign finished. Your crew will be paid.')}>Finish the campaign and pay the crew</button>}
+        {canFinish && <button className="btn wide" disabled={busy} onClick={() => does('completeCampaign', { id }, 'Campaign finished. Thank you.')}>{places.length ? 'Finish the campaign and pay the crew' : 'Finish the campaign'}</button>}
         {o.status === 'funded' && !canFinish && <p className="small">On campaign day you can mark who came, then finish here.</p>}
         {o.status === 'completed' && o.refund_due > 0 && <p className="note">{naira(o.refund_due)} for empty places {o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}</p>}
       </section>}

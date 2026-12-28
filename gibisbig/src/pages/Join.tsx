@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DAYS, listOf, SKILLS } from '../../shared/config.ts';
+import { DAYS, listOf, PUBLIC_SKILLS, SKILLS } from '../../shared/config.ts';
 import { api, DEMO } from '../api.ts';
 import { AreaSelect } from '../AreaMap.tsx';
 import { Icon } from '../icons.tsx';
@@ -65,11 +65,11 @@ function Status({ m }: { m: Mine }) {
 function Apply({ m, onSaved, onSend, onBack }: { m: Mine | null; onSaved: (m: Mine) => void; onSend: (user: string) => void; onBack?: () => void }) {
   const app = useApp(); const [act, busy] = useAction();
   const [at, setAt] = useState<{ state: string; area: string; lat: number; lng: number } | null>(m ? { state: m.state, area: m.area, lat: 0, lng: 0 } : null);
-  const [skills, setSkills] = useState(m ? listOf(m.skills) : []), [days, setDays] = useState(m ? listOf(m.days) : []), [about, setAbout] = useState(m?.about ?? ''), [show, setShow] = useState(!!m?.show), [photo, setPhoto] = useState(m?.photo ?? '');
+  const [skills, setSkills] = useState(m ? listOf(m.skills) : []), [days, setDays] = useState(m ? listOf(m.days) : []), [about, setAbout] = useState(m?.about ?? ''), [show, setShow] = useState(!!m?.show), [mine, setMine] = useState(skills.includes('exotic')), [photo, setPhoto] = useState(m?.photo ?? '');
   const send = () => {
-    const wrong = !at ? 'Choose your state and area.' : !skills.length ? 'Pick at least one job you are available for.' : !days.length ? 'Pick at least one day you are free.' : show && !photo ? 'Add a photo, or untick the box about showing you to customers.' : '';
+    const wrong = !at ? 'Choose your state and area.' : !skills.length ? 'Pick at least one job you are available for.' : !days.length ? 'Pick at least one day you are free.' : skills.includes('exotic') && !mine ? 'Tick the box to say that you choose exotic dancing yourself.' : show && !photo ? 'Add a photo, or untick the box about showing you to customers.' : '';
     if (wrong) return app.toast(wrong, true);
-    app.signedIn((u) => void act(async () => { onSend(u.id); onSaved((await api('joinCrew', { state: at!.state, area: at!.area, skills, days, about, show, photo: show ? photo : null })).mine); }, m ? 'Your answers are saved.' : 'Your application is in.'));
+    app.signedIn((u) => void act(async () => { onSend(u.id); onSaved((await api('joinCrew', { state: at!.state, area: at!.area, skills, days, about, show, exotic: skills.includes('exotic') && mine, photo: show ? photo : null })).mine); }, m ? 'Your answers are saved.' : 'Your application is in.'));
   };
   return (
     <form className="apply" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -80,7 +80,10 @@ function Apply({ m, onSaved, onSend, onBack }: { m: Mine | null; onSaved: (m: Mi
       <AreaSelect value={at} onPick={setAt} />
       <h3>What jobs are you available for?</h3>
       <p>Pick as many as you like.</p>
-      <Picks label="Jobs you are available for" value={skills} onChange={setSkills} options={SKILLS} />
+      <Picks label="Jobs you are available for" value={skills} onChange={setSkills} options={app.settings.sell.exotic ? SKILLS : PUBLIC_SKILLS} />
+      {skills.includes('exotic') && <div className="note"><p>Exotic dancing is for adults, in clubs, halls and hotel event rooms. You stay clothed, guests may not touch or film you, and you can stop at any time. You see these jobs only after we have checked your ID, and it never shows on the public crew list. Untick it whenever you like.</p>
+        <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /><span>I am 18 or older and I choose this myself. Nobody is pushing me to do it.</span></label></div>}
+      {skills.includes('biker') && <p className="small">For bike jobs you need a rider’s licence, insurance, a helmet and your own bike of 200cc or more.</p>}
       <h3>Which days are you free?</h3>
       <Picks label="Days you are free" value={days} onChange={setDays} options={DAYS} />
       <label className="field spaced" htmlFor="ap-about">Anything else we should know? (only our team sees this)<textarea id="ap-about" rows={2} maxLength={200} placeholder="I have worked as an usher and I speak Hausa" value={about} onChange={(e) => setAbout(e.target.value)} /></label>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { listOf, SKILLS, type Skill } from '../../shared/config.ts';
+import { listOf, PUBLIC_SKILLS, SKILLS, type Skill } from '../../shared/config.ts';
 import { naira } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { AreaSelect } from '../AreaMap.tsx';
@@ -33,7 +33,7 @@ export function Crew() {
           <h2>{d.count} {d.count === 1 ? 'person' : 'people'} ready to work</h2>
           <div className="find">
             <label className="field" htmlFor="w-state">State<select id="w-state" value={state} onChange={(e) => setState(e.target.value)}><option value="">All states</option>{d.states.map((s) => <option key={s.state} value={s.state}>{shortState(s.state)} ({s.n})</option>)}</select></label>
-            <label className="field" htmlFor="w-skill">Job<select id="w-skill" value={skill} onChange={(e) => setSkill(e.target.value)}><option value="">Any job</option>{Object.entries(SKILLS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label className="field" htmlFor="w-skill">Job<select id="w-skill" value={skill} onChange={(e) => setSkill(e.target.value)}><option value="">Any job</option>{Object.entries(PUBLIC_SKILLS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           </div>
           {!rows.length && <p className="empty">Nobody matches yet. Try another state or skill.</p>}
           <ul className="faces">{rows.map((p, i) => <li key={i}><img src={p.photo} alt="" width="320" height="320" /><h3>{p.name}</h3><em>{p.trained ? 'Vetted and trained' : 'Vetted'}</em><span>{p.area}, {shortState(p.state)}</span><small>{listOf(p.skills).map((k) => SKILLS[k as Skill]).join(', ')}</small></li>)}</ul>

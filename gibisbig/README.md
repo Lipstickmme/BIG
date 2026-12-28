@@ -118,6 +118,17 @@ Extras: DJ, musicians, bouncers, food, cake, balloons and face paint are bought 
 Team desk says what they cost, for the profit figures. Vehicle branding is a print, for the customer's own vehicle;
 `VEHICLE_NOTE` in `shared/config.ts` is the wording to change if that changes.
 
+Special campaigns (`SPECIALS` in `shared/config.ts`): cultural troupe, party starter, limo with models, bikers and skaters. The team books
+them by hand, like the musicians, and they can be ordered without any crew. A campaign of only these has no no-show cover fee. Prices are
+drafts in the Team desk. In Lagos, bikes under 200cc are impounded and helmets are required (Transport Sector Reform Law 2018).
+
+Exotic dancers (role `exotic`): the server refuses a booking unless the customer's ID was accepted with the date of birth checked
+(`verifications.adult`), the event is a business event or adult celebration at a club, hall or hotel event room, and the customer ticked that every
+guest is an adult. An address or name that mentions a campus, school, children or a place of worship is refused. They are booked without any
+other crew. Only workers with an accepted ID who ticked the job in their crew application ever see it (`DANCERS` in `server/app.ts`), there are no
+photos, and it never shows on the public crew list. Checks on the venue and the other guests are the customer's word, so the team should call.
+IDs accepted before this was recorded have to be sent again for these bookings and jobs.
+
 Express: a campaign that starts within 48 hours of booking pays a percentage more, set in the Team desk. The server's clock decides.
 
 Food and politics: a political campaign can have food packs for its own crew only, no charity food and no bouncers. See

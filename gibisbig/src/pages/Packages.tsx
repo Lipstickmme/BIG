@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Settings } from '../../shared/config.ts';
-import { addsFor, addTo, inside, PACKAGES, packageSpec, packagesOnSale, type Add, type Package } from '../../shared/packages.ts';
+import { SPECIALS, type Settings } from '../../shared/config.ts';
+import { addsFor, addTo, blankCampaign, inside, PACKAGES, packageSpec, packagesOnSale, type Add, type Package } from '../../shared/packages.ts';
 import { bannerPrice, hoursText, naira, quoteCampaign, type CampaignSpec } from '../../shared/pricing.ts';
 import { art, DEFAULT_DESIGN } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
@@ -103,6 +103,25 @@ export function PackageCards({ swipe }: { swipe?: boolean }) {
   );
 }
 
+/** Performers a customer can order on their own. Each one opens the builder with that performer already in the picture. */
+export function Specials() {
+  const { settings, today, go } = useApp(), on = SPECIALS.filter((x) => settings.sell[x.id]);
+  if (!on.length) return null;
+  const open = (x: (typeof SPECIALS)[number]) => {
+    const { minHours, maxHours } = settings.limits;
+    stored.set('gibisbig-spec', { ...blankCampaign(today), banners: 0, [x.field]: x.first, hours: Math.min(maxHours, Math.max(minHours, 2)) });
+    stored.set('gibisbig-look', { place: x.id === 'biker' || x.id === 'limo' ? 'junction' : 'rally', jump: 'special' });
+    go('studio');
+  };
+  return (
+    <section className="specials">
+      <h2>Special campaigns</h2>
+      <p>Turn heads without a single banner, or add these to any crew.</p>
+      <ul>{on.map((x) => <li key={x.id}><button type="button" onClick={() => open(x)}><img src={art(`x_${x.id}`)} alt="" loading="lazy" /><strong>{x.name}</strong><small>{x.hint}</small><span>{hourly(settings.specials[x.id])}{x.first > 1 && ' each'}</span></button></li>)}</ul>
+    </section>
+  );
+}
+
 export function Packages() {
   const { go } = useApp();
   const own = () => { startFresh(); go('studio'); };
@@ -111,6 +130,7 @@ export function Packages() {
       <h1>What are you planning?</h1>
       <p>Each one starts small, at its lowest price. Tap + to add people, items or hours and watch the price. Customise more to change anything.</p>
       <PackageCards />
+      <Specials />
       <div className="own"><div><h2>Something else in mind?</h2><p>Start from an empty street and add people, prints and music one by one.</p></div><button className="btn dark" onClick={own}>Build my own</button></div>
     </main>
   );

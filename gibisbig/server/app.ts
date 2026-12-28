@@ -1,8 +1,8 @@
-import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, SKILLS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
+import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, PUBLIC_SKILLS, SKILLS, SPECIALS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { ANSWERS, DRAFT_QUESTIONS, MAX_QUESTIONS, WATCHED, type Question } from '../shared/training.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
-import { checkCampaign, earlyQuote, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
+import { checkCampaign, earlyQuote, isExpress, isOver, NO_EXTRAS, notForDancers, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -97,7 +97,7 @@ async function startSession(c: Call, userId: string) {
 async function me(c: Call, id: string) {
   const [[u], [v]] = await Promise.all([
     c.db.all('select id,phone,name,ref_code,is_admin,bank_name,account_name,account_number,alert_area,alert_lat,alert_lng,alert_km,email from users where id=?', [id]),
-    c.db.all('select id_type,id_last4,status,note from verifications where user_id=?', [id]),
+    c.db.all('select id_type,id_last4,status,note,adult from verifications where user_id=?', [id]),
   ]);
   return { ...u, is_admin: !!u.is_admin, verification: v ?? null };
 }
@@ -231,6 +231,12 @@ async function completeOrder(c: Call, o: Row, actor: string) {
   ]);
 }
 
+/** Someone whose ID the team accepted, after checking the date of birth on it. */
+const isAdult = async (c: Call, id: string) => (await c.db.all(`select 1 from verifications where user_id=? and status='approved' and adult=1`, [id])).length > 0;
+/** The only people who ever see or can take an exotic dance job: adults with a checked ID who chose it in their crew application. */
+const DANCERS = `select k.user_id from crew k join verifications v on v.user_id=k.user_id where k.skills like '%,exotic,%' and k.status<>'declined' and v.status='approved' and v.adult=1`;
+const mayDance = async (c: Call, id?: string) => !!id && (await c.db.all(`${DANCERS} and k.user_id=?`, [id])).length > 0;
+
 /** Gives a worker one open place in one of the roles. Returns the place, or null when none is left. */
 async function seat(c: Call, orderId: string, workerId: string, roles: string[]): Promise<string | null> {
   for (let i = 0; i < 6; i++) {
@@ -289,14 +295,14 @@ async function sweepPasses(c: Call) {
 
 /** Tells workers who asked to hear about jobs this close to the campaign. */
 async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>, standby = false) {
-  const [o] = await c.db.all(`select id,owner_id,title,kind,area,lat,lng,(select max(pay+extra+tip) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  const [o] = await c.db.all(`select id,owner_id,title,kind,area,lat,lng,(select max(pay+extra+tip) from slots where order_id=orders.id and status='open') pay, (select count(*) from slots where order_id=orders.id and role='exotic') adults, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
   const open = !!o?.pay;
   if (booked.size && o) {
     await nudge(c, `u.id in (${[...booked].map(() => '?').join(',')})`, [...booked.keys()], { title: `You are booked: ${o.title}`, body: `Your pass got you a place in ${o.area} on ${o.date}. Tap to see the meeting point.`, url: '/#account' });
   }
   if (!open) return;
   const title = o.kind === 'celebration' ? SECRET : o.title;
-  const near = (await c.db.all('select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>?', [o.owner_id]))
+  const near = (await c.db.all(`select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>? ${o.adults ? `and id in (${DANCERS})` : ''}`, [o.owner_id]))
     .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km && !booked.has(u.id));
   for (let i = 0; i < near.length; i += 200) await c.db.batch(near.slice(i, i + 200).map((u): [string, unknown[]] =>
     ['insert into alerts(user_id,order_id,km,created_at) values(?,?,?,?) on conflict(user_id,order_id) do update set seen_at=null', [u.id, o.id, Math.round(u.away), c.now]]));
@@ -514,6 +520,7 @@ const ops: Record<string, Handler> = {
     const s: CampaignSpec = sent.pack === 'small' ? smallPackage(sent, set) : { ...sent, pack: undefined, paint: !!sent.paint };
     const problem = checkCampaign(s, c.today, set);
     need(!problem, problem ?? '');
+    if (s.exotics) need(await isAdult(c, u.id), 'Exotic dancers can be booked only by someone whose ID shows they are 18 or older. Send your ID and face photo under Me, then book once we have checked them.', 403);
     const q = withTerms((await freeCover(c, u.id, set) ? earlyQuote : quoteCampaign)(s, set, Date.parse(c.now)), s.pack ? { ...set, serviceFeePercent: 0 } : set);
     need(q.total <= MAX_TOTAL, TOO_BIG);
     await throttle(c, `order:${u.id}`, 40, 1440);
@@ -524,7 +531,8 @@ const ops: Record<string, Handler> = {
       title: s.title.trim(), kind: s.kind, election: s.kind === 'political' ? s.election : undefined, people: peopleFor(s),
       banners: s.banners, bannerW: s.bannerW, bannerH: s.bannerH, flags: s.flags, flagSize: s.flagSize, posters: s.posters, posterSize: s.posterSize,
       dancers: s.dancers, talkers: s.talkers, mascots: s.mascots, shirts: !!s.shirts, caps: !!s.caps, bandanas: !!s.bandanas, flyerPacks: s.flyerPacks,
-      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, creators: s.creators, tip: s.tip ?? 0, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, from: PACKAGES.find((p) => p.id === s.from)?.id,
+      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, creators: s.creators, tip: s.tip ?? 0, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, ...Object.fromEntries(SPECIALS.map((x) => [x.field, s[x.field] ?? 0])),
+      ...(s.exotics ? { exotics: s.exotics, venue: s.venue, adultsOnly: true } : {}), from: PACKAGES.find((p) => p.id === s.from)?.id,
       hours: s.hours, date: s.date, start: s.start, area: str(s.area, 60), state: str(s.state, 60), lat: s.lat, lng: s.lng, meeting: s.meeting.trim(),
     };
     await numberSafe(() => c.db.batch([
@@ -659,6 +667,7 @@ const ops: Record<string, Handler> = {
     need(o.type === 'campaign' && ['awaiting_payment', 'payment_sent', 'funded'].includes(o.status) && !isOver(o as any, Date.parse(c.now)), 'This campaign can no longer be changed.', 409);
     need(meeting, 'Add the meeting point, so your crew knows where to go.');
     need(meeting.length <= 200, 'Keep the meeting point under 200 letters.');
+    need(!o.spec.exotics || !notForDancers(meeting), 'Exotic dancers are never booked for a campus, a school, a place of worship or an event with children.');
     if (start === o.start && meeting === o.meeting) return {};
     if (start !== o.start) {
       need(/^([01]\d|2[0-3]):[0-5]\d$/.test(start), 'Choose a start time.');
@@ -743,9 +752,10 @@ const ops: Record<string, Handler> = {
   /** A photo of the campaign as it happens, from a worker who has checked in, or from the team. */
   async addPhoto(c) {
     const u = user(c); const { lat, lng } = c.body;
-    const [o] = await c.db.all(`select o.id,o.owner_id,o.title,o.date,o.status,o.lat,o.lng,(select count(*) from photos where order_id=o.id) n,
+    const [o] = await c.db.all(`select o.id,o.owner_id,o.title,o.date,o.status,o.lat,o.lng,(select count(*) from photos where order_id=o.id) n,(select count(*) from slots where order_id=o.id and role='exotic') adults,
       (select count(*) from slots where order_id=o.id and worker_id=? and status in ('checked_in','approved','paid')) here from orders o where o.id=? and o.type='campaign'`, [u.id, str(c.body.id, 40)]);
     need(o && (o.here || u.is_admin), 'Check in first, then you can send photos.', 404);
+    need(!o.adults, 'No photos are taken or kept of exotic dancers.');
     need(['funded', 'completed'].includes(o.status) && (c.ctx.demo || u.is_admin || o.date === c.today), 'Photos are for the day of the campaign.');
     need(o.n < MAX_PHOTOS, `This campaign already has ${MAX_PHOTOS} photos.`, 409);
     need(isImage(c.body.photo, 300_000), 'That photo is too large. Try again.');
@@ -813,12 +823,13 @@ const ops: Record<string, Handler> = {
   /** Applies, or changes an application. A change keeps the person's place and stage. */
   async joinCrew(c) {
     const u = user(c), b = c.body, { recruit } = await getSettings(c.db, c.today);
-    const [old] = await c.db.all('select status,photo from crew where user_id=?', [u.id]);
+    const [old] = await c.db.all('select status,photo from crew where user_id=?', [u.id]), { sell } = await getSettings(c.db, c.today);
     need(old || recruit.on, 'We are not taking applications right now. Please check back soon.');
     need(old?.status !== 'declined', 'We could not offer you a place this time. Contact us if you think that is a mistake.', 409);
-    const state = str(b.state, 60), area = str(b.area, 60), skills = picked(b.skills, SKILLS), days = picked(b.days, DAYS), show = b.show === true;
+    const state = str(b.state, 60), area = str(b.area, 60), skills = picked(b.skills, sell.exotic ? SKILLS : PUBLIC_SKILLS), days = picked(b.days, DAYS), show = b.show === true;
     need(state && area, 'Choose your state and area.');
     need(skills, 'Pick at least one job you are available for.');
+    need(!skills.includes(',exotic,') || b.exotic === true, 'Tick the box to say that you choose exotic dancing yourself.');
     need(days, 'Pick at least one day you are free.');
     need(b.photo == null || isImage(b.photo, 60_000), 'That photo is too large. Try another one.');
     const photo: string | null = show ? b.photo ?? null : null;
@@ -888,9 +899,9 @@ const ops: Record<string, Handler> = {
     if (n < Math.max(1, set.recruit.showFrom) && !first) return { open: false, first: false, rows: [], more: false, count: 0, states: [] };
     const state = str(c.body.state, 60), skill = str(c.body.skill, 20), page = Number.isInteger(c.body.page) && c.body.page > 0 ? Math.min(c.body.page, 1000) : 0;
     const rows = await c.db.all(`select u.name,k.state,k.area,k.skills,k.status,k.photo from ${ON_SHOW} and (?='' or k.state=?) and (?='' or k.skills like ?)
-      order by case k.status when 'trained' then 0 else 1 end, k.moved_at, k.user_id limit ? offset ?`, [state, state, skill, `%,${Object.hasOwn(SKILLS, skill) ? skill : ''},%`, CREW_PAGE + 1, page * CREW_PAGE]);
+      order by case k.status when 'trained' then 0 else 1 end, k.moved_at, k.user_id limit ? offset ?`, [state, state, skill, `%,${Object.hasOwn(PUBLIC_SKILLS, skill) ? skill : ''},%`, CREW_PAGE + 1, page * CREW_PAGE]);
     const states = await c.db.all(`select k.state, count(*) n from ${ON_SHOW} group by k.state order by k.state`);
-    return { open: true, first, count: n, states, more: rows.length > CREW_PAGE, rows: rows.slice(0, CREW_PAGE).map(({ name, status, ...r }) => ({ ...r, name: firstName(name), trained: status === 'trained' })) };
+    return { open: true, first, count: n, states, more: rows.length > CREW_PAGE, rows: rows.slice(0, CREW_PAGE).map(({ name, status, skills, ...r }) => ({ ...r, skills: skills.replace(',exotic,', ','), name: firstName(name), trained: status === 'trained' })) };
   },
 
   async myEarly(c) {
@@ -980,10 +991,10 @@ const ops: Record<string, Handler> = {
       `select o.id,${OPEN_TITLE} title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,case when o.kind='celebration' then null else o.thumb end thumb,o.kind,o.spec,
         s.role, s.pay+s.extra+s.tip pay, s.tip, count(*) open from orders o join slots s on s.order_id=o.id
        where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra+s.tip,s.tip order by o.date limit 600`, [c.today]);
-    const jobs = new Map<string, any>();
+    const jobs = new Map<string, any>(), dancer = rows.some((r) => r.role === 'exotic') && await mayDance(c, c.user?.id);
     for (const { role, pay, tip, open, spec, ...o } of rows) {
-      if (isOver(o as any, Date.parse(c.now))) continue;
-      if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, roles: [] }); }
+      if (isOver(o as any, Date.parse(c.now)) || (role === 'exotic' && !dancer)) continue;
+      if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, venue: x.venue, roles: [] }); }
       jobs.get(o.id).roles.push({ role, pay, tip, open });
     }
     return [...jobs.values()];
@@ -1028,9 +1039,10 @@ const ops: Record<string, Handler> = {
 
   async alerts(c) {
     const u = user(c);
-    const rows = await c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,${OPEN_TITLE} title,o.area,o.date,o.start,o.hours from alerts a join orders o on o.id=a.order_id
+    const rows = await c.db.all(`select a.order_id id,a.km,a.created_at,a.seen_at,${OPEN_TITLE} title,o.area,o.date,o.start,o.hours,(select count(*) from slots where order_id=o.id and role='exotic') adults from alerts a join orders o on o.id=a.order_id
       where a.user_id=? and o.status='funded' and o.date>=? and exists(select 1 from slots where order_id=o.id and status='open') order by a.created_at desc limit 30`, [u.id, c.today]);
-    return rows.filter((o) => !isOver(o as any, Date.parse(c.now)));
+    const dancer = rows.some((o) => o.adults) && await mayDance(c, u.id);
+    return rows.filter((o) => !isOver(o as any, Date.parse(c.now)) && (!o.adults || dancer)).map(({ adults, ...o }) => o);
   },
 
   async seenAlerts(c) {
@@ -1067,6 +1079,10 @@ const ops: Record<string, Handler> = {
     need(o && o.date >= c.today && !isOver(o as any, Date.parse(c.now)), 'That job is no longer open.', 404);
     need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
     need(c.body.role !== 'create' || c.body.post === true, 'Tick the box to agree how the video is made and posted.');
+    if (c.body.role === 'exotic') {
+      need(await mayDance(c, u.id), 'That job is no longer open.', 404);
+      need(c.body.exotic === true, 'Tick the box to say that you choose this job yourself.');
+    }
     need(o.owner_id !== u.id, 'You cannot work on your own campaign.');
     const busy = await c.db.all(`select 1 from slots s join orders o on o.id=s.order_id where s.worker_id=? and o.date=? and s.status in ('taken','checked_in') and o.status='funded'`, [u.id, o.date]);
     need(!busy.length, 'You already have a job on that day.', 409);
@@ -1130,8 +1146,9 @@ const ops: Record<string, Handler> = {
     need(/^[A-Z0-9]{6,20}$/.test(number), 'Enter the number on your ID.');
     need(isImage(b.idPhoto) && isImage(b.face), 'Add a photo of your ID and take your face photo.');
     need(b.consent === true, 'We need your permission to check your ID and face.');
-    const [old] = await c.db.all('select status,id_media,face_media from verifications where user_id=?', [u.id]);
-    need(old?.status !== 'approved', 'You are already verified.', 409);
+    const [old] = await c.db.all('select status,adult from verifications where user_id=?', [u.id]);
+    // Approved before we recorded ages: they can send it once more, for the jobs and bookings that need it.
+    need(old?.status !== 'approved' || !old.adult, 'You are already verified.', 409);
     const [idm, face] = [newId(), newId()];
     const put = async (id: string, kind: string, data: string): Promise<[string, unknown[]]> =>
       ['insert into media(id,owner_id,kind,data,created_at) values(?,?,?,?,?)', [id, u.id, kind, await seal(data, c.ctx.secret), c.now]];
@@ -1139,7 +1156,7 @@ const ops: Record<string, Handler> = {
       await put(idm, 'id', b.idPhoto), await put(face, 'face', b.face),
       [`insert into verifications(user_id,id_type,id_number,id_last4,id_media,face_media,status,created_at) values(?,?,?,?,?,?,'pending',?)
         on conflict(user_id) do update set id_type=excluded.id_type,id_number=excluded.id_number,id_last4=excluded.id_last4,id_media=excluded.id_media,
-        face_media=excluded.face_media,status='pending',note=null,created_at=excluded.created_at,decided_at=null`,
+        face_media=excluded.face_media,status='pending',adult=0,note=null,created_at=excluded.created_at,decided_at=null`,
         [u.id, b.idType as IdType, await seal(number, c.ctx.secret), number.slice(-4), idm, face, c.now]],
       ['delete from media where owner_id=? and id not in (?,?)', [u.id, idm, face]],
     ]);
@@ -1332,12 +1349,13 @@ const ops: Record<string, Handler> = {
   async adminVerify(c) {
     const a = admin(c); const id = str(c.body.user, 40); const ok = c.body.approve === true;
     need(ok || str(c.body.note, 200), 'Say why, so the worker can fix it.');
+    need(!ok || c.body.adult === true, 'Check the date of birth on the ID. Only people who are 18 or older can be approved.');
     const [waiting] = await c.db.all(`select 1 from verifications where user_id=? and status='pending'`, [id]);
     // The ID photo and number are only needed for this check, so they are deleted straight after it.
     await c.db.batch([
       [`delete from media where id=(select id_media from verifications where user_id=? and status='pending')`, [id]],
-      [`update verifications set status=?, note=?, decided_at=?, id_number=null, id_media=null where user_id=? and status='pending'`,
-        [ok ? 'approved' : 'rejected', ok ? null : str(c.body.note, 200), c.now, id]],
+      [`update verifications set status=?, adult=?, note=?, decided_at=?, id_number=null, id_media=null where user_id=? and status='pending'`,
+        [ok ? 'approved' : 'rejected', ok ? 1 : 0, ok ? null : str(c.body.note, 200), c.now, id]],
       audit(a.id, ok ? 'verify' : 'reject', id, c.now),
     ]);
     if (waiting) await important(c, 'u.id=?', [id], { title: ok ? 'Your ID is verified' : 'We could not accept your ID', body: ok ? 'You are ready to be paid for your jobs. Check that your bank details are saved.' : `${str(c.body.note, 200)} Please send it again.`, url: '/#account', open: 'Open my account', key: `id/${id}/${c.now}` });

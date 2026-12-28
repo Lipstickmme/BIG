@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../icons.tsx';
 import type { Design, SceneSpec } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
 import { niceDate, Photo, places, Stars, startFresh, stored, useApp } from '../ui.tsx';
-import { PackageCards } from './Packages.tsx';
+import { PackageCards, Specials } from './Packages.tsx';
 
 const CREW: SceneSpec = { people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 4, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 2, talkers: 0, mascots: 1, shirts: true, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, creators: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
 
@@ -48,6 +48,8 @@ export function Home({ wait }: { wait: React.ReactNode }) {
         <PackageCards swipe />
         <p><a href="#packages">Compare all packages, or build your own</a></p>
       </section>
+
+      <div className="band"><Specials /></div>
 
       <First drive={show?.drive} />
 

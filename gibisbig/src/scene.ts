@@ -14,7 +14,7 @@ export const PLACES: Record<Place, { label: string; horizon: number }> = {
   junction: { label: 'Busy junction', horizon: 0.4 }, campus: { label: 'Campus gate', horizon: 0.44 },
   market: { label: 'Market', horizon: 0.36 }, rally: { label: 'Open ground', horizon: 0.4 },
 };
-export type SceneSpec = Pick<CampaignSpec, 'people' | 'banners' | 'bannerW' | 'bannerH' | 'flags' | 'flagSize' | 'posters' | 'posterSize' | 'dancers' | 'talkers' | 'mascots' | 'shirts' | 'caps' | 'bandanas' | 'food' | 'djs' | 'cakes' | 'balloons' | 'saxes' | 'violins' | 'bands' | 'charity' | 'bouncers' | 'creators' | 'cars' | 'supercars' | 'trucks' | 'buses' | 'paint'>;
+export type SceneSpec = Pick<CampaignSpec, 'people' | 'banners' | 'bannerW' | 'bannerH' | 'flags' | 'flagSize' | 'posters' | 'posterSize' | 'dancers' | 'talkers' | 'mascots' | 'shirts' | 'caps' | 'bandanas' | 'food' | 'djs' | 'cakes' | 'balloons' | 'saxes' | 'violins' | 'bands' | 'charity' | 'bouncers' | 'creators' | 'cars' | 'supercars' | 'trucks' | 'buses' | 'paint' | 'culturals' | 'hypes' | 'limos' | 'bikers' | 'skaters' | 'exotics'>;
 
 interface Sprite {
   /** Pixels per foot in the photo. */ ppf: number;
@@ -39,10 +39,11 @@ const SPRITES: Record<string, Sprite> = {
 };
 const ROLE_SPRITES: Record<Role, string[]> = {
   banner: ['banner_f', 'banner_m'], flag: ['flag_m', 'flag_f'], poster: ['poster_f', 'poster_m'], dance: ['dance_m'],
-  talk: ['talk_f'], mascot: ['mascot'], wear: ['stand_m', 'stand_f'],
+  talk: ['talk_f'], mascot: ['mascot'], exotic: ['dance_m'], wear: ['stand_m', 'stand_f'],
 };
 /** Things that stand with the crew: how wide they are in feet, and how tall. */
 const PROPS = { dj: { w: 7.2, tall: 6 }, food: { w: 5.6, tall: 3.4 }, cake: { w: 3.4, tall: 4 }, sax: { w: 2.25, tall: 5.9 }, violin: { w: 2.7, tall: 5.8 }, band: { w: 8.8, tall: 6 }, bouncer: { w: 1.95, tall: 6.2 }, creator: { w: 3.74, tall: 6.1 },
+  cultural: { w: 11, tall: 6.8 }, hype: { w: 2.7, tall: 6.8 }, limo: { w: 18, tall: 6 }, biker: { w: 7, tall: 5.3 }, skater: { w: 5.2, tall: 5.6 },
   car: { w: 14, tall: 4.7 }, supercar: { w: 14, tall: 4 }, truck: { w: 19, tall: 9 }, bus: { w: 26, tall: 7.2 } };
 type Prop = keyof typeof PROPS;
 export type Vehicle = 'car' | 'supercar' | 'truck' | 'bus';
@@ -148,9 +149,9 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
     });
   }
   const flagW = FLAG_SIZES[s.flagSize].w;
-  const width: Record<Role, number> = { banner: 0, flag: 2.4 + flagW, poster: s.posterSize === 'A0' ? 3.4 : 2.5, dance: 3.3, talk: 2.4, mascot: 3.2, wear: 2.1 };
+  const width: Record<Role, number> = { banner: 0, flag: 2.4 + flagW, poster: s.posterSize === 'A0' ? 3.4 : 2.5, dance: 3.3, talk: 2.4, mascot: 3.2, wear: 2.1, exotic: 3.3 };
   const tall: Partial<Record<Role, number>> = { flag: 7.7, mascot: 6.4 };
-  for (const role of ['mascot', 'dance', 'talk', 'poster', 'wear', 'flag'] as Role[])
+  for (const role of ['mascot', 'dance', 'exotic', 'talk', 'poster', 'wear', 'flag'] as Role[])
     for (let i = 0; i < roles[role]; i++) {
       total++;
       if (left <= 0) continue;
@@ -164,7 +165,7 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
       const set = role === 'poster' ? [s.posterSize === 'A1' ? 'poster_f' : 'poster_m'] : ROLE_SPRITES[role];
       units.push({ role, w: width[role], tall: tall[role] ?? 5.8, members: [{ sprite: set[i % set.length], flip: role !== 'flag' && role !== 'talk' && (set.length > 1 ? i % 4 > 1 : i % 2 > 0), dx: 0 }] });
     }
-  const props: Unit[] = ([['supercar', Math.min(3, s.supercars)], ['car', Math.min(3, s.cars)], ['bouncer', Math.min(6, s.bouncers)], ['creator', Math.min(3, s.creators ?? 0)], ['band', Math.min(2, s.bands)], ['sax', Math.min(3, s.saxes)], ['violin', Math.min(3, s.violins)], ['cake', Math.min(2, s.cakes)], ['food', Math.min(1, s.food + s.charity)], ['dj', Math.min(2, s.djs)]] as [Prop, number][])
+  const props: Unit[] = ([['hype', Math.min(3, s.hypes ?? 0)], ['skater', Math.min(5, s.skaters ?? 0)], ['cultural', Math.min(2, s.culturals ?? 0)], ['biker', Math.min(5, s.bikers ?? 0)], ['limo', Math.min(2, s.limos ?? 0)], ['supercar', Math.min(3, s.supercars)], ['car', Math.min(3, s.cars)], ['bouncer', Math.min(6, s.bouncers)], ['creator', Math.min(3, s.creators ?? 0)], ['band', Math.min(2, s.bands)], ['sax', Math.min(3, s.saxes)], ['violin', Math.min(3, s.violins)], ['cake', Math.min(2, s.cakes)], ['food', Math.min(1, s.food + s.charity)], ['dj', Math.min(2, s.djs)]] as [Prop, number][])
     .flatMap(([prop, n]) => Array.from({ length: n }, (): Unit => ({ role: 'wear', prop, w: PROPS[prop].w + 0.4, tall: PROPS[prop].tall, members: [] })));
   // Buses and trucks are taller than people, so the crew stands in front of them.
   const fleet: Vehicle[] = [...Array<Vehicle>(Math.min(2, s.buses)).fill('bus'), ...Array<Vehicle>(Math.min(2, s.trucks)).fill('truck')];
@@ -172,7 +173,7 @@ function layout(s: SceneSpec): { placed: Placed[]; rows: number; width: number; 
   units.unshift(...props);
   const ordered = raised ? [...units, ...banners] : [...banners, ...units];
   const sum = ordered.reduce((a, u) => a + u.w, 0);
-  const target = Math.max(...ordered.map((u) => u.w), ...fleet.map((v) => PROPS[v].w * 0.8), Math.min(sum, Math.max(15.5, Math.sqrt(sum) * 2.9, Math.min(s.cars + s.supercars ? 32 : 24, (raised ? 0 : (banners[0]?.w ?? 0)) + props.reduce((a, u) => a + u.w, 0.1)))));
+  const target = Math.max(...ordered.map((u) => u.w), ...fleet.map((v) => PROPS[v].w * 0.8), Math.min(sum, Math.max(15.5, Math.sqrt(sum) * 2.9, Math.min(s.cars + s.supercars + (s.limos ?? 0) + (s.bikers ?? 0) + (s.culturals ?? 0) ? 32 : 24, (raised ? 0 : (banners[0]?.w ?? 0)) + props.reduce((a, u) => a + u.w, 0.1)))));
   const rows: Unit[][] = [[]]; let used = 0;
   for (const u of ordered) {
     if (used + u.w > target + 0.01 && rows.at(-1)!.length) { rows.push([]); used = 0; }
@@ -270,7 +271,8 @@ export class Scene {
       if (unit.prop ? !this.props.has(unit.prop) : !unit.members.every((m) => this.people.has(`${m.sprite}|${m.flip}`)) || !this.panels.size) continue;
       if (unit.prop) {
         const im = this.props.get(unit.prop)!, w = PROPS[unit.prop].w * f, h = (w * im.height) / im.width, beat = unit.prop === 'dj' ? Math.abs(Math.sin(t * 6)) * 0.006 : 0;
-        g.fillStyle = 'rgba(20,10,0,.24)'; g.beginPath(); g.ellipse(cx, feet - f * 0.06, w * 0.5, f * 0.22, 0, 0, 7); g.fill();
+        // The limo stands a step behind its models, so its shadow does too.
+        g.fillStyle = 'rgba(20,10,0,.24)'; g.beginPath(); g.ellipse(cx, feet - f * (unit.prop === 'limo' ? 1.25 : 0.06), w * 0.5, f * 0.22, 0, 0, 7); g.fill();
         g.drawImage(im, cx - w / 2, feet - h * (1 + beat), w, h * (1 + beat));
       } else if (unit.hold) this.banner(g, unit, cx, feet, f, t);
       else this.person(g, unit.members[0], unit.role, cx, feet, f, t, x, spec);
@@ -299,7 +301,7 @@ export class Scene {
       g.restore();
       return;
     }
-    const dance = role === 'dance', mascot = role === 'mascot';
+    const dance = role === 'dance' || role === 'exotic', mascot = role === 'mascot';
     this.body(g, key, m.sprite, cx, feet, f, dance ? Math.sin(beat) * 0.07 : mascot ? Math.sin(beat / 2) * 0.03 : 0, dance ? Math.abs(Math.sin(beat)) * f * 0.28 : 0);
   }
 

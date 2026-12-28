@@ -103,7 +103,7 @@ test('full journey: invoice, funding, work, verification before pay, refund and 
   await worker.ok('saveBank', { bankName: 'GTBank', accountName: 'User 04', accountNumber: '0123456789' });
   const view = await team.ok('adminOverview');
   assert.equal((await team.ok('adminMedia', { id: view.verifications[0].id_media })).data, PNG);
-  await team.ok('adminVerify', { user: view.verifications[0].user_id, approve: true });
+  await team.ok('adminVerify', { user: view.verifications[0].user_id, approve: true, adult: true });
   assert.equal((await team.raw('adminMedia', { id: view.verifications[0].id_media })).status, 404, 'ID photo is deleted after the check');
   await team.ok('adminPayWorker', { slot: work.id });
   assert.equal((await team.raw('adminPayWorker', { slot: work.id })).status, 409, 'cannot be paid twice');
@@ -710,7 +710,7 @@ test('a content creator posts after the customer says yes, is paid once the link
   await boss.ok('completeCampaign', { id });
   await w.ok('verify', { idType: 'passport', idNumber: 'A12345678', idPhoto: PNG, face: PNG, consent: true });
   await w.ok('saveBank', { bankName: 'GTBank', accountName: 'User 02', accountNumber: '0123456789' });
-  await team.ok('adminVerify', { user: (await team.ok('adminOverview')).verifications[0].user_id, approve: true });
+  await team.ok('adminVerify', { user: (await team.ok('adminOverview')).verifications[0].user_id, approve: true, adult: true });
   assert.match((await team.raw('adminPayWorker', { slot })).data.error, /not said yes/);
   await boss.ok('approvePost', { id });
   assert.equal((await boss.raw('approvePost', { id })).status, 409);
@@ -739,7 +739,7 @@ test('a content creator is still paid a week later when the customer never says 
   await w.ok('checkIn', { slot }); await boss.ok('completeCampaign', { id });
   await w.ok('verify', { idType: 'passport', idNumber: 'A12345678', idPhoto: PNG, face: PNG, consent: true });
   await w.ok('saveBank', { bankName: 'GTBank', accountName: 'User 12', accountNumber: '0123456789' });
-  await team.ok('adminVerify', { user: (await team.ok('adminOverview')).verifications[0].user_id, approve: true });
+  await team.ok('adminVerify', { user: (await team.ok('adminOverview')).verifications[0].user_id, approve: true, adult: true });
   assert.equal((await team.ok('adminOverview')).payouts[0].unposted, 1);
   assert.equal((await team.raw('adminPayWorker', { slot })).status, 409);
   clock = new Date('2027-03-10T09:00:00Z');
@@ -1014,7 +1014,7 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
   assert.equal((await move(ids[0], 'vetted')).status, 409, 'nobody is vetted without an ID check');
   assert.equal((await move(ids[0], 'trained')).status, 409, 'and nobody skips a step');
   for (const p of [a, d]) await p.ok('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true });
-  for (const user of [ids[0], ids[2]]) await team.ok('adminVerify', { user, approve: true });
+  for (const user of [ids[0], ids[2]]) await team.ok('adminVerify', { user, approve: true, adult: true });
   assert.equal((await move(ids[2], 'vetted')).status, 409, 'the waiting list waits');
   assert.equal((await move(ids[0], 'vetted')).status, 200);
   assert.equal((await person().ok('crew')).open, false, 'the team has not looked at the photo yet');
@@ -1082,7 +1082,7 @@ test('the first businesses: an early look, and one campaign without the cover fe
   const w = person(), { user } = await w.join('08030000703');
   await w.ok('joinCrew', { ...apply, show: true, photo: JPG });
   await w.ok('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true });
-  await team.ok('adminVerify', { user: user.id, approve: true }); await team.ok('adminMoveCrew', { user: user.id, to: 'vetted' });
+  await team.ok('adminVerify', { user: user.id, approve: true, adult: true }); await team.ok('adminMoveCrew', { user: user.id, to: 'vetted' });
   await team.ok('adminCheckPhoto', { user: user.id, at: (await team.ok('adminCrewPhoto', { user: user.id })).photo_at, ok: true });
   assert.deepEqual([(await boss.ok('crew')).first, (await late.ok('crew')).open, (await person().ok('crew')).open], [true, false, false]);
 
@@ -1108,4 +1108,81 @@ test('the first businesses: an early look, and one campaign without the cover fe
   await boss.ok('sendStandby', { slot });
   const job = (await late.ok('jobs')).find((j: any) => j.id === free.id);
   assert.ok(job.roles.some((r: any) => r.role === 'flag' && r.pay === DEFAULT_SETTINGS.rates.hold * 4 + 2000));
+});
+
+test('special campaigns: priced by the hour, bookable without a crew, and with no cover fee when nobody can stand in', async () => {
+  const { person, team } = await world();
+  const only = { ...spec, people: 0, banners: 0, flags: 0, shirts: false, bikers: 4, limos: 1, hours: 2 };
+  assert.equal(checkCampaign(only, '2027-03-01', DEFAULT_SETTINGS), null);
+  assert.match(checkCampaign({ ...only, bikers: 0, limos: 0 }, '2027-03-01', DEFAULT_SETTINGS)!, /at least one person/);
+  assert.match(checkCampaign({ ...only, limos: 6 }, '2027-03-01', DEFAULT_SETTINGS)!, /not valid/);
+  assert.match(checkCampaign(only, '2027-03-01', { ...DEFAULT_SETTINGS, sell: { ...DEFAULT_SETTINGS.sell, limo: false } })!, /Limos with models are not available/);
+  const q = quoteCampaign(only, DEFAULT_SETTINGS);
+  assert.equal(q.extras, 4 * 25000 * 2 + 150000 * 2);
+  assert.equal(q.cover, 0);
+  assert.equal(q.logistics, 8000, 'a limo and bikes bring their own people');
+  assert.equal(quoteCampaign({ ...only, culturals: 1 }, DEFAULT_SETTINGS).logistics, 8000 + 4 * 1000);
+  const boss = person(); await boss.join('08030000003');
+  const { id } = await boss.ok('createCampaign', { spec: only });
+  await team.ok('adminConfirmPayment', { id });
+  assert.equal((await boss.ok('jobs')).length, 0);
+  clock = new Date('2027-03-02T12:00:00Z');
+  await boss.ok('completeCampaign', { id });
+  const o = await boss.ok('order', { id });
+  assert.equal(o.refund_due, 0); assert.equal(o.spec.bikers, 4); assert.equal(o.spec.limos, 1);
+});
+
+test('exotic dancers: adults with a checked ID on both sides, a venue, no other crew, and only workers who chose it', async () => {
+  const { person, team, ctx } = await world();
+  const show = { ...spec, title: 'Club Nova', people: 0, banners: 0, flags: 0, shirts: false, exotics: 1, venue: 'club' as const, adultsOnly: true, meeting: 'Club Nova, 4 Allen Avenue' };
+  const says = (x: Partial<CampaignSpec>) => checkCampaign({ ...show, ...x }, '2027-03-01', DEFAULT_SETTINGS);
+  assert.equal(says({}), null);
+  assert.equal(says({ djs: 1, bouncers: 2 }), null);
+  for (const kind of ['political', 'charity', 'community', 'professional'] as const) assert.match(says({ kind, election: 'state' })!, /only for a business event or an adult celebration/);
+  for (const x of [{ from: 'campus' as const }, { meeting: 'UNILAG campus hall' }, { title: 'Kids party' }, { meeting: 'Beside the school' }]) assert.match(says(x)!, /never booked for a campus/);
+  for (const x of [{ dancers: 1 }, { creators: 1 }, { people: 3 }, { charity: 1 }, { shirts: true }]) assert.match(says(x)!, /booked on their own/);
+  assert.match(says({ venue: undefined })!, /kind of venue/); assert.match(says({ venue: 'home' as any })!, /kind of venue/);
+  assert.match(says({ adultsOnly: false })!, /agree to the rules/);
+  assert.match(checkCampaign(show, '2027-03-01', { ...DEFAULT_SETTINGS, sell: { ...DEFAULT_SETTINGS.sell, exotic: false } })!, /not available/);
+
+  const check = async (p: ReturnType<typeof person>, id: string) => { await p.ok('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true }); await team.ok('adminVerify', { user: id, approve: true, adult: true }); };
+  const boss = person(), b = (await boss.join('08030000003')).user;
+  assert.equal((await boss.raw('createCampaign', { spec: show })).status, 403, 'no ID, no booking');
+  await boss.ok('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true });
+  assert.equal((await boss.raw('createCampaign', { spec: show })).status, 403, 'an ID that is waiting does not count');
+  assert.notEqual((await team.raw('adminVerify', { user: b.id, approve: true })).status, 200, 'the team has to look at the date of birth');
+  await team.ok('adminVerify', { user: b.id, approve: true, adult: true });
+  // An ID accepted before ages were recorded is sent once more.
+  await ctx.db.run('update verifications set adult=0 where user_id=?', [b.id]);
+  assert.equal((await boss.raw('createCampaign', { spec: show })).status, 403);
+  await check(boss, b.id);
+  assert.equal((await boss.raw('verify', { idType: 'passport', idNumber: 'A1234567', idPhoto: PNG, face: PNG, consent: true })).status, 409);
+
+  const apply = { state: 'Lagos', area: 'Ikeja', days: ['fri'], about: '', show: false };
+  const near = { km: 25, area: 'Ikeja', lat: 6.6, lng: 3.35 };
+  const [chose, other, unchecked] = [person(), person(), person()], ids: string[] = [];
+  for (const [i, p] of [chose, other, unchecked].entries()) { ids.push((await p.join(`0803000001${i}`)).user.id); await p.ok('saveAlerts', near); }
+  assert.notEqual((await chose.raw('joinCrew', { ...apply, skills: ['dance', 'exotic'] })).status, 200, 'the choice needs its own tick');
+  await chose.ok('joinCrew', { ...apply, skills: ['dance', 'exotic'], exotic: true }); await check(chose, ids[0]);
+  await other.ok('joinCrew', { ...apply, skills: ['dance'] }); await check(other, ids[1]);
+  await unchecked.ok('joinCrew', { ...apply, skills: ['exotic'], exotic: true });
+
+  const { id } = await boss.ok('createCampaign', { spec: show });
+  await team.ok('adminConfirmPayment', { id });
+  assert.equal((await chose.ok('jobs'))[0].venue, 'club');
+  assert.equal((await chose.ok('alerts')).length, 1);
+  for (const p of [other, unchecked, person()]) assert.equal((await p.ok('jobs')).length, 0);
+  for (const p of [other, unchecked]) { assert.equal((await p.ok('alerts')).length, 0); assert.equal((await p.raw('takeJob', { id, role: 'exotic', exotic: true })).status, 404); }
+  assert.notEqual((await chose.raw('takeJob', { id, role: 'exotic' })).status, 200);
+  assert.notEqual((await boss.raw('changePlan', { id, start: '09:00', meeting: 'The campus hall' })).status, 200);
+  await chose.ok('takeJob', { id, role: 'exotic', exotic: true });
+  const [w] = await chose.ok('myWork');
+  assert.equal(w.pay, 25000 * 4);
+  clock = new Date('2027-03-02T09:00:00Z');
+  await chose.ok('checkIn', { slot: w.id });
+  assert.match((await chose.raw('addPhoto', { id, photo: PNG })).data.error, /No photos/);
+
+  // Switched off, nobody can add it to their application.
+  await team.ok('adminSaveSettings', { settings: { sell: { exotic: false } } });
+  assert.notEqual((await unchecked.raw('joinCrew', { ...apply, skills: ['exotic'], exotic: true })).status, 200);
 });
