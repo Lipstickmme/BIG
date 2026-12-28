@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '9';
+export const SCHEMA_VERSION = '10';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -97,7 +97,9 @@ create table if not exists crew(
   -- show: the worker agreed to be on the public list. photo_ok: 0 the team has not looked at the photo, 1 fine to show, 2 not.
   show integer not null default 0, photo text, photo_at text, photo_ok integer not null default 0,
   -- told=0: on the waiting list, and not yet told that a place came up.
-  told integer not null default 0, created_at text not null, moved_at text);
+  told integer not null default 0, created_at text not null, moved_at text,
+  -- The training lessons this person has passed, as ,job,time, and so on.
+  done text not null default ',');
 create index if not exists crew_status on crew(status, created_at);
 create table if not exists early(
   user_id text primary key references users(id), business text not null, state text not null, plan text not null, created_at text not null);

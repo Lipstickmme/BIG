@@ -200,7 +200,6 @@ export const PLACEHOLDERS = [
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot', 'creator.pay',
   'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
   'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
-  'recruit.training',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
   'company.address', 'company.phone', 'company.email',
 ];

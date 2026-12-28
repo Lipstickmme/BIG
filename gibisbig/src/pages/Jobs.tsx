@@ -137,7 +137,7 @@ export function JoinCrew() {
   const { user, settings: { recruit } } = useApp(); const [m, setM] = useState<any>(undefined);
   useEffect(() => { setM(undefined); if (user) api('myCrew').then((r) => setM(r.mine), () => {}); else setM(null); }, [user?.id]);
   if (m === undefined || (!m && !recruit.on)) return null;
-  const says = !m ? 'Get checked and trained, so you are ready for campaigns. Applying is free.' : m.status === 'declined' ? 'We could not offer you a place this time.' : m.status === 'trained' ? 'You are vetted and trained.' : m.status === 'vetted' ? 'You are vetted. Training is next.' : m.place === 'waiting' ? 'You are on the waiting list.' : 'Your application is in. See what comes next.';
+  const says = !m ? 'Get checked and trained, so you are ready for campaigns. Applying is free.' : m.status === 'declined' ? 'We could not offer you a place this time.' : m.status === 'trained' ? 'You are vetted and trained.' : m.status === 'vetted' ? m.passed < m.lessons ? 'You are vetted. Finish your online training next.' : 'You are vetted, and you finished every lesson.' : m.place === 'waiting' ? 'You are on the waiting list.' : 'Your application is in. See what comes next.';
   return <section className="alerts"><Icon name="people" size={44} /><div><strong>{m ? 'Your crew application' : `Join our first ${recruit.places.toLocaleString('en-NG')} workers`}</strong><small>{says}</small></div><a className="btn small" href="#join">{m ? 'Open' : 'Apply'}</a></section>;
 }
 

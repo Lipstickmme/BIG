@@ -5,6 +5,7 @@ import { deliveryPrice, naira } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Pin } from '../SignIn.tsx';
 import { useAction, useApp } from '../ui.tsx';
+import { TeamLessons } from './TeamLessons.tsx';
 
 type Key = Exclude<keyof Settings, 'confirmed'>;
 const LABEL: Record<string, string> = {
@@ -18,7 +19,7 @@ const LABEL: Record<string, string> = {
   'bank.bankName': 'Bank', 'bank.accountName': 'Account name', 'bank.accountNumber': 'Account number', 'solana.address': 'Solana wallet address', 'solana.nairaPerUsdc': 'Naira for 1 USDC',
   'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.whatsapp': 'WhatsApp link', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
-  'recruit.on': 'Take applications', 'recruit.places': 'Places', 'recruit.showFrom': 'Open the public crew list at this many people', 'recruit.training': 'Training details: what it covers, where and when. Everyone with an application sees this',
+  'recruit.on': 'Take applications', 'recruit.places': 'Places', 'recruit.showFrom': 'Open the public crew list at this many people', 'recruit.training': 'Extra note about the training, such as a live class (optional)',
   'early.on': 'Let businesses join the early list', 'early.places': 'Places', 'early.offer': 'Give each one their first campaign without the no-show cover fee',
   'signups.on': 'Limit new sign-ups', 'signups.limit': 'Most new people', 'signups.hours': 'In how many hours', 'signups.paused': 'Pause all new sign-ups now', 'signups.message': 'What people see when sign-ups are full or paused',
   'small.on': 'Sell this package', 'small.price': 'Price, all in', 'small.hours': 'Hours held', 'small.printCost': 'What the banner costs you to make', 'small.lagosOnly': 'Lagos only', 'pass.on': 'Sell this pass', 'pass.price': 'Price', 'pass.days': 'Days before a refund', 'pass.sharePercent': 'Most places passes can take, %',
@@ -75,7 +76,7 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
 
 export function TeamSettings({ start, onSaved }: { start: Settings; onSaved: (s: Settings) => void }) {
   return <div className="settings"><p>Tap a line to open it. Each one saves on its own. Invoices already made keep their old prices. Items marked <em className="tag">confirm</em> are starting figures: change them, or press Save to accept them.</p>
-    {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}<EmailStatus /></div>;
+    {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}<TeamLessons /><EmailStatus /></div>;
 }
 
 function EmailStatus() {

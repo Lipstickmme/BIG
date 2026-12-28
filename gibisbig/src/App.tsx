@@ -13,7 +13,7 @@ import { Packages } from './pages/Packages.tsx';
 // Home and packages come with the app. Every other page is fetched when it is opened, or while the phone is idle.
 const loadStudio = () => import('./pages/Studio.tsx'), loadAccount = () => import('./pages/Account.tsx'), loadJobs = () => import('./pages/Jobs.tsx');
 const Studio = lazy(() => loadStudio().then((m) => ({ default: m.Studio }))), Account = lazy(() => loadAccount().then((m) => ({ default: m.Account }))), Jobs = lazy(() => loadJobs().then((m) => ({ default: m.Jobs })));
-const Invoice = lazy(() => import('./pages/Invoice.tsx').then((m) => ({ default: m.Invoice }))), Partner = lazy(() => import('./pages/Partner.tsx').then((m) => ({ default: m.Partner }))), Join = lazy(() => import('./pages/Join.tsx').then((m) => ({ default: m.Join }))), Crew = lazy(() => import('./pages/Crew.tsx').then((m) => ({ default: m.Crew }))), Rules = lazy(() => import('./pages/Rules.tsx').then((m) => ({ default: m.Rules })));
+const Invoice = lazy(() => import('./pages/Invoice.tsx').then((m) => ({ default: m.Invoice }))), Partner = lazy(() => import('./pages/Partner.tsx').then((m) => ({ default: m.Partner }))), Join = lazy(() => import('./pages/Join.tsx').then((m) => ({ default: m.Join }))), Training = lazy(() => import('./pages/Training.tsx').then((m) => ({ default: m.Training }))), Crew = lazy(() => import('./pages/Crew.tsx').then((m) => ({ default: m.Crew }))), Rules = lazy(() => import('./pages/Rules.tsx').then((m) => ({ default: m.Rules })));
 const Shop = lazy(() => import('./pages/Shop.tsx').then((m) => ({ default: m.Shop }))), Small = lazy(() => import('./pages/Small.tsx').then((m) => ({ default: m.Small }))), Support = lazy(() => import('./pages/Support.tsx').then((m) => ({ default: m.Support }))), Team = lazy(() => import('./pages/Team.tsx').then((m) => ({ default: m.Team })));
 /** Pages that show the same thing to everyone, so they can open on the prices seen last time while the new ones arrive. */
 const OPEN = ['packages', 'studio', 'small', 'shop', 'rules'];
@@ -104,7 +104,7 @@ export function App() {
   const wa = app.settings.company.whatsapp;
   const [name, id] = page.startsWith('invoice-') ? ['invoice', page.slice(8)] : page.startsWith('support-') ? ['support', page.slice(8)] : page.startsWith('stop-') ? ['stop', page.slice(5)] : [page, ''];
   const view: Record<string, React.ReactNode> = {
-    studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, join: <Join />, crew: <Crew />, small: <Small />, support: <Support id={id} />, stop: <StopEmails key={id} link={id} />, invoice: <Invoice key={id} id={id} />,
+    studio: <Studio />, packages: <Packages />, jobs: <Jobs />, shop: <Shop />, partner: <Partner />, account: <Account key={app.user?.id} />, team: <Team key={app.user?.id} />, rules: <Rules />, join: <Join />, crew: <Crew />, training: <Training />, small: <Small />, support: <Support id={id} />, stop: <StopEmails key={id} link={id} />, invoice: <Invoice key={id} id={id} />,
   };
   // Home shows its top half without waiting for anything.
   const can = !view[name] || (OPEN.includes(name) ? app.ready : !!boot);

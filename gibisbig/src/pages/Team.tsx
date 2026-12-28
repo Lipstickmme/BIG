@@ -237,7 +237,7 @@ export function Download({ what }: { what: keyof typeof SHEET }) {
 const DID: Record<string, string> = {
   complete: 'finished', 'change-plan': 'changed the time or meeting point of', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
   settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:', 'show-review': 'put on the home page:', 'hide-review': 'kept private the review of', 'delete-photo': 'deleted a photo from',
-  'crew-applied': 'moved back to applied:', 'crew-vetted': 'marked as vetted:', 'crew-trained': 'marked as trained:', 'crew-declined': 'turned down the application of', 'crew-photo': 'accepted the crew photo of', 'crew-no-photo': 'refused the crew photo of',
+  lessons: 'changed the training lessons', 'crew-applied': 'moved back to applied:', 'crew-vetted': 'marked as vetted:', 'crew-trained': 'marked as trained:', 'crew-declined': 'turned down the application of', 'crew-photo': 'accepted the crew photo of', 'crew-no-photo': 'refused the crew photo of',
 };
 function Activity() {
   const { rows, foot } = useList('adminActivity', {});

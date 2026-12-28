@@ -1,4 +1,5 @@
 import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, SKILLS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
+import { ANSWERS, DRAFT_LESSONS, MAX_LESSONS, type Lesson } from '../shared/lessons.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
 import { checkCampaign, earlyQuote, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
@@ -371,6 +372,20 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0].slice(0, 20);
 const shorten = (state: string) => (state.startsWith('Abuja') ? 'FCT Abuja' : state);
 /** Keeps the choices we know, in our order, stored so that one of them can be searched for. */
 const picked = (v: unknown, from: object) => { const l = Array.isArray(v) ? Object.keys(from).filter((k) => v.includes(k)) : []; return l.length ? `,${l.join(',')},` : ''; };
+
+async function lessonsOf(db: Db): Promise<{ lessons: Lesson[]; draft: boolean }> {
+  const [r] = await db.all(`select value from settings where key='lessons'`);
+  return r ? { lessons: JSON.parse(r.value), draft: false } : { lessons: DRAFT_LESSONS, draft: true };
+}
+const passed = (done: string, lessons: Lesson[]) => lessons.filter((l) => done.includes(`,${l.id},`)).length;
+/** The person's place in the training. Lessons are for people who have a place, not for the waiting list. */
+async function learner(c: Call): Promise<Row> {
+  const u = user(c), { recruit } = await getSettings(c.db, c.today);
+  const [k] = await c.db.all(`select k.done,r.n from crew k join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
+  need(k, 'The training is for our crew. Apply first.', 403);
+  need(k.n <= recruit.places, 'The training opens for you once you have a place.', 403);
+  return k;
+}
 
 /** The counters on the public pages. All of them are real. */
 async function drive(c: Call, { recruit, early }: Settings) {
@@ -788,8 +803,9 @@ const ops: Record<string, Handler> = {
 
   async myCrew(c) {
     const u = user(c), { recruit } = await getSettings(c.db, c.today);
-    const [r] = await c.db.all(`select k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo,k.photo_ok,r.n from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
-    return { mine: r ? { ...r, place: place(r.n, recruit.places) } : null };
+    const [r] = await c.db.all(`select k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo,k.photo_ok,k.done,r.n from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
+    const { lessons } = await lessonsOf(c.db);
+    return { mine: r ? { ...r, place: place(r.n, recruit.places), passed: passed(r.done, lessons), lessons: lessons.length } : null };
   },
 
   /** Applies, or changes an application. A change keeps the person's place and stage. */
@@ -814,6 +830,41 @@ const ops: Record<string, Handler> = {
     // Whoever gets a place straight away sees it on the page, so only the waiting list is told later.
     if (!old) await c.db.run(`update crew set told=1 where user_id=? and user_id in (select user_id from (${CREW_LINE}) r where n<=?)`, [u.id, recruit.places]);
     return ops.myCrew(c);
+  },
+
+  async lessons(c) {
+    const k = await learner(c), { lessons } = await lessonsOf(c.db);
+    return lessons.map(({ right, ...l }) => ({ ...l, done: k.done.includes(`,${l.id},`) }));
+  },
+
+  async answerLesson(c) {
+    await learner(c); const u = user(c), l = (await lessonsOf(c.db)).lessons.find((x) => x.id === c.body.id);
+    need(l, 'That lesson has changed. Open the page again.', 404);
+    await throttle(c, `lesson:${u.id}`, 200, 60);
+    if (c.body.answer !== l.right) return { right: false };
+    await c.db.run(`update crew set done=done||? where user_id=? and done not like ?`, [`${l.id},`, u.id, `%,${l.id},%`]);
+    return { right: true };
+  },
+
+  async adminLessons(c) { admin(c); return lessonsOf(c.db); },
+
+  /** Lessons keep their id when their words change, so nobody has to repeat one because of a corrected spelling. */
+  async adminSaveLessons(c) {
+    const a = admin(c), given = c.body.lessons;
+    need(Array.isArray(given) && given.length <= MAX_LESSONS, `There can be up to ${MAX_LESSONS} lessons.`);
+    const lessons = given.map((l: any): Lesson => {
+      const out = { id: str(l?.id, 20), title: str(l?.title, 80), text: str(l?.text, 2000), question: str(l?.question, 160), answers: Array.isArray(l?.answers) ? l.answers.map((x: unknown) => str(x, 120)) : [], right: l?.right };
+      need(/^[a-z0-9]+$/.test(out.id), 'Those lessons are not valid.');
+      need(out.title && out.text && out.question && out.answers.length === ANSWERS && out.answers.every(Boolean), 'Give every lesson a title, some words, a question and three answers.');
+      need(Number.isInteger(out.right) && out.right >= 0 && out.right < ANSWERS, 'Mark the right answer of every lesson.');
+      return out;
+    });
+    need(new Set(lessons.map((l) => l.id)).size === lessons.length, 'Those lessons are not valid.');
+    await c.db.batch([
+      [`insert into settings(key,value) values('lessons',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify(lessons)]],
+      audit(a.id, 'lessons', '', c.now),
+    ]);
+    return { lessons, draft: false };
   },
 
   /** Withdraws, and deletes everything the application held. Someone who was turned down stays on record without their photo. */
@@ -856,17 +907,18 @@ const ops: Record<string, Handler> = {
   async leaveEarly(c) { await c.db.run('delete from early where user_id=?', [user(c).id]); return {}; },
 
   async adminCrew(c) {
-    admin(c); const { recruit } = await getSettings(c.db, c.today), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
-    const only: Record<string, [string, unknown[]]> = { applied: [`and k.status='applied' and r.n<=?`, [N]], waiting: [`and k.status='applied' and r.n>?`, [N]], vetted: [`and k.status='vetted'`, []], trained: [`and k.status='trained'`, []], declined: [`and k.status='declined'`, []], photo: ['and k.show=1 and k.photo_ok=0', []] };
+    admin(c); const { recruit } = await getSettings(c.db, c.today), { lessons } = await lessonsOf(c.db), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
+    const learned = lessons.map(() => 'and k.done like ?').join(' '), each = lessons.map((l) => `%,${l.id},%`);
+    const only: Record<string, [string, unknown[]]> = { applied: [`and k.status='applied' and r.n<=?`, [N]], waiting: [`and k.status='applied' and r.n>?`, [N]], vetted: [`and k.status='vetted'`, []], learned: [`and k.status='vetted' ${learned}`, each], trained: [`and k.status='trained'`, []], declined: [`and k.status='declined'`, []], photo: ['and k.show=1 and k.photo_ok=0', []] };
     const [where, args] = Object.hasOwn(only, stage) ? only[stage] : ['', []];
     const from = `from crew k join users u on u.id=k.user_id left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id`;
-    const rows = await c.db.all(`select k.user_id id,u.name,u.phone,u.blocked,k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo_ok,k.created_at,r.n,v.status verified ${from}
+    const rows = await c.db.all(`select k.user_id id,u.name,u.phone,u.blocked,k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo_ok,k.done,k.created_at,r.n,v.status verified ${from}
       where (?='' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or lower(k.state) like ? escape '\\' or lower(k.area) like ? escape '\\') ${where} order by k.created_at, k.user_id limit ? offset ?`,
       [q, like(q), phoneLike(q), like(q), like(q), ...args, PAGE + 1, pageOf(c)]);
     const [counts] = await c.db.all(`select coalesce(sum(case when k.status='applied' and r.n<=? then 1 else 0 end),0) applied, coalesce(sum(case when k.status='applied' and r.n>? then 1 else 0 end),0) waiting,
       coalesce(sum(case when k.status='vetted' then 1 else 0 end),0) vetted, coalesce(sum(case when k.status='trained' then 1 else 0 end),0) trained, coalesce(sum(case when k.show=1 and k.photo_ok=0 then 1 else 0 end),0) photos,
       (select count(*) from ${ON_SHOW}) shown from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id`, [N, N]);
-    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N) })), more: rows.length > PAGE, counts };
+    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N), passed: passed(r.done, lessons), lessons: lessons.length })), more: rows.length > PAGE, counts };
   },
 
   async adminCrewPhoto(c) {
@@ -887,7 +939,7 @@ const ops: Record<string, Handler> = {
 
   async adminMoveCrew(c) {
     const a = admin(c), id = str(c.body.user, 40), to = str(c.body.to, 10), note = str(c.body.note, 200), { recruit } = await getSettings(c.db, c.today);
-    const [k] = await c.db.all(`select k.status,r.n,v.status verified from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id where k.user_id=?`, [id]);
+    const [k] = await c.db.all(`select k.status,k.done,r.n,v.status verified from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id where k.user_id=?`, [id]);
     need(k, 'This person has withdrawn.', 404);
     const from: Record<string, string[]> = { applied: ['vetted', 'declined'], vetted: ['applied', 'trained'], trained: ['vetted'], declined: ['applied', 'vetted', 'trained'] };
     need(Object.hasOwn(from, to) && from[to].includes(k.status), 'That step does not follow from where they are now. Refresh to see.', 409);
@@ -895,12 +947,13 @@ const ops: Record<string, Handler> = {
       need(k.verified === 'approved', 'Approve their ID and face first, under To do. If they have not sent it, ask them to.', 409);
       need(k.n <= recruit.places, 'They are on the waiting list. A place has to open first.', 409);
     }
+    if (to === 'trained') { const { lessons } = await lessonsOf(c.db); need(passed(k.done, lessons) === lessons.length, 'They have not finished the online lessons yet.', 409); }
     // Someone let back in joins the end of the line, so nobody who already has a place loses it.
     const again = k.status === 'declined';
     const n = await c.db.run(`update crew set status=?, note=?, moved_at=?${again ? ', created_at=?, told=0' : ''} where user_id=? and status=?`, [to, to === 'declined' ? note || null : null, c.now, ...(again ? [c.now] : []), id, k.status]);
     need(n === 1, 'Someone on the team just changed this. Refresh to see.', 409);
     await c.db.batch([audit(a.id, `crew-${to}`, id, c.now)]);
-    if (to === 'vetted' && k.status === 'applied') await nudge(c, 'u.id=?', [id], { title: 'You are vetted', body: 'Welcome to the crew. Training is next. Tap to see the details.', url: '/#join' });
+    if (to === 'vetted' && k.status === 'applied') await nudge(c, 'u.id=?', [id], { title: 'You are vetted', body: 'Welcome to the crew. Finish the online training if you have not yet. Tap to see your steps.', url: '/#join' });
     if (to === 'trained') await nudge(c, 'u.id=?', [id], { title: 'You finished training', body: 'You are ready for campaigns. Turn on job alerts so you hear about work near you.', url: '/#jobs' });
     if (to === 'declined') await nudge(c, 'u.id=?', [id], { title: 'About your crew application', body: 'There is news on your application. Tap to read it.', url: '/#join' });
     await offerPlaces(c);

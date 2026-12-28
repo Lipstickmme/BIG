@@ -15,7 +15,8 @@ alter table orders add column if not exists refund_to text;
 alter table orders add column if not exists pay_from text;
 alter table orders add column if not exists pay_from_at text;
 alter table orders add column if not exists pay_check text;
-alter table slots add column if not exists tip integer not null default 0;`;
+alter table slots add column if not exists tip integer not null default 0;
+alter table crew add column if not exists done text not null default ',';`;
 
 /**
  * The same tables for Postgres. Supabase can publish tables in `public` to anyone holding its public key, so every
