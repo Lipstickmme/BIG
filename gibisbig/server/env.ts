@@ -1,3 +1,4 @@
+import { SITE } from '../shared/config.ts';
 import { cleanPhone, type Ctx } from './app.ts';
 import { openPostgres } from './postgres.ts';
 import { createPusher } from './push.ts';
@@ -21,9 +22,8 @@ export function serverContext(env: Record<string, string | undefined> = process.
     const missing = live ? [secret.length < 32 && 'APP_SECRET (32 characters or more)', !/^postgres(ql)?:\/\//.test(url) && 'DATABASE_URL (the Supabase connection string)', !env.ADMIN_PHONES && 'ADMIN_PHONES', !env.ADMIN_SETUP_KEY && 'ADMIN_SETUP_KEY'].filter(Boolean) : [];
     if (missing.length) throw new SetupError(`GIBISBIG is not set up yet. Add these in Vercel, then redeploy: ${missing.join(', ')}.`);
     const db = url ? await openPostgres(url) : await localDb();
-    const site = `https://${env.VERCEL_PROJECT_PRODUCTION_URL ?? 'example.com'}`;
     return {
-      db, push: createPusher(db, secret, site), mail: env.RESEND_API_KEY ? createMailer(env.RESEND_API_KEY.trim(), (env.EMAIL_FROM ?? '').trim(), site) : undefined,
+      db, push: createPusher(db, secret, SITE), mail: env.RESEND_API_KEY ? createMailer(env.RESEND_API_KEY.trim(), (env.EMAIL_FROM ?? '').trim(), SITE) : undefined,
       chain: openChain(env.SOLANA_RPC_URL?.trim() || undefined), secret, secure: live,
       adminPhones: (env.ADMIN_PHONES ?? '').split(',').filter(Boolean).map(cleanPhone), adminKey: env.ADMIN_SETUP_KEY ?? '',
     };
