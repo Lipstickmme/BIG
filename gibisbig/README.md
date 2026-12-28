@@ -65,7 +65,7 @@ Job alerts: a worker chooses an area and a distance. When the team confirms a ca
 distance gets an alert in the app, and on their phone if they allowed notifications. iPhones only allow this after
 GIBISBIG is added to the Home Screen.
 
-The site's main address is https://gibisbig.xyz (`SITE` in `shared/config.ts`, repeated in `index.html` and `vercel.json`). The old
+The site's main address is https://www.gibisbig.xyz (`SITE` in `shared/config.ts`, repeated in `index.html` and `vercel.json`). The old
 vercel.app address sends visitors there.
 
 Emails: optional, through Resend, and only for things that matter. Customers: payment received, order cancelled, refund sent.
