@@ -61,6 +61,11 @@ Money: the customer pays the invoice, the team confirms it, and only then do wor
 finished, people who came are owed their pay, empty places become a refund, and the referring partner is owed 40% of the
 profit. The team makes each bank transfer by hand and records it.
 
+Gifts: someone can pay for a campaign for another person's business (#gift). The order has `hold=1`, which keeps it from workers after payment. When the
+person picks their own day, they open `#gift-<key>` without an account, choose the day, spot and words once, and that releases it. A full surprise is released
+by the team, with "They said yes" in the Team desk, after calling the number the buyer gave. Workers see "Surprise gift" instead of the name. The key is the
+only thing protecting the card, so it never shows a price or a phone number.
+
 Sign-up limit: at most 40 new accounts in any 6 hours, about 160 a day. The next people see a message asking them to come back in a
 few hours. Existing accounts and team numbers are not affected. The Team desk shows the live count, and the number, hours, message
 and a pause box are under Prices and settings, Sign-up limit. How the 40 was worked out, assuming the free plans as of December 2026

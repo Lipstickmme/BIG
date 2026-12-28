@@ -9,7 +9,7 @@ import type { Area } from '../areas.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 
-interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; venue?: Venue; roles: { role: Role; pay: number; tip: number; open: number }[] }
+interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; secret: boolean; paint: boolean; food: boolean; venue?: Venue; roles: { role: Role; pay: number; tip: number; open: number }[] }
 export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt', create: 'creator', exotic: 'stage' };
 const top = (j: Job) => Math.max(...j.roles.map((r) => r.pay));
 
@@ -71,7 +71,7 @@ export function Jobs() {
         {open.thumb && <img className="job-pic" src={open.thumb} alt={`Preview of the ${open.title} campaign`} />}
         <p>{niceDate(open.date)} at {open.start}, for {open.hours} hours<br />{open.area}, {shortState(open.state)}</p>
         {open.kind === 'political' && <p className="note">This is a political campaign. You are paid to campaign, never to vote for anyone.</p>}
-        {open.kind === 'celebration' && <p className="note">This is a surprise. You see the name and meeting point once you join. Please keep it a secret.</p>}
+        {open.secret && <p className="note">This is a surprise. You see the name and meeting point once you join. Please keep it a secret.</p>}
         {open.kind === 'charity' && <p className="note">This is a charity campaign. Please treat everyone who comes with respect.</p>}
         {open.food && <p>Food is part of this campaign.</p>}
         {open.paint && <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />This crew wears paint on the face and arms. I am happy to be painted and I have no skin allergy to paint.</label>}

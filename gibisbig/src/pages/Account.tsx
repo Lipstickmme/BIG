@@ -45,7 +45,7 @@ export function Account() {
       <h2>My campaigns and orders</h2>
       {orders && !orders.length && <p className="empty">Nothing yet. <a href="#studio" onClick={startFresh}>Build a campaign</a> and see how it looks.</p>}
       <ul className="rows">{orders?.map((o) => (
-        <li key={o.id}>{o.thumb && <img src={o.thumb} alt="" />}<div><strong>{o.title}</strong><span>GB-{o.number} · {naira(o.total)}</span>{o.type === 'campaign' && <span>{niceDate(o.date)} · {o.filled} of {o.slots} joined</span>}<em>{STATUS[o.status]}</em></div><div className="btns">{o.type === 'campaign' && o.status === 'completed' && <button className="btn small" disabled={busy} onClick={() => act(async () => app.go(bookAgain(await api('order', { id: o.id }))))}>Book again</button>}<a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></div></li>
+        <li key={o.id}>{o.thumb && <img src={o.thumb} alt="" />}<div><strong>{o.title}</strong><span>GB-{o.number} · {naira(o.total)}</span>{o.type === 'campaign' && <span>{o.date ? niceDate(o.date) : 'No day picked yet'}{!o.hold && ` · ${o.filled} of ${o.slots} joined`}</span>}{o.gift && <span>A gift for {JSON.parse(o.gift).to}</span>}<em>{STATUS[o.status]}</em></div><div className="btns">{o.type === 'campaign' && o.status === 'completed' && <button className="btn small" disabled={busy} onClick={() => act(async () => app.go(bookAgain(await api('order', { id: o.id }))))}>Book again</button>}<a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></div></li>
       ))}</ul>
     </>,
     paid: <>

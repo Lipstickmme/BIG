@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ID_TYPES } from '../../shared/config.ts';
-import { naira, ROLE_LABEL, usdcBack, usdcText, type Role } from '../../shared/pricing.ts';
+import { naira, ROLE_LABEL, usdcBack, usdcText, type Gift, type Role } from '../../shared/pricing.ts';
 import { txLink } from '../../shared/solana.ts';
 import { canPush, turnOnPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
@@ -43,9 +43,10 @@ export function Team() {
         <h2>Payments and orders</h2>
         {!d.orders.length && <p className="empty">No open orders.</p>}
         <ul className="rows">{d.orders.map((o: any) => (
-          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${usdcText(o.pay_usdc)} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? o.refund_to ? <>{usdcBack(o).toFixed(2)} USDC on Solana to <span className="wallet">{o.refund_to}</span></> : `${usdcBack(o).toFixed(2)} USDC. Waiting for the customer to add their wallet` : bank(o)}</span>}{o.status === 'payment_sent' && o.pay_method === 'solana' && <PayCheck o={o} />}<em>{o.status === 'awaiting_payment' ? 'Waiting for payment' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
+          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${usdcText(o.pay_usdc)} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.gift && <GiftNote o={o} />}{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? o.refund_to ? <>{usdcBack(o).toFixed(2)} USDC on Solana to <span className="wallet">{o.refund_to}</span></> : `${usdcBack(o).toFixed(2)} USDC. Waiting for the customer to add their wallet` : bank(o)}</span>}{o.status === 'payment_sent' && o.pay_method === 'solana' && <PayCheck o={o} />}<em>{o.status === 'awaiting_payment' ? 'Waiting for payment' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
             <div className="btns"><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a>{o.pay_ref && o.status === 'payment_sent' && !DEMO && <button className="btn small ghost" disabled={busy} onClick={() => does('checkPayment', { id: o.id }, 'Checked again.')}>Check again</button>}{o.pay_ref && <a className="btn small ghost" href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">See on Solscan</a>}
-              {['awaiting_payment', 'payment_sent'].includes(o.status) && <button className="btn small" disabled={busy} onClick={() => does('adminConfirmPayment', { id: o.id }, 'Payment confirmed. It is live.')}>Money received</button>}
+              {['awaiting_payment', 'payment_sent'].includes(o.status) && <button className="btn small" disabled={busy} onClick={() => does('adminConfirmPayment', { id: o.id }, o.gift ? 'Payment confirmed. The gift is ready for its next step.' : 'Payment confirmed. It is live.')}>Money received</button>}
+              {o.status === 'funded' && !!o.hold && JSON.parse(o.gift).how === 'surprise' && <button className="btn small" disabled={busy} onClick={() => does('adminAgreeGift', { id: o.id }, 'Saved. Workers can see the job now.')}>They said yes</button>}
               {o.status === 'funded' && o.type === 'shop' && <button className="btn small" disabled={busy} onClick={() => does('adminComplete', { id: o.id }, 'Marked as delivered.')}>Delivered</button>}
               {o.refund_due > 0 && !o.refunded_at && <button className="btn small" disabled={busy || (o.pay_method === 'solana' && !o.refund_to)} onClick={() => does('adminRefund', { id: o.id }, 'Refund recorded.')}>Refunded {o.pay_method === 'solana' ? `${usdcBack(o).toFixed(2)} USDC` : naira(o.refund_due)}</button>}
               {!['completed', 'cancelled'].includes(o.status) && <button className="text" onClick={() => setStop(o)}>Cancel order</button>}</div></li>
@@ -156,10 +157,15 @@ function Orders() {
     </div>
     {rows && !rows.length && <p className="empty">No orders match.</p>}
     <ul className="rows">{rows?.map((o) => (
-      <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)} · {o.type === 'shop' ? 'Print order' : o.type === 'pass' ? 'Worker pass' : `${niceDate(o.date)}, ${o.filled} of ${o.slots} joined`}{o.state && ` · ${shortState(o.state)}`}</span><em>{TEAM_STATUS[o.status]}{o.refund_due > 0 && ` · refund ${naira(o.refund_due)} ${o.refunded_at ? 'sent' : 'due'}`}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
+      <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)} · {o.type === 'shop' ? 'Print order' : o.type === 'pass' ? 'Worker pass' : `${o.date ? niceDate(o.date) : 'No day picked yet'}, ${o.filled} of ${o.slots} joined`}{o.state && ` · ${shortState(o.state)}`}</span>{o.gift && <GiftNote o={o} />}<em>{TEAM_STATUS[o.status]}{o.refund_due > 0 && ` · refund ${naira(o.refund_due)} ${o.refunded_at ? 'sent' : 'due'}`}</em></div><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a></li>
     ))}</ul>
     {foot}
   </>;
+}
+/** Who a gift is for, and what it is waiting on. */
+function GiftNote({ o }: { o: any }) {
+  const g: Gift = JSON.parse(o.gift), waiting = o.status === 'funded' && !!o.hold;
+  return <span>Gift for {g.to}, from {g.from}.{waiting && (g.how === 'theirs' ? ' Waiting for them to open the card and pick a day.' : ` Call ${g.call} to agree the surprise. No worker sees it before that.`)}</span>;
 }
 const CHECKED = { ok: 'Looks right', look: 'Look closer', wait: 'Not seen yet', bad: 'Does not match' };
 /** What Solana showed about a USDC payment. The team still confirms it by hand. */
@@ -235,7 +241,7 @@ export function Download({ what }: { what: keyof typeof SHEET }) {
 }
 
 const DID: Record<string, string> = {
-  complete: 'finished', 'change-plan': 'changed the time or meeting point of', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
+  complete: 'finished', 'gift-agreed': 'agreed the surprise for', 'change-plan': 'changed the time or meeting point of', cancel: 'cancelled', 'confirm-payment': 'confirmed the money for', refund: 'recorded the refund for', 'pay-referral': 'paid the partner for', 'pay-worker': 'paid', verify: 'approved the ID of', reject: 'sent back the ID of', 'view-photo': 'opened an ID or face photo', 'view-id-number': 'opened the ID number of',
   settings: 'changed settings:', export: 'downloaded', 'reset-code': 'gave a new code to', 'recover-account': 'used the setup key to recover', block: 'paused', unblock: 'unpaused', 'add-to-team': 'added to the team:', 'remove-from-team': 'removed from the team:', 'show-review': 'put on the home page:', 'hide-review': 'kept private the review of', 'delete-photo': 'deleted a photo from',
   training: 'changed the training questions', 'crew-applied': 'moved back to applied:', 'crew-vetted': 'marked as vetted:', 'crew-trained': 'marked as trained:', 'crew-declined': 'turned down the application of', 'crew-photo': 'accepted the crew photo of', 'crew-no-photo': 'refused the crew photo of',
 };

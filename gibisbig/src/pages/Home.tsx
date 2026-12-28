@@ -3,6 +3,7 @@ import { TAGLINE } from '../../shared/config.ts';
 import { naira } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
+import { GiftCard } from '../GiftCard.tsx';
 import { Icon, type IconName } from '../icons.tsx';
 import type { Design, SceneSpec } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
@@ -85,6 +86,11 @@ export function Home({ wait }: { wait: React.ReactNode }) {
         <div><h2>Surprise someone. Loudly.</h2><p>Birthdays, proposals, graduations and welcome-homes. A dancer turns up with their name on a banner. Add a cake, balloons, a DJ, a saxophonist or a violinist. We keep the name off the job map, so it stays a secret.</p><a className="btn dark" href="#packages">Plan a surprise</a></div>
         <img src={art('party')} alt="A woman laughing in surprise as a crew in orange shirts brings her a cake and balloons" loading="lazy" width="1200" height="905" />
       </section>}
+
+      <section className="split gift-split">
+        <div className="gift-see"><GiftCard to="Mum" from="Ada" message="You fed the whole street for years. Now the street is coming to you." /></div>
+        <div><h2>Gift a campaign.</h2><p>Don’t just say you support their business. Send them a crowd. Pay for a campaign for a parent, a partner or a friend, and send them the card on WhatsApp. They pick the day, or you keep it a surprise.</p><a className="btn dark" href="#gift">Send a gift</a></div>
+      </section>
 
       {settings.packages.charity && sell.charity && <section className="split warm">
         <img src={art('charity')} alt="Volunteers in orange shirts handing food packs to people on a Lagos street" loading="lazy" width="1200" height="905" />

@@ -1,9 +1,11 @@
 import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'react';
 import { payLink, txLink } from '../../shared/solana.ts';
-import { isOver, naira, ROLE_LABEL, RUSH_HOURS, rushLabel, usdcBack, usdcText, type Line, type Role, type UsdcQuote } from '../../shared/pricing.ts';
+import { isOver, naira, ROLE_LABEL, RUSH_HOURS, rushLabel, usdcBack, usdcText, type Gift, type Line, type Role, type UsdcQuote } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { EmailCard } from '../Emails.tsx';
+import { GiftCard } from '../GiftCard.tsx';
+import { giftLink, giftOnWhatsApp } from '../gifts.ts';
 import { Icon, Logo } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
 import { NewTicket } from './Support.tsx';
@@ -39,7 +41,7 @@ export function Invoice({ id }: { id: string }) {
   const ref = `GB-${o.number}`, due = ['awaiting_payment', 'payment_sent'].includes(o.status), camp = o.type === 'campaign';
   const joined = o.crew.filter((c: any) => c.name), places = o.crew.filter((c: any) => !c.covered);
   const looking = o.crew.filter((c: any) => c.status === 'open' && o.crew.some((x: any) => c.id === `${x.id}s`)).length;
-  const canFinish = camp && o.status === 'funded' && (app.demo || o.date <= app.today);
+  const canFinish = camp && o.status === 'funded' && !o.hold && (app.demo || o.date <= app.today);
   const does = (op: string, body: object, done?: string) => act(async () => { await api(op, body); await load(); }, done);
   return (
     <main className="invoice-page">
@@ -52,7 +54,7 @@ export function Invoice({ id }: { id: string }) {
         <dl>
           <div><dt>Invoice number</dt><dd>{ref}</dd></div><div><dt>Date</dt><dd>{niceDate(o.created_at.slice(0, 10))}</dd></div>
           <div><dt>Billed to</dt><dd>{o.owner.name}<br />{o.owner.phone}</dd></div>
-          {camp ? <div><dt>Campaign</dt><dd>{o.title}<br />{niceDate(o.date)}, {o.start}, {o.hours} hours<br />{o.area}, {shortState(o.state)}</dd></div> : o.type === 'pass' ? <div><dt>For</dt><dd>{o.title}, {o.spec.days} days</dd></div> : <div><dt>Deliver to</dt><dd>{o.spec.address}<br />{shortState(o.state)}</dd></div>}
+          {camp ? <div><dt>Campaign</dt><dd>{o.title}<br />{o.date ? `${niceDate(o.date)}, ${o.start}` : `${o.gift.to} picks the day`}, {o.hours} hours<br />{o.area}, {shortState(o.state)}</dd></div> : o.type === 'pass' ? <div><dt>For</dt><dd>{o.title}, {o.spec.days} days</dd></div> : <div><dt>Deliver to</dt><dd>{o.spec.address}<br />{shortState(o.state)}</dd></div>}
         </dl>
         {o.thumb && <img src={o.thumb} alt="How the campaign will look" />}
         <table className="bill"><thead><tr><th>Item</th><th>Amount</th></tr></thead><tbody>
@@ -76,7 +78,7 @@ export function Invoice({ id }: { id: string }) {
       <div className="actions">
         {o.status === 'awaiting_payment' && (named || (method === 'solana' && app.user.is_admin)) && <Proof tx={tx} setTx={setTx} />}
         {o.status === 'awaiting_payment' && ready && (method === 'bank' || named || app.user.is_admin) && <button className="btn wide" disabled={busy || (method === 'solana' && !tx.trim())} onClick={() => does('sentPayment', { id, method, ref: tx }, 'Thank you. We will confirm once the money lands.')}>{method === 'solana' ? 'I have sent the USDC' : 'I have sent the transfer'}</button>}
-        {o.status === 'payment_sent' && <p className="note">Thank you! Your {camp ? 'campaign goes live' : o.type === 'pass' ? 'pass starts' : 'order starts'} as soon as the team {o.pay_check?.state === 'ok' ? 'confirms your payment' : 'sees your payment'}.</p>}
+        {o.status === 'payment_sent' && <p className="note">Thank you! Your {o.gift ? 'gift is ready' : camp ? 'campaign goes live' : o.type === 'pass' ? 'pass starts' : 'order starts'} as soon as the team {o.pay_check?.state === 'ok' ? 'confirms your payment' : 'sees your payment'}.</p>}
         {o.status === 'payment_sent' && o.pay_check && <p className={o.pay_check.state === 'ok' ? 'small' : 'note'}>{o.pay_check.says}</p>}
         {o.status === 'payment_sent' && o.pay_method === 'solana' && o.owner_id === app.user.id && <details><summary>Sent us the wrong link?</summary><Proof tx={tx} setTx={setTx} /><button className="btn small" disabled={busy || !tx.trim()} onClick={() => does('sentPayment', { id, method: 'solana', ref: tx }, 'Thank you. We will check this one instead.')}>Use this link instead</button></details>}
         {o.pay_method === 'solana' && o.refund_due > 0 && !o.refunded_at && o.owner_id === app.user.id && <RefundWallet o={o} onSaved={load} />}
@@ -85,7 +87,8 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'awaiting_payment' && <button className="text" disabled={busy} onClick={() => does('cancelOrder', { id }, 'Invoice cancelled.')}>Cancel this invoice</button>}
         {o.owner_id === app.user.id && <div className="btns"><WhatsApp className="btn small ghost">WhatsApp us about {ref}</WhatsApp><button className="text" onClick={() => setAsk(true)}>Write to us here</button></div>}
       </div>
-      {camp && (due || o.status === 'funded') && !isOver(o, Date.now()) && <Plan key={`${o.start}${o.meeting}`} o={o} onSaved={load} />}
+      {o.gift && <GiftPart o={o} busy={busy} agreed={() => does('adminAgreeGift', { id }, 'Saved. Workers can see the job now.')} />}
+      {camp && o.date && (due || o.status === 'funded') && !isOver(o, Date.now()) && <Plan key={`${o.start}${o.meeting}`} o={o} onSaved={load} />}
       {o.owner_id === app.user.id && due && !app.user.email && <div className="actions"><EmailCard /></div>}
       {ask && <NewTicket order={id} about={`${ref}, ${o.title}`} onClose={() => setAsk(false)} />}
       {app.user.is_admin && o.design && <section className="crew">
@@ -95,14 +98,14 @@ export function Invoice({ id }: { id: string }) {
         <div className="compare">{Object.entries(o.design.art as Record<string, string>).map(([k, src]) => <figure key={k}><img src={src} alt={`Customer artwork for ${k}`} /><figcaption>{k === 'all' ? 'For everything' : `For ${k}`} {!DEMO && <a href={src} download={`${ref}-${k}`}>Download</a>}</figcaption></figure>)}</div>
       </section>}
       {camp && ['funded', 'completed'].includes(o.status) && o.crew.some((c: any) => c.role === 'create') && <Videos o={o} busy={busy} approve={() => does('approvePost', { id }, 'Thank you. We have told your content creator.')} />}
-      {camp && !o.spec.exotics && (o.crew.length > 0 || o.photos.length > 0) && ['funded', 'completed'].includes(o.status) && <section className="crew">
+      {camp && !o.hold && !o.spec.exotics && (o.crew.length > 0 || o.photos.length > 0) && ['funded', 'completed'].includes(o.status) && <section className="crew">
         <h2>Photos from the street</h2>
         {!o.photos.length && <p className="empty">{o.status === 'completed' ? 'No photos were sent for this campaign.' : 'On the day, your crew sends photos here as they work.'}</p>}
         <ul className="shots">{o.photos.map((p: any) => <li key={p.id}><Photo id={p.id} alt="Your crew at work" /><small>{new Date(p.created_at).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{p.km != null && (p.km <= 15 ? `, in or near ${o.area}` : `, about ${p.km} km from ${o.area}`)}</small>
           {app.user!.is_admin && <button className="text" disabled={busy} onClick={() => does('deletePhoto', { id: p.id }, 'Photo deleted.')}>Delete</button>}</li>)}</ul>
       </section>}
       {o.status === 'completed' && o.type !== 'pass' && (o.owner_id === app.user.id ? <Review id={id} old={o.review} photos={o.photos.length > 0} onSaved={load} /> : o.review && <section className="crew"><h2>Their review</h2><Stars n={o.review.stars} /><p>{o.review.words}</p></section>)}
-      {camp && ['funded', 'completed'].includes(o.status) && <section className="crew">
+      {camp && !o.hold && ['funded', 'completed'].includes(o.status) && <section className="crew">
         <h2>{places.length ? <>Your crew: {places.filter((c: any) => c.name).length} of {places.length} joined</> : 'Your performers'}</h2>
         {!places.length && <p>{o.status === 'completed' ? 'This campaign is finished.' : 'Our team books your performers and contacts you before the day.'}</p>}
         {!!places.length && !joined.length && <p className="empty">Your campaign is on the job map now. Names appear here as workers join.</p>}
@@ -117,6 +120,29 @@ export function Invoice({ id }: { id: string }) {
         {o.status === 'completed' && o.refund_due > 0 && <p className="note">{naira(o.refund_due)} for empty places {o.refunded_at ? 'has been refunded to you.' : 'will be refunded to you.'}</p>}
       </section>}
     </main>
+  );
+}
+
+/** The card and where the gift has got to. The team sees it too, with the number to call before a surprise. */
+function GiftPart({ o, busy, agreed }: { o: any; busy: boolean; agreed: () => void }) {
+  const { user } = useApp(), [act] = useAction(), g: Gift = o.gift, mine = o.owner_id === user!.id, theirs = g.how === 'theirs';
+  if (o.status === 'cancelled') return null;
+  const paid = ['funded', 'completed'].includes(o.status), ready = paid && (theirs || !o.hold);
+  return (
+    <section className="crew">
+      <h2>Your gift for {g.to}</h2>
+      {!paid && <p>Your card is below. You can send it once we confirm your payment.</p>}
+      {paid && theirs && (o.date ? o.status === 'funded' && <p>{g.to} picked <strong>{niceDate(o.date)} at {o.start}</strong>.</p> : <p>Send the card now. {g.to} opens it and picks the day, the spot and the words. We tell you when they have.</p>)}
+      {paid && !theirs && (o.hold ? <p>We are calling to agree the surprise. No worker sees the job before that. If they say no, you get all your money back.</p> : o.status === 'funded' && <p>They said yes, so the surprise is on. Send the card on the day, not before.</p>)}
+      {o.status === 'completed' && <p>Send the card again, so {g.to} can see the photos too.</p>}
+      {user!.is_admin && !theirs && o.status === 'funded' && !!o.hold && <div className="note"><p><strong>Team: call {g.call}.</strong> Ask if {niceDate(o.date)} at {o.start} is welcome at: {o.meeting}. If they say no, cancel the order from the Team desk and it is refunded.</p><button className="btn small" disabled={busy} onClick={agreed}>They said yes</button></div>}
+      <GiftCard {...g} thumb={o.thumb} title={o.title} />
+      {ready && mine && <div className="btns">
+        {!DEMO && <a className="btn" href={giftOnWhatsApp(g, o.title, o.gift_key)} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={26} />Send on WhatsApp</a>}
+        {!DEMO && <button className="btn ghost" onClick={() => act(() => copy(giftLink(o.gift_key)), 'Link copied.')}>Copy the link</button>}
+        <a className="btn ghost" href={`#gift-${o.gift_key}`}>See what they see</a></div>}
+      {ready && mine && theirs && !o.date && <p className="small">Anyone with the link can pick the day, so send it only to {g.to}.</p>}
+    </section>
   );
 }
 

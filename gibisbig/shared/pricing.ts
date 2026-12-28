@@ -386,6 +386,54 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   return null;
 }
 
+/** A campaign bought for someone else. `theirs`: they pick the day and the words. `surprise`: the buyer picks everything, and the team calls first. */
+export interface Gift {
+  to: string;
+  from: string;
+  message: string;
+  how: 'theirs' | 'surprise';
+  /** Who the team calls to agree a surprise. */
+  call?: string;
+}
+export const MAX_GIFT_MESSAGE = 300;
+/** Stands in for the parts of a gift that the person receiving it picks later. */
+export const PICKED_LATER = { date: '9999-12-31', start: '07:00', meeting: 'They pick this' };
+
+/** The first problem with a gift, in words the buyer can act on, or null. */
+export function checkGift(g: Gift): string | null {
+  if (!g.to?.trim()) return 'Add the name of the person you are surprising.';
+  if (!g.from?.trim()) return 'Add your own name, so they know who it is from.';
+  if (!g.message?.trim()) return 'Write them a short message.';
+  if (g.how !== 'theirs' && g.how !== 'surprise') return 'Choose who picks the day.';
+  if (g.how === 'surprise' && !g.call?.trim()) return 'Add a phone number we can call to agree the surprise.';
+  return null;
+}
+/** What a gift cannot be. Checked apart from the card, because it depends on the campaign. */
+export function notAGift(s: CampaignSpec): string | null {
+  if (s.kind === 'political') return 'A political campaign cannot be a gift. Choose another kind, or book it as your own.';
+  if (s.exotics) return 'Exotic dancers cannot be part of a gift. Remove them to continue.';
+  return null;
+}
+
+/** The first day someone can pick for their gift. It is far enough away to never need the express fee, because the gift is already paid. */
+export function firstGiftDay(today: string, set: Settings, now: number): string {
+  const after = (n: number) => new Date(Date.parse(today) + n * 86400_000).toISOString().slice(0, 10);
+  let n = 1;
+  while (isExpress({ date: after(n), start: '00:00' }, set, now)) n++;
+  return after(n);
+}
+export interface GiftPick { name: string; date: string; start: string; meeting: string }
+/** The first problem with what someone picked for their gift, or null. */
+export function checkPick(p: GiftPick, small: boolean, first: string): string | null {
+  if (!p.name.trim()) return 'Add the name to print.';
+  if (!isDate(p.date)) return 'Choose a day.';
+  if (p.date < first) return `Choose ${first} or later, so we have time to print and find your crew.`;
+  if (p.date > new Date(Date.parse(first) + 366 * 86400_000).toISOString().slice(0, 10)) return 'Choose a day within the next year.';
+  if (small ? !Object.hasOwn(RUSH_HOURS, p.start) : !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.start)) return 'Choose a start time.';
+  if (!p.meeting.trim()) return 'Say where the crew should meet you.';
+  return null;
+}
+
 /** An amount in USDC the way a wallet shows it: at least two decimals, and more only when they count. */
 export const usdcText = (n: number) => n.toFixed(4).replace(/(\.\d\d)0+$/, '$1').replace(/(\.\d{3})0$/, '$1');
 

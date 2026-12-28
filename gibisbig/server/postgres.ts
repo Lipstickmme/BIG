@@ -17,7 +17,12 @@ alter table orders add column if not exists pay_from_at text;
 alter table orders add column if not exists pay_check text;
 alter table slots add column if not exists tip integer not null default 0;
 alter table crew add column if not exists done text not null default ',';
-alter table verifications add column if not exists adult integer not null default 0;`;
+alter table verifications add column if not exists adult integer not null default 0;
+alter table orders add column if not exists gift text;
+alter table orders add column if not exists gift_key text;
+alter table orders add column if not exists hold integer not null default 0;
+alter table orders add column if not exists secret integer not null default 0;
+create unique index if not exists orders_gift on orders(gift_key);`;
 
 /**
  * The same tables for Postgres. Supabase can publish tables in `public` to anyone holding its public key, so every

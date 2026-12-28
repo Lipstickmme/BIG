@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '11';
+export const SCHEMA_VERSION = '12';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -48,7 +48,13 @@ create table if not exists orders(
   -- USDC only: the amount, rate and wallet promised to the customer until a set time, and where a refund goes.
   pay_quote text, refund_to text,
   -- The wallet the customer said they pay from, or 'exchange', and when they said so. pay_check is what Solana showed about their transaction.
-  pay_from text, pay_from_at text, pay_check text);
+  pay_from text, pay_from_at text, pay_check text,
+  -- A campaign bought for someone else: who it is for and the message, and the secret in the link on their card.
+  gift text, gift_key text,
+  -- hold=1 keeps a paid gift away from workers, until the person picks a day or the team has agreed the surprise with them.
+  hold integer not null default 0,
+  -- secret=1 hides the name and picture from workers who have not joined.
+  secret integer not null default 0);
 create index if not exists orders_owner on orders(owner_id);
 create index if not exists orders_status on orders(status, date);
 create table if not exists slots(

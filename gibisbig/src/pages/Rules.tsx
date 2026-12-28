@@ -19,6 +19,9 @@ export function Rules() {
         <li>On the day, workers can send you photos. You see the time, and how far from your area they were taken when the worker shares it.</li>
         <li>Reviews come only from customers with a finished order. We put yours on our home page only if you tick the box.</li>
         <li>Birthday and celebration bookings show on the job map as “Surprise celebration”, without the name or the picture.</li>
+        <li>You can gift a campaign. The person you send the card to picks the day, the spot and the words, at least {s.express.on ? `${s.express.hours} hours` : 'a day'} ahead, and no worker sees the job before they do. If it is a full surprise, we call to agree it first.</li>
+        <li>If a gift is not welcome, or nobody has picked a day yet, contact us and we cancel it and give the buyer all their money back.</li>
+        <li>A gift card shows the names, the message, the campaign and its photos to anyone who has the link. It never shows the price or your phone number.</li>
         <li>With the small business package, you get the full price back if nobody came{s.cover.on && ', apart from the no-show cover'}.</li>
         {s.sell.limo && <li>A limo comes registered and insured, with a licensed driver. Everyone inside sits with a seat belt on while it moves.</li>}
         {s.sell.biker && <li>Bikers have a rider’s licence, insurance, a helmet and a bike of 200cc or more. They do not race or do stunts on public roads. If a group ride needs permission from the police or the state, you arrange it.</li>}

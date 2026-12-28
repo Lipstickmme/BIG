@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, MAX_EXOTIC, POSTER_SIZES, SPECIALS, type Election, VEHICLE_NOTE, VENUES, type Venue } from '../../shared/config.ts';
-import { bannerPrice, checkCampaign, earlyQuote, holdersFor, isExpress, MAX_TIP, naira, PACKS_EACH, peopleFor, performersFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
+import { bannerPrice, checkCampaign, earlyQuote, PICKED_LATER, holdersFor, isExpress, MAX_TIP, naira, PACKS_EACH, peopleFor, performersFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
 import { blankCampaign, PACKAGES } from '../../shared/packages.ts';
 import { api, DEMO } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
 import type { Area } from '../areas.ts';
-import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
+import { PALETTE } from '../design.ts';
+import { GiftBar, useGift } from '../GiftCard.tsx';
+import { gifting, keepDesign, lastDesign } from '../gifts.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
@@ -57,7 +59,8 @@ export function Studio() {
   const app = useApp(); const { settings, today } = app;
   const [act, busy] = useAction();
   const [spec, setSpec] = useState<CampaignSpec>(() => { const s = again.spec ? { ...blankCampaign(today), ...again.spec } : { ...blankCampaign(today), ...stored.get<Partial<CampaignSpec>>('gibisbig-spec', {}) }; return s.date > today ? s : { ...s, date: blankCampaign(today).date }; });
-  const [design, setDesign] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {}, ...again.design }));
+  const [design, setDesign] = useState<Design>(() => ({ ...lastDesign(), ...again.design }));
+  const [gift, notGift] = useGift(() => setDesign(lastDesign())), theirs = gift?.how === 'theirs';
   const [place, setPlace] = useState<Place>(() => { const p = stored.get<{ place: Place }>('gibisbig-look', { place: 'junction' }).place; return PLACES[p] ? p : 'junction'; });
   // Set by "Customise more" on a package card.
   const [jump] = useState(() => stored.get<{ jump?: string }>('gibisbig-look', {}).jump);
@@ -71,15 +74,15 @@ export function Studio() {
       ...s, banners: sell.banner ? s.banners : 0, posters: sell.poster ? s.posters : 0, mascots: sell.mascot ? s.mascots : 0, flyerPacks: sell.flyer ? s.flyerPacks : 0,
       shirts: s.shirts && sell.shirt, caps: s.caps && sell.cap, bandanas: s.bandanas && sell.bandana,
       food: sell.food ? s.food : 0, djs: sell.dj ? s.djs : 0, cakes: sell.cake ? s.cakes : 0, balloons: sell.balloons ? s.balloons : 0, saxes: sell.sax ? s.saxes : 0, violins: sell.violin ? s.violins : 0, bands: sell.band ? s.bands : 0, charity: sell.charity ? s.charity : 0, bouncers: sell.bouncer ? s.bouncers : 0, creators: sell.creator ? s.creators : 0, cars: sell.car ? s.cars : 0, supercars: sell.supercar ? s.supercars : 0, trucks: sell.truck ? s.trucks : 0, buses: sell.bus ? s.buses : 0, paint: s.paint && sell.paint,
-      ...Object.fromEntries(SPECIALS.map((x) => [x.field, sell[x.id] ? s[x.field] ?? 0 : 0])), exotics: sell.exotic ? s.exotics ?? 0 : 0,
+      ...Object.fromEntries(SPECIALS.map((x) => [x.field, sell[x.id] ? s[x.field] ?? 0 : 0])), exotics: sell.exotic && !gift ? s.exotics ?? 0 : 0, kind: gift && s.kind === 'political' ? 'business' : s.kind,
       flags: sell.flagBig || sell.flagSmall ? s.flags : 0, flagSize: sell[flag] ? s.flagSize : s.flagSize === 'big' ? 'small' : 'big',
       hours: Math.min(limits.maxHours, Math.max(limits.minHours, s.hours)),
     };
-  }), [settings]);
+  }), [settings, !!gift]);
   const set = (p: Partial<CampaignSpec>) => setSpec((s) => ({ ...s, ...p }));
   const look = (p: Partial<Design>) => setDesign((d) => ({ ...d, ...p }));
   useEffect(() => stored.set('gibisbig-spec', spec), [spec]);
-  useEffect(() => stored.set('gibisbig-design', { ...design, art: {} }), [design]);
+  useEffect(() => keepDesign(design), [design]);
 
   useEffect(() => stored.set('gibisbig-look', { place }), [place]);
 
@@ -87,7 +90,7 @@ export function Studio() {
   /** Giving out food needs hands, so the crew grows with the packs. */
   const give = (n: number) => set({ charity: n, people: Math.max(spec.people, Math.ceil(n / PACKS_EACH)) });
   const free = useFreeCover();
-  const quote = useMemo(() => (free ? earlyQuote : quoteCampaign)({ ...spec, state: spec.state || 'Lagos' }, settings, Date.now()), [spec, settings, free]);
+  const quote = useMemo(() => (free ? earlyQuote : quoteCampaign)({ ...spec, ...(theirs ? PICKED_LATER : {}), state: spec.state || 'Lagos' }, settings, Date.now()), [spec, settings, free, theirs]);
   const pack = PACKAGES.find((x) => x.id === spec.from), party = spec.kind === 'celebration', charity = spec.kind === 'charity', farther = settings.delivery.other - settings.delivery.lagos;
   const exotic = (n: number) => {
     if (n && !spec.exotics && (people || spec.shirts || spec.creators || spec.charity || spec.flyerPacks)) app.toast('Exotic dancers are booked on their own, so we took the rest of the crew out.');
@@ -109,11 +112,12 @@ export function Studio() {
 
   const submit = () => {
     const full = { ...spec, title: design.name };
-    const problem = checkCampaign(full, today, settings);
+    const problem = checkCampaign(theirs ? { ...full, ...PICKED_LATER } : full, today, settings);
     if (problem) { app.toast(problem, true); document.getElementById(!design.name.trim() ? 'your-name' : problem.includes('xotic') ? 'exotic' : problem.includes('Masq') || problem.includes('person') ? 'your-crew' : problem.includes('meeting') ? 'c-meet' : 'your-area')?.scrollIntoView({ behavior: 'smooth' }); return; }
     app.signedIn(() => void act(async () => {
       const thumb = await snapshot(full, design, place);
-      const { id } = await api('createCampaign', { spec: full, design, thumb });
+      const { id } = await api('createCampaign', { spec: full, design, thumb, gift });
+      gifting.stop();
       app.go(`invoice-${id}`);
     }));
   };
@@ -130,11 +134,13 @@ export function Studio() {
       </section>
 
       <div className="studio-panel">
+        {gift && <GiftBar gift={gift} stop={notGift} />}
         <h1>{pack ? pack.name : 'Build your campaign'}</h1>
         <p className="small">{pack ? 'Your package is loaded. Put your name on it, add what you like, and pick your area. ' : 'Not sure where to start? '}<a href="#packages">{pack ? 'See other packages' : 'Pick a ready-made package'}</a></p>
 
         <section id="your-name">
-          <h2>{party ? 'Their name on it' : 'Your name on it'}</h2>
+          <h2>{party || gift ? 'Their name on it' : 'Your name on it'}</h2>
+          {theirs && <p>Start it off for them. They can change these words when they open your gift.</p>}
           <div className="two">
             <label className="field" htmlFor="d-name">{party ? 'Name on the banner' : charity ? 'Charity or sponsor name' : 'Business or campaign name'}<input id="d-name" maxLength={60} placeholder={party ? 'Ada' : charity ? 'Helping Hands Lagos' : 'Mama Tee Kitchen'} value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
             <label className="field" htmlFor="d-line">Short message<input id="d-line" maxLength={80} placeholder={party ? 'Happy birthday!' : charity ? 'Free food today' : 'Now open, come and chop!'} value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
@@ -145,11 +151,11 @@ export function Studio() {
             <label className="mix">Background<input type="color" value={design.bg} onChange={(e) => look({ bg: e.target.value })} /></label>
             <label className="mix">Letters<input type="color" value={design.ink} onChange={(e) => look({ ink: e.target.value })} /></label>
           </div>
-          <div className="upload">
+          {!theirs && <div className="upload">
             <label className="btn ghost">Upload my design<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} /></label>
             <label>for <select value={slot} onChange={(e) => setSlot(e.target.value as ArtSlot)}><option value="all">everything</option><option value="banner">banners</option><option value="flag">flags</option><option value="poster">posters</option><option value="shirt">shirts</option></select></label>
             {Object.keys(design.art).length > 0 && <button type="button" className="text" onClick={() => look({ art: {} })}>Remove uploads</button>}
-          </div>
+          </div>}
         </section>
 
         <section id="your-crew">
@@ -205,7 +211,7 @@ export function Studio() {
           {!!spec.bikers && <p className="small"><strong>Bikers:</strong> each rider brings a licence, insurance and a helmet, on a bike of 200cc or more. No racing and no stunts on public roads. A group ride through town can need permission from the police or the state, and you arrange that.</p>}
           {!!spec.skaters && <p className="small"><strong>Skaters:</strong> they wear a helmet and pads. Choose flat ground with no traffic.</p>}
           </Group>}
-          {sell.exotic && <Group id="exotic" title="Exotic dancers (18+)" note="Adults only, at a venue" count={spec.exotics ?? 0}>
+          {sell.exotic && !gift && <Group id="exotic" title="Exotic dancers (18+)" note="Adults only, at a venue" count={spec.exotics ?? 0}>
           {spec.kind !== 'business' && spec.kind !== 'celebration' ? <p className="small">Only for a business event or an adult celebration. You can change who the campaign is for further down.</p> : <>
           <div className="tiles"><Tile icon="stage" name="Exotic dancer" price={`${naira(settings.specials.exotic)} per hour`} count={spec.exotics ?? 0} max={MAX_EXOTIC} on={exotic}><small className="hint">A clothed performance</small></Tile></div>
           <ul className="small rules">
@@ -229,18 +235,18 @@ export function Studio() {
         </section>
 
         <section id="your-area">
-          <h2>Where and when</h2>
-          <p>Tap the map to choose your area.{farther > 0 && ` Outside Lagos adds ${naira(farther)} for delivery.`}</p>
+          <h2>{theirs ? 'Where is their business?' : 'Where and when'}</h2>
+          <p>Tap the map to choose {gift ? 'the' : 'your'} area.{farther > 0 && ` Outside Lagos adds ${naira(farther)} for delivery.`}</p>
           <AreaMap value={area} onPick={(a) => set(a)} />
           <AreaSelect value={area} onPick={(a) => set(a)} />
-          <div className="two">
+          {!theirs && <><div className="two">
             <label className="field" htmlFor="c-date">Date<input id="c-date" type="date" min={dayAfter(today)} value={spec.date} onChange={(e) => set({ date: e.target.value })} /></label>
             <label className="field" htmlFor="c-start">Start time<input id="c-start" type="time" value={spec.start} onChange={(e) => set({ start: e.target.value })} /></label>
           </div>
-          <Express spec={spec} />
+          <Express spec={spec} /></>}
           <label className="field" htmlFor="c-hours">How long: <strong>{spec.hours} hours</strong><input id="c-hours" type="range" min={minHours} max={maxHours} value={spec.hours} onChange={(e) => set({ hours: +e.target.value })} /></label>
-          <label className="field" htmlFor="c-meet">{spec.exotics ? 'Name and address of the venue' : 'Meeting point'} (only your crew sees this)<input id="c-meet" maxLength={200} placeholder={spec.exotics ? 'Name of the club and its address' : 'In front of the main gate'} value={spec.meeting} onChange={(e) => set({ meeting: e.target.value })} /></label>
-          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0, charity: 0, bouncers: 0, creators: 0 } : {}), ...(['business', 'celebration'].includes(e.target.value) ? {} : { exotics: 0 }) })}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          {!theirs && <label className="field" htmlFor="c-meet">{spec.exotics ? 'Name and address of the venue' : 'Meeting point'} (only your crew sees this)<input id="c-meet" maxLength={200} placeholder={spec.exotics ? 'Name of the club and its address' : 'In front of the main gate'} value={spec.meeting} onChange={(e) => set({ meeting: e.target.value })} /></label>}
+          <label className="field" htmlFor="c-kind">Who is it for?<select id="c-kind" value={spec.kind} onChange={(e) => set({ kind: e.target.value as CampaignSpec['kind'], ...(e.target.value === 'political' ? { mascots: 0, charity: 0, bouncers: 0, creators: 0 } : {}), ...(['business', 'celebration'].includes(e.target.value) ? {} : { exotics: 0 }) })}>{Object.entries(CAMPAIGN_KINDS).filter(([k]) => !gift || k !== 'political').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           {political && <div className="note">
             <label className="field" htmlFor="c-elec">Which election?<select id="c-elec" value={spec.election} onChange={(e) => set({ election: e.target.value as CampaignSpec['election'] })}>{Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <p>The last campaign day for this election is <strong>{niceDate(lastCampaignDay(settings.elections[(spec.election ?? 'national') as Election]))}</strong>. The law also bans masquerades at political campaigns, so mascots are off. Workers are paid to campaign, never to vote.</p>

@@ -2,7 +2,7 @@ import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, openPlaces, PLACEH
 import { ANSWERS, DRAFT_QUESTIONS, MAX_QUESTIONS, WATCHED, type Question } from '../shared/training.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
-import { checkCampaign, earlyQuote, isExpress, isOver, NO_EXTRAS, notForDancers, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
+import { checkCampaign, checkGift, checkPick, earlyQuote, firstGiftDay, isExpress, isOver, MAX_GIFT_MESSAGE, NO_EXTRAS, notAGift, notForDancers, passQuote, peopleFor, PICKED_LATER, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Gift, type Quote, type UsdcQuote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -136,7 +136,7 @@ async function numberSafe<T>(make: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) try { return await make(); } catch (e) { if (i > 5 || !/unique/i.test(String((e as Error).message))) throw e; }
 }
 
-const parse = (o: Row): Row => ({ ...o, pay_quote: o.pay_quote ? JSON.parse(o.pay_quote) : null, pay_check: o.pay_check ? JSON.parse(o.pay_check) : null, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
+const parse = (o: Row): Row => ({ ...o, gift: o.gift ? JSON.parse(o.gift) : null, pay_quote: o.pay_quote ? JSON.parse(o.pay_quote) : null, pay_check: o.pay_check ? JSON.parse(o.pay_check) : null, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
 
 const tailed = (usdc: number, n: number) => Math.round(usdc * 10_000 + (n % 99) + 1) / 10_000;
 /** Whether another invoice that is still open asks for exactly this much USDC. */
@@ -240,7 +240,7 @@ const mayDance = async (c: Call, id?: string) => !!id && (await c.db.all(`${DANC
 /** Gives a worker one open place in one of the roles. Returns the place, or null when none is left. */
 async function seat(c: Call, orderId: string, workerId: string, roles: string[]): Promise<string | null> {
   for (let i = 0; i < 6; i++) {
-    const [free] = await c.db.all(`select s.id from slots s join orders o on o.id=s.order_id where s.order_id=? and s.status='open' and o.status='funded'
+    const [free] = await c.db.all(`select s.id from slots s join orders o on o.id=s.order_id where s.order_id=? and s.status='open' and o.status='funded' and o.hold=0
       and s.role in (${roles.map(() => '?').join(',')}) and not exists(select 1 from slots x where x.order_id=s.order_id and x.worker_id=?) order by s.extra desc, random() limit 1`, [orderId, ...roles, workerId]);
     if (!free) return null;
     const n = await c.db.run(`update slots set worker_id=?, status='taken', taken_at=? where id=? and status='open' and (select status from orders where id=slots.order_id)='funded'
@@ -261,7 +261,7 @@ const PASS_ROLES = ['banner', 'flag', 'poster', 'wear'];
 /** Books the people at the front of the pass queue onto a newly paid campaign near them. */
 async function servePasses(c: Call, orderId: string): Promise<Map<string, string>> {
   const booked = new Map<string, string>();
-  const [o] = await c.db.all(`select id,owner_id,title,spec,area,lat,lng,date,(select count(*) from slots where order_id=orders.id) places from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  const [o] = await c.db.all(`select id,owner_id,title,spec,area,lat,lng,date,(select count(*) from slots where order_id=orders.id) places from orders where id=? and type='campaign' and status='funded' and hold=0 and date>=?`, [orderId, c.today]);
   // Being painted is something each worker agrees to, so a pass never books it for them.
   if (!o || JSON.parse(o.spec).paint) return booked;
   const { pass } = await getSettings(c.db, c.today);
@@ -295,13 +295,13 @@ async function sweepPasses(c: Call) {
 
 /** Tells workers who asked to hear about jobs this close to the campaign. */
 async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>, standby = false) {
-  const [o] = await c.db.all(`select id,owner_id,title,kind,area,lat,lng,(select max(pay+extra+tip) from slots where order_id=orders.id and status='open') pay, (select count(*) from slots where order_id=orders.id and role='exotic') adults, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  const [o] = await c.db.all(`select id,owner_id,title,kind,secret,area,lat,lng,(select max(pay+extra+tip) from slots where order_id=orders.id and status='open') pay, (select count(*) from slots where order_id=orders.id and role='exotic') adults, date from orders where id=? and type='campaign' and status='funded' and hold=0 and date>=?`, [orderId, c.today]);
   const open = !!o?.pay;
   if (booked.size && o) {
     await nudge(c, `u.id in (${[...booked].map(() => '?').join(',')})`, [...booked.keys()], { title: `You are booked: ${o.title}`, body: `Your pass got you a place in ${o.area} on ${o.date}. Tap to see the meeting point.`, url: '/#account' });
   }
   if (!open) return;
-  const title = o.kind === 'celebration' ? SECRET : o.title;
+  const title = o.kind === 'celebration' ? SECRET : o.secret ? SECRET_GIFT : o.title;
   const near = (await c.db.all(`select id,alert_lat lat,alert_lng lng,alert_km km from users where alert_km is not null and blocked=0 and id<>? ${o.adults ? `and id in (${DANCERS})` : ''}`, [o.owner_id]))
     .map((u) => ({ ...u, away: kmBetween(u as any, o as any) }) as Row).filter((u) => u.away <= u.km && !booked.has(u.id));
   for (let i = 0; i < near.length; i += 200) await c.db.batch(near.slice(i, i + 200).map((u): [string, unknown[]] =>
@@ -314,6 +314,10 @@ async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>
     : { title: `New job near you: ${title}`, body: `${o.area}. Up to ₦${o.pay.toLocaleString('en-NG')}. Tap to pick your spot.`, url: '/#jobs' });
   if (gone.length) await c.db.batch(gone.map((e) => ['delete from phones where endpoint=?', [e]]));
 }
+
+/** Shows a paid campaign to workers. The payment or the pick is already saved: a problem telling workers must not undo it or look like a failure. */
+const openToWorkers = (c: Call, id: string) =>
+  servePasses(c, id).catch((e) => { console.error('passes failed', e); return new Map<string, string>(); }).then((booked) => tellWorkers(c, id, booked)).catch((e) => console.error('alerts failed', e));
 
 const phonesOf = (db: Db, where: string, args: unknown[]) => db.all(`select p.endpoint,p.p256dh,p.auth from phones p join users u on u.id=p.user_id where ${where}`, args);
 /** Sends a notification without ever holding up or failing the thing that caused it. */
@@ -360,10 +364,21 @@ const ticketFor = async (c: Call) => {
   return t;
 };
 /** A surprise stays a surprise: workers see the name only once they have joined. */
-const SECRET = 'Surprise celebration';
-const OPEN_TITLE = `case when o.kind='celebration' then '${SECRET}' else o.title end`;
+const SECRET = 'Surprise celebration', SECRET_GIFT = 'Surprise gift';
+const OPEN_TITLE = `case when o.kind='celebration' then '${SECRET}' when o.secret=1 then '${SECRET_GIFT}' else o.title end`;
+/** The gift behind the link on someone's card. Whoever holds the link can open it, so it never shows a price, a phone number or the buyer's account. */
+async function giftFor(c: Call): Promise<Row> {
+  const key = str(c.body.key, 60);
+  const [o] = key ? await c.db.all('select * from orders where gift_key=?', [key]) : [];
+  need(o, 'We could not find that gift. Ask for the link again.', 404);
+  need(o.status !== 'cancelled', 'This gift is no longer running. Ask the person who sent it.', 410);
+  const g = parse(o);
+  need(['funded', 'completed'].includes(o.status) && !(o.hold && g.gift.how === 'surprise'), 'This gift is not ready to open yet. Please come back soon.', 409);
+  return g;
+}
 const MAX_PHOTOS = 12;
 /** Amounts are stored as 32-bit whole numbers. */
+const NOT_OPEN = 'This gift has not been opened to workers yet, so there is nothing to finish. It can be cancelled and refunded instead.';
 const MAX_TOTAL = 1_000_000_000, TOO_BIG = 'That order is too large to book here. Contact us and we will plan it with you.';
 const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your message first.'); return t; };
 
@@ -519,8 +534,13 @@ const ops: Record<string, Handler> = {
     need(c.body.spec && typeof c.body.spec === 'object', 'Your campaign is empty.');
     const sent = { ...NO_EXTRAS, ...c.body.spec };
     const s: CampaignSpec = sent.pack === 'small' ? smallPackage(sent, set) : { ...sent, pack: undefined, paint: !!sent.paint };
-    const problem = checkCampaign(s, c.today, set);
+    const g = c.body.gift, gift: Gift | null = g && typeof g === 'object' ? { to: str(g.to, 60), from: str(g.from, 60), message: str(g.message, MAX_GIFT_MESSAGE), how: g.how, ...(g.how === 'surprise' ? { call: str(g.call, 30) } : {}) } : null;
+    const theirs = gift?.how === 'theirs';
+    const problem = (gift && (checkGift(gift) ?? notAGift(s))) || checkCampaign(theirs ? { ...s, ...PICKED_LATER } : s, c.today, set);
     need(!problem, problem ?? '');
+    if (gift?.call) gift.call = cleanPhone(gift.call);
+    // Someone who picks their own day has no date yet, so no worker sees it and no express fee is added.
+    if (theirs) Object.assign(s, { date: '', start: '', meeting: '' });
     if (s.exotics) need(await isAdult(c, u.id), 'Exotic dancers can be booked only by someone whose ID shows they are 18 or older. Send your ID and face photo under Me, then book once we have checked them.', 403);
     const q = withTerms((await freeCover(c, u.id, set) ? earlyQuote : quoteCampaign)(s, set, Date.parse(c.now)), s.pack ? { ...set, serviceFeePercent: 0 } : set);
     need(q.total <= MAX_TOTAL, TOO_BIG);
@@ -537,13 +557,58 @@ const ops: Record<string, Handler> = {
       hours: s.hours, date: s.date, start: s.start, area: str(s.area, 60), state: str(s.state, 60), lat: s.lat, lng: s.lng, meeting: s.meeting.trim(),
     };
     await numberSafe(() => c.db.batch([
-      [`insert into orders(id,number,owner_id,type,title,spec,quote,total,status,area,state,lat,lng,date,start,hours,thumb,design,created_at,kind,meeting,margin,service)
-        values(?,(select coalesce(max(number),1000)+1 from orders),?,'campaign',?,?,?,?,'awaiting_payment',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [id, u.id, clean.title, JSON.stringify(clean), JSON.stringify(q), q.total, clean.area, clean.state, clean.lat, clean.lng, clean.date, clean.start, clean.hours, thumb, cleanDesign(c.body.design), c.now, clean.kind, clean.meeting, q.margin, q.terms.service]],
+      [`insert into orders(id,number,owner_id,type,title,spec,quote,total,status,area,state,lat,lng,date,start,hours,thumb,design,created_at,kind,meeting,margin,service,gift,gift_key,hold,secret)
+        values(?,(select coalesce(max(number),1000)+1 from orders),?,'campaign',?,?,?,?,'awaiting_payment',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [id, u.id, clean.title, JSON.stringify(clean), JSON.stringify(q), q.total, clean.area, clean.state, clean.lat, clean.lng, clean.date || null, clean.start || null, clean.hours, thumb, cleanDesign(theirs && c.body.design ? { ...c.body.design, art: {} } : c.body.design), c.now, clean.kind, clean.meeting || null, q.margin, q.terms.service,
+          gift && JSON.stringify(gift), gift && randomToken(), gift ? 1 : 0, gift?.how === 'surprise' ? 1 : 0]],
       ...q.roles.flatMap((r) => Array.from({ length: r.count }, (): [string, unknown[]] =>
         [`insert into slots(id,order_id,role,pay,tip,status) values(?,?,?,?,?,'open')`, [newId(), id, r.role, r.rate * clean.hours, clean.tip]])),
     ]));
     return { id };
+  },
+
+  // ---- Gifts ----
+  /** What someone sees when they open their gift card. No sign-in: the link is the key. */
+  async gift(c) {
+    const o = await giftFor(c), set = await getSettings(c.db, c.today), { tip, meeting, lat, lng, date, start, ...spec } = o.spec;
+    const { call, ...card } = o.gift as Gift;
+    return {
+      ...card, title: o.title, thumb: o.thumb, area: o.area, state: o.state, hours: o.hours, spec, picked: !!o.date, done: o.status === 'completed',
+      date: o.date, start: o.start, meeting: card.how === 'theirs' ? o.meeting : null, design: card.how === 'theirs' ? o.design : null, first: firstGiftDay(c.today, set, Date.parse(c.now)),
+      photos: o.spec.exotics ? [] : (await c.db.all('select id from photos where order_id=? order by created_at', [o.id])).map((p) => p.id),
+    };
+  },
+
+  /** The person picks their day, spot and words. That opens the campaign to workers, so it can be done once. */
+  async pickGift(c) {
+    const o = await giftFor(c), set = await getSettings(c.db, c.today), d = c.body;
+    need(o.hold && !o.date && o.status === 'funded', 'The day for this gift is already picked. To change it, ask the person who sent it, or contact us.', 409);
+    const pick = { name: str(d.name, 60), date: str(d.date, 10), start: str(d.start, 5), meeting: str(d.meeting, 200) };
+    const problem = checkPick(pick, o.spec.pack === 'small', firstGiftDay(c.today, set, Date.parse(c.now)));
+    need(!problem, problem ?? '');
+    await throttle(c, `gift:${o.id}`, 20, 1440);
+    const { date, start, meeting, name } = pick, thumb = isImage(d.thumb, 400_000) ? d.thumb : null;
+    const n = await c.db.run(`update orders set title=?,date=?,start=?,meeting=?,spec=?,design=?,thumb=coalesce(?,thumb),hold=0 where id=? and status='funded' and hold=1 and date is null`,
+      [name, date, start, meeting, JSON.stringify({ ...o.spec, title: name, date, start, meeting }), cleanDesign({ name, line: d.line, contact: d.contact, bg: d.bg, ink: d.ink }), thumb, o.id]);
+    need(n === 1, 'The day for this gift is already picked. To change it, ask the person who sent it, or contact us.', 409);
+    const to = (o.gift as Gift).to;
+    await important(c, 'u.id=?', [o.owner_id], { title: `${to} opened your gift`, body: `They picked ${date} at ${start}. Workers can join it now.`, url: `/#invoice-${o.id}`, open: 'See your gift', key: `gift/${o.id}` });
+    await tellTeam(c, { title: `Gift ready to print: GB-${o.number}, ${name}`, body: `${to} picked ${date} at ${start} in ${o.area}. The words to print are on the order.`, url: `/#invoice-${o.id}`, open: 'Open the order', key: `gift-team/${o.id}` });
+    await openToWorkers(c, o.id);
+    return {};
+  },
+
+  /** The team called and the person, or someone at their shop, said yes to the surprise. */
+  async adminAgreeGift(c) {
+    const a = admin(c), o = parse(await orderFor(c));
+    need(o.gift?.how === 'surprise' && o.status === 'funded' && o.hold, 'This gift is not waiting for a call.', 409);
+    need(o.date > c.today || (o.date === c.today && !isOver(o as any, Date.parse(c.now))), 'That day has passed. Cancel the order, so the customer gets their money back.', 409);
+    const n = await c.db.run(`update orders set hold=0 where id=? and status='funded' and hold=1`, [o.id]);
+    need(n === 1, 'This gift is not waiting for a call.', 409);
+    await c.db.batch([audit(a.id, 'gift-agreed', o.id, c.now)]);
+    await important(c, 'u.id=?', [o.owner_id], { title: `Your surprise is on: ${o.title}`, body: `We called and they said yes for ${o.date}. Workers can join it now. Your gift card is ready to send on the day.`, url: `/#invoice-${o.id}`, open: 'See your gift', key: `gift/${o.id}` });
+    await openToWorkers(c, o.id);
+    return {};
   },
 
   async createShopOrder(c) {
@@ -574,7 +639,7 @@ const ops: Record<string, Handler> = {
 
   async myOrders(c) {
     return c.db.all(
-      `select id,number,type,title,total,status,area,state,date,start,hours,thumb,created_at,refund_due,refunded_at,
+      `select id,number,type,title,total,status,area,state,date,start,hours,thumb,created_at,refund_due,refunded_at,hold,gift,
         (select count(*) from slots where order_id=orders.id and covered=0) slots, (select count(*) from slots where order_id=orders.id and covered=0 and worker_id is not null) filled
        from orders where owner_id=? order by number desc limit 100`, [user(c).id]);
   },
@@ -665,6 +730,7 @@ const ops: Record<string, Handler> = {
   /** Moves the start time or meeting point of a booked campaign. The date and the price stay as they are. */
   async changePlan(c) {
     const o = parse(await orderFor(c)), start = str(c.body.start, 5), meeting = str(c.body.meeting, 201);
+    need(o.type !== 'campaign' || o.date, `${o.gift?.to} picks the day and the meeting point when they open your gift.`, 409);
     need(o.type === 'campaign' && ['awaiting_payment', 'payment_sent', 'funded'].includes(o.status) && !isOver(o as any, Date.parse(c.now)), 'This campaign can no longer be changed.', 409);
     need(meeting, 'Add the meeting point, so your crew knows where to go.');
     need(meeting.length <= 200, 'Keep the meeting point under 200 letters.');
@@ -744,6 +810,7 @@ const ops: Record<string, Handler> = {
   async completeCampaign(c) {
     const u = user(c); const o = await orderFor(c);
     need(o.type === 'campaign' && o.status === 'funded', 'This campaign is not running.', 409);
+    need(!o.hold, NOT_OPEN, 409);
     need(c.ctx.demo || o.date <= c.today, 'You can finish a campaign on or after its date.');
     await completeOrder(c, o, u.id);
     return {};
@@ -767,11 +834,11 @@ const ops: Record<string, Handler> = {
     return {};
   },
 
-  /** One photo. Anyone may see it once its review is on the home page; before that, only the customer and the team. */
+  /** One photo. Anyone may see it once its review is on the home page; before that, only the customer, the team and whoever it was a gift for. */
   async photo(c) {
-    const [p] = await c.db.all(`select p.data,o.owner_id,(select shown from reviews where order_id=o.id) shown,(select id from photos where order_id=o.id order by created_at,id limit 1) first
+    const [p] = await c.db.all(`select p.data,o.owner_id,o.gift_key,(select shown from reviews where order_id=o.id) shown,(select id from photos where order_id=o.id order by created_at,id limit 1) first
       from photos p join orders o on o.id=p.order_id where p.id=?`, [str(c.body.id, 40)]);
-    need(p && ((p.shown === 1 && p.first === str(c.body.id, 40)) || (c.user && (c.user.is_admin || c.user.id === p.owner_id))), 'We could not find that photo.', 404);
+    need(p && ((p.shown === 1 && p.first === str(c.body.id, 40)) || (c.user && (c.user.is_admin || c.user.id === p.owner_id)) || (p.gift_key && p.gift_key === str(c.body.gift, 60))), 'We could not find that photo.', 404);
     return { data: p.data };
   },
 
@@ -989,13 +1056,13 @@ const ops: Record<string, Handler> = {
   // ---- Workers ----
   async jobs(c) {
     const rows = await c.db.all(
-      `select o.id,${OPEN_TITLE} title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,case when o.kind='celebration' then null else o.thumb end thumb,o.kind,o.spec,
+      `select o.id,${OPEN_TITLE} title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,case when o.kind='celebration' or o.secret=1 then null else o.thumb end thumb,o.kind,o.secret,o.spec,
         s.role, s.pay+s.extra+s.tip pay, s.tip, count(*) open from orders o join slots s on s.order_id=o.id
-       where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra+s.tip,s.tip order by o.date limit 600`, [c.today]);
+       where o.status='funded' and o.hold=0 and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra+s.tip,s.tip order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>(), dancer = rows.some((r) => r.role === 'exotic') && await mayDance(c, c.user?.id);
     for (const { role, pay, tip, open, spec, ...o } of rows) {
       if (isOver(o as any, Date.parse(c.now)) || (role === 'exotic' && !dancer)) continue;
-      if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, venue: x.venue, roles: [] }); }
+      if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, secret: o.kind === 'celebration' || !!o.secret, paint: !!x.paint, food: (x.food ?? 0) > 0, venue: x.venue, roles: [] }); }
       jobs.get(o.id).roles.push({ role, pay, tip, open });
     }
     return [...jobs.values()];
@@ -1076,7 +1143,7 @@ const ops: Record<string, Handler> = {
   async takeJob(c) {
     const u = user(c);
     need((await getSettings(c.db, c.today)).open.workers, 'We are not taking new bookings right now. Please check back soon.');
-    const [o] = await c.db.all(`select id,owner_id,date,start,hours,spec from orders where id=? and status='funded'`, [str(c.body.id, 40)]);
+    const [o] = await c.db.all(`select id,owner_id,date,start,hours,spec from orders where id=? and status='funded' and hold=0`, [str(c.body.id, 40)]);
     need(o && o.date >= c.today && !isOver(o as any, Date.parse(c.now)), 'That job is no longer open.', 404);
     need(!JSON.parse(o.spec).paint || c.body.paint === true, 'This crew wears face and arm paint. Tick the box to say you are happy with that.');
     need(c.body.role !== 'create' || c.body.post === true, 'Tick the box to agree how the video is made and posted.');
@@ -1282,7 +1349,7 @@ const ops: Record<string, Handler> = {
     return {
       settings: await getSettings(c.db, c.today),
       totals: t,
-      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,o.pay_quote,o.pay_from,o.pay_check,o.refund_to,o.created_at,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
+      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.hold,o.gift,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,o.pay_quote,o.pay_from,o.pay_check,o.refund_to,o.created_at,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
         order by case o.status when 'payment_sent' then 0 when 'awaiting_payment' then 1 else 2 end, o.number desc limit 200`),
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
@@ -1333,16 +1400,17 @@ const ops: Record<string, Handler> = {
       where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, coins ? 'solana' : 'bank', coins ? coins.usdc : null, c.now, until, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
     await c.db.batch([audit(a.id, 'confirm-payment', id, c.now)]);
-    const [o] = await c.db.all('select owner_id,number,title,total,type,date from orders where id=?', [id]);
-    await important(c, 'u.id=?', [o.owner_id], { title: `Payment received: ${o.title}`, body: `We have your ${naira(o.total)} for GB-${o.number}. ${o.type === 'campaign' ? `Your campaign is on for ${o.date}, and workers can join it now.` : o.type === 'pass' ? 'Your pass has started.' : 'We are starting on your order.'}`, url: `/#invoice-${id}`, open: 'See your invoice', key: `paid/${id}` });
-    // The payment is confirmed either way: a problem telling workers must not undo it or look like a failure.
-    await servePasses(c, id).catch((e) => { console.error('passes failed', e); return new Map<string, string>(); }).then((booked) => tellWorkers(c, id, booked)).catch((e) => console.error('alerts failed', e));
+    const [o] = await c.db.all('select owner_id,number,title,total,type,date,hold,gift from orders where id=?', [id]);
+    const gift: Gift | null = o.gift ? JSON.parse(o.gift) : null;
+    await important(c, 'u.id=?', [o.owner_id], { title: `Payment received: ${o.title}`, body: `We have your ${naira(o.total)} for GB-${o.number}. ${gift ? gift.how === 'theirs' ? `Your gift card for ${gift.to} is ready to send. They pick the day when they open it.` : `We now call to agree the surprise, and tell you once they say yes.` : o.type === 'campaign' ? `Your campaign is on for ${o.date}, and workers can join it now.` : o.type === 'pass' ? 'Your pass has started.' : 'We are starting on your order.'}`, url: `/#invoice-${id}`, open: 'See your invoice', key: `paid/${id}` });
+    if (!o.hold) await openToWorkers(c, id);
     return {};
   },
 
   async adminComplete(c) {
     const a = admin(c); const o = await orderFor(c);
     need(o.status === 'funded' && o.type !== 'pass', 'That order is not running.', 409);
+    need(!o.hold, NOT_OPEN, 409);
     await completeOrder(c, o, a.id);
     return {};
   },
@@ -1474,7 +1542,7 @@ const ops: Record<string, Handler> = {
   async adminOrders(c) {
     admin(c); const { status, type } = c.body; const q = str(c.body.q, 60);
     const rows = await c.db.all(
-      `select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.created_at,o.refund_due,o.refunded_at,o.pay_method,u.name owner,u.phone,
+      `select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.hold,o.gift,o.created_at,o.refund_due,o.refunded_at,o.pay_method,u.name owner,u.phone,
         (select count(*) from slots where order_id=o.id and covered=0) slots, (select count(*) from slots where order_id=o.id and covered=0 and worker_id is not null) filled
        from orders o join users u on u.id=o.owner_id
        where (?='' or o.status=?) and (?='' or o.type=?) and (?='' or lower(o.title) like ? escape '\\' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or 'gb-'||o.number like ? escape '\\')
