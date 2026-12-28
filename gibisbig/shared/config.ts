@@ -254,8 +254,9 @@ export const SOLD_LABEL: Record<Sold, string> = {
   food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations', creator: 'Content creators',
 };
 
-/** What people can say they like doing when they apply to the crew. */
-export const SKILLS = { hold: 'Hold banners and flags', wear: 'Wear the shirt', talk: 'Talk to customers', dance: 'Dance', mascot: 'Wear the mascot', create: 'Make TikTok videos' } as const;
+/** The jobs people can say they are available for when they apply to the crew. No bouncers: guards need a licensed company. */
+export const SKILLS = { hold: 'Hold banners and flags', wear: 'Wear the shirt', talk: 'Talk to customers', dance: 'Dance', mascot: 'Wear the mascot', create: 'Make TikTok videos',
+  sax: 'Play the saxophone', violin: 'Play the violin', band: 'Play in a marching band', dj: 'DJ', charity: 'Charity work', paint: 'Face and arm painting', balloons: 'Balloon decorating' } as const;
 export type Skill = keyof typeof SKILLS;
 export const DAYS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const;
 export type Day = keyof typeof DAYS;

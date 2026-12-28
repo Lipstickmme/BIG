@@ -15,14 +15,15 @@ export function TeamCrew() {
 
 function Workers() {
   const { settings: { recruit } } = useApp();
-  const [q, setQ] = useState(''), [stage, setStage] = useState('applied'), [open, setOpen] = useState<any>(null);
-  const { rows, foot, reload, info } = useList('adminCrew', { q, stage }), n = info?.counts;
+  const [q, setQ] = useState(''), [stage, setStage] = useState('applied'), [skill, setSkill] = useState(''), [open, setOpen] = useState<any>(null);
+  const { rows, foot, reload, info } = useList('adminCrew', { q, stage, skill }), n = info?.counts;
   return <>
     {n && <div className="nums spaced"><div><strong>{n.applied + n.vetted + n.trained} of {recruit.places}</strong>places taken</div><div><strong>{n.vetted + n.trained}</strong>vetted, {n.trained} of them trained</div><div><strong>{n.waiting}</strong>on the waiting list</div></div>}
     {n && <p>{n.shown} vetted {n.shown === 1 ? 'person is' : 'people are'} ready for the public list. {n.shown >= recruit.showFrom ? 'It is open to everyone.' : `It opens to everyone at ${recruit.showFrom}.`}{n.photos > 0 && ` ${n.photos} ${n.photos === 1 ? 'photo is' : 'photos are'} waiting for you to look at.`} Places, the training questions and the opening number are in Prices and settings.</p>}
     <div className="find">
       <label className="field" htmlFor="k-q">Search<input id="k-q" type="search" placeholder="Name, phone or state" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <label className="field" htmlFor="k-s">Show<select id="k-s" value={stage} onChange={(e) => setStage(e.target.value)}><option value="applied">Applied, to be vetted</option><option value="photo">Photos to look at</option><option value="vetted">Vetted, to be trained</option><option value="learned">Finished the training, to be marked as trained</option><option value="trained">Trained</option><option value="waiting">Waiting list</option><option value="declined">Turned down</option><option value="">Everyone</option></select></label>
+      <label className="field" htmlFor="k-j">Available for<select id="k-j" value={skill} onChange={(e) => setSkill(e.target.value)}><option value="">Any job</option>{Object.entries(SKILLS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <Download what="crew" />
     </div>
     {rows && !rows.length && <p className="empty">Nobody here.</p>}
@@ -40,7 +41,7 @@ function Person({ p, onClose, onDone }: { p: any; onClose: () => void; onDone: (
   return (
     <Dialog title={p.name} onClose={onDone}>
       <p>{p.phone}<br />{p.area}, {shortState(p.state)}<br />Applied {niceDate(p.created_at.slice(0, 10))}</p>
-      <p><strong>Likes to:</strong> {listOf(p.skills).map((k) => SKILLS[k as Skill]).join(', ')}<br /><strong>Free on:</strong> {listOf(p.days).map((k) => DAYS[k as Day]).join(', ')}</p>
+      <p><strong>Available for:</strong> {listOf(p.skills).map((k) => SKILLS[k as Skill]).join(', ')}<br /><strong>Free on:</strong> {listOf(p.days).map((k) => DAYS[k as Day]).join(', ')}</p>
       {p.about && <p>“{p.about}”</p>}
       <p><strong>{ID[p.verified] ?? 'ID not sent yet'}</strong></p>
       <p><strong>Online training:</strong> {p.passed} of {p.questions} training questions passed</p>

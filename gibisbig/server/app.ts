@@ -818,7 +818,7 @@ const ops: Record<string, Handler> = {
     need(old?.status !== 'declined', 'We could not offer you a place this time. Contact us if you think that is a mistake.', 409);
     const state = str(b.state, 60), area = str(b.area, 60), skills = picked(b.skills, SKILLS), days = picked(b.days, DAYS), show = b.show === true;
     need(state && area, 'Choose your state and area.');
-    need(skills, 'Pick at least one thing you like doing.');
+    need(skills, 'Pick at least one job you are available for.');
     need(days, 'Pick at least one day you are free.');
     need(b.photo == null || isImage(b.photo, 60_000), 'That photo is too large. Try another one.');
     const photo: string | null = show ? b.photo ?? null : null;
@@ -916,11 +916,11 @@ const ops: Record<string, Handler> = {
     admin(c); const { recruit } = await getSettings(c.db, c.today), { questions } = await questionsOf(c.db), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
     const learned = questions.map(() => 'and k.done like ?').join(' '), each = questions.map((x) => `%,${x.id},%`);
     const only: Record<string, [string, unknown[]]> = { applied: [`and k.status='applied' and r.n<=?`, [N]], waiting: [`and k.status='applied' and r.n>?`, [N]], vetted: [`and k.status='vetted'`, []], learned: [`and k.status='vetted' ${learned}`, each], trained: [`and k.status='trained'`, []], declined: [`and k.status='declined'`, []], photo: ['and k.show=1 and k.photo_ok=0', []] };
-    const [where, args] = Object.hasOwn(only, stage) ? only[stage] : ['', []];
+    const [where, args] = Object.hasOwn(only, stage) ? only[stage] : ['', []], job = str(c.body.skill, 20);
     const from = `from crew k join users u on u.id=k.user_id left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id`;
     const rows = await c.db.all(`select k.user_id id,u.name,u.phone,u.blocked,k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo_ok,k.done,k.created_at,r.n,v.status verified ${from}
-      where (?='' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or lower(k.state) like ? escape '\\' or lower(k.area) like ? escape '\\') ${where} order by k.created_at, k.user_id limit ? offset ?`,
-      [q, like(q), phoneLike(q), like(q), like(q), ...args, PAGE + 1, pageOf(c)]);
+      where (?='' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or lower(k.state) like ? escape '\\' or lower(k.area) like ? escape '\\') and (?='' or k.skills like ?) ${where} order by k.created_at, k.user_id limit ? offset ?`,
+      [q, like(q), phoneLike(q), like(q), like(q), job, `%,${Object.hasOwn(SKILLS, job) ? job : ''},%`, ...args, PAGE + 1, pageOf(c)]);
     const [counts] = await c.db.all(`select coalesce(sum(case when k.status='applied' and r.n<=? then 1 else 0 end),0) applied, coalesce(sum(case when k.status='applied' and r.n>? then 1 else 0 end),0) waiting,
       coalesce(sum(case when k.status='vetted' then 1 else 0 end),0) vetted, coalesce(sum(case when k.status='trained' then 1 else 0 end),0) trained, coalesce(sum(case when k.show=1 and k.photo_ok=0 then 1 else 0 end),0) photos,
       (select count(*) from ${ON_SHOW}) shown from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id`, [N, N]);

@@ -1043,6 +1043,11 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
   assert.deepEqual([counts.applied, counts.waiting, counts.vetted, counts.photos, rows.length], [1, 1, 1, 1, 1]);
   assert.equal((await team.ok('adminExport', { what: 'crew' })).length, 3);
 
+  // Someone who already applied can add a job, and the team can look for people by job.
+  assert.equal((await b.ok('joinCrew', { ...apply, skills: ['sax', 'talk'] })).mine.skills, ',talk,sax,');
+  const count = async (skill: string) => (await team.ok('adminCrew', { stage: '', skill })).rows.length;
+  assert.deepEqual([await count('sax'), await count('violin'), await count('talk'), await count('')], [1, 0, 3, 3]);
+
   // The online training: only for people with a place, and nobody is trained before they finish it.
   assert.equal((await b.raw('training')).status, 403, 'the waiting list waits');
   assert.equal((await team.raw('adminSaveTraining', { questions: [{ id: 'one', question: 'Q?', answers: ['a', '', 'c'], right: 0 }] })).status, 400);
