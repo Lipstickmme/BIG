@@ -6,6 +6,7 @@ import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './c
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
 import type { Mailer } from './mail.ts';
+import type { Chain, UsdcMove } from './chain.ts';
 import { ALERT_KM, kmBetween } from '../shared/geo.ts';
 
 export interface Ctx {
@@ -22,6 +23,8 @@ export interface Ctx {
   push?: Pusher;
   /** Email for important events. Left out until RESEND_API_KEY is set. */
   mail?: Mailer;
+  /** Looks up USDC payments on Solana. Left out in the demo. */
+  chain?: Chain;
   now?: () => Date;
 }
 
@@ -119,14 +122,49 @@ async function numberSafe<T>(make: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) try { return await make(); } catch (e) { if (i > 5 || !/unique/i.test(String((e as Error).message))) throw e; }
 }
 
-const parse = (o: Row): Row => ({ ...o, pay_quote: o.pay_quote ? JSON.parse(o.pay_quote) : null, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
+const parse = (o: Row): Row => ({ ...o, pay_quote: o.pay_quote ? JSON.parse(o.pay_quote) : null, pay_check: o.pay_check ? JSON.parse(o.pay_check) : null, spec: JSON.parse(o.spec), quote: JSON.parse(o.quote), design: o.design ? JSON.parse(o.design) : null });
+
+const tailed = (usdc: number, n: number) => Math.round(usdc * 10_000 + (n % 99) + 1) / 10_000;
+/** Whether another invoice that is still open asks for exactly this much USDC. */
+const sameAmount = async (c: Call, usdc: number, id: string) =>
+  (await c.db.all(`select 1 from orders where status in ('awaiting_payment','payment_sent') and id<>? and pay_quote like ? limit 1`, [id, `{"usdc":${usdc},%`])).length > 0;
+
+/** What Solana shows about a payment. ok: it is this customer's. look: the team should read `says` first. wait: not visible yet. bad: it cannot be theirs. */
+interface PayCheck { state: 'ok' | 'look' | 'wait' | 'bad'; says: string }
+async function checkUsdc(c: Call, o: Row, quote: UsdcQuote, ref: string): Promise<PayCheck | null> {
+  if (!c.ctx.chain) return null;
+  let tx: UsdcMove | null;
+  try { tx = await c.ctx.chain(ref); } catch (e) { console.error('solana check failed', e); return { state: 'wait', says: 'Solana did not answer, so this payment is not checked yet.' }; }
+  if (!tx) return { state: 'wait', says: 'Solana does not show this transaction yet. It can take a minute.' };
+  const { solana } = await getSettings(c.db, c.today), ours = [quote.to, solana.address];
+  const got = tx.moves.filter((m) => ours.includes(m.owner) || ours.includes(m.account)).reduce((a, m) => a + m.change, 0);
+  const senders = [...tx.signers, ...tx.moves.filter((m) => m.change < 0).map((m) => m.owner)];
+  const sum = `${Number(got.toFixed(4))} USDC`, exact = Math.abs(got - quote.usdc) < 0.00005, stranger = o.pay_from && o.pay_from !== 'exchange' && !senders.includes(o.pay_from);
+  if (!tx.ok) return { state: 'bad', says: 'This transaction failed, so no money moved.' };
+  if (got <= 0) return { state: 'bad', says: 'This transaction did not send USDC to the GIBISBIG wallet.' };
+  if (tx.at && o.pay_from_at && tx.at < Date.parse(o.pay_from_at) - 120_000) return { state: 'bad', says: 'This transaction is older than this invoice’s payment details, so it belongs to an earlier payment.' };
+  if (!exact && await sameAmount(c, Number(got.toFixed(4)), o.id)) return { state: 'bad', says: 'The amount in this transaction belongs to a different invoice.' };
+  if (stranger) return exact ? { state: 'look', says: `The exact amount arrived, but from a different wallet than the one given on this invoice.` }
+    : { state: 'bad', says: 'This payment came from a different wallet than the one given on this invoice.' };
+  if (o.pay_from === 'exchange' && !exact) {
+    const [known] = await c.db.all(`select 1 from orders where owner_id<>? and pay_from in (${senders.map(() => '?').join(',')}) limit 1`, [o.owner_id, ...senders]);
+    return known ? { state: 'bad', says: 'This payment came from another customer’s wallet.' }
+      : { state: 'look', says: `Sent from an exchange app, and ${sum} arrived instead of ${quote.usdc} USDC. Make sure it is theirs.` };
+  }
+  if (!o.pay_from || !tx.at) return { state: 'look', says: `${sum} arrived, but we cannot tell who sent it.` };
+  if (got < quote.usdc - 0.01) return { state: 'look', says: `Only ${sum} arrived. The invoice asks for ${quote.usdc} USDC.` };
+  return { state: 'ok', says: o.pay_from === 'exchange' ? `${sum} arrived from an exchange app. Only this invoice asks for that amount.` : `${sum} arrived from the wallet given on this invoice.` };
+}
 
 /** The USDC amount on an unpaid invoice. It stays the same for a day, unless the team changes its wallet. */
 async function holdUsdc(c: Call, o: Row): Promise<UsdcQuote | null> {
   const old: UsdcQuote | null = o.pay_quote ? JSON.parse(o.pay_quote) : null, set = await getSettings(c.db, c.today), usdc = usdcFor(o.total, set);
   if (old && old.until > c.now && (!usdc || old.to === set.solana.address)) return usdc ? old : null;
   if (!usdc) return null;
-  const quote: UsdcQuote = { usdc, rate: set.solana.nairaPerUsdc, to: set.solana.address, until: new Date(Date.parse(c.now) + USDC_HOLD_HOURS * 3600_000).toISOString() };
+  // A few extra ten-thousandths make every open invoice's amount its own, so a payment from an exchange can still be matched to it.
+  let own = usdc;
+  for (let i = 0; i < 99; i++) { own = tailed(usdc, o.number + i); if (!(await sameAmount(c, own, o.id))) break; }
+  const quote: UsdcQuote = { usdc: own, rate: set.solana.nairaPerUsdc, to: set.solana.address, until: new Date(Date.parse(c.now) + USDC_HOLD_HOURS * 3600_000).toISOString() };
   // Two open pages must not promise two amounts, so only the first one is kept.
   const n = await c.db.run(`update orders set pay_quote=? where id=? and status='awaiting_payment' and coalesce(pay_quote,'')=?`, [JSON.stringify(quote), o.id, o.pay_quote ?? '']);
   if (n === 1) return quote;
@@ -162,12 +200,13 @@ async function completeOrder(c: Call, o: Row, actor: string) {
     [`update slots set status='approved' where order_id=? and status='checked_in' and ${live}`, [o.id, o.id]],
     [`update slots set status='no_show' where order_id=? and status='taken' and ${live}`, [o.id, o.id]],
     [`update orders set status='completed', completed_at=?, refund_due=coalesce((select sum(pay) from slots where order_id=? and status in ('open','no_show') and covered=0 and role<>'create'),0)*(100+?)/100
+          +coalesce((select sum(tip) from slots where order_id=orders.id and status in ('open','no_show') and covered=0),0)
           +coalesce((select sum(pay+${cut}) from slots where order_id=orders.id and status in ('open','no_show') and covered=0 and role='create'),0),
         margin=margin-coalesce((select sum(extra) from slots where order_id=orders.id and status='approved'),0)
           -${cut}*(select count(*) from slots where order_id=orders.id and status in ('open','no_show') and covered=0 and role='create')
       where id=? and status='funded'`, [c.now, o.id, service, o.id]],
     // The one-person package is refunded if nobody came, apart from the cover fee, which leaves the banner and delivery as a loss.
-    ...(JSON.parse(o.spec).pack ? [[`update orders set refund_due=total-?, margin=margin-total+?+(select sum(pay) from slots where order_id=orders.id and covered=0)
+    ...(JSON.parse(o.spec).pack ? [[`update orders set refund_due=total-?, margin=margin-total+?+(select sum(pay+tip) from slots where order_id=orders.id and covered=0)
       where id=? and status='completed' and completed_at=? and not exists(select 1 from slots where order_id=orders.id and status='approved')`, [cover, cover, o.id, c.now]] as [string, unknown[]]] : []),
     [`insert into referral_earnings(order_id,partner_id,profit,amount,status,created_at)
       select id, partner, profit, profit*?/100, 'due', ? from (
@@ -236,7 +275,7 @@ async function sweepPasses(c: Call) {
 
 /** Tells workers who asked to hear about jobs this close to the campaign. */
 async function tellWorkers(c: Call, orderId: string, booked: Map<string, string>, standby = false) {
-  const [o] = await c.db.all(`select id,owner_id,title,kind,area,lat,lng,(select max(pay+extra) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
+  const [o] = await c.db.all(`select id,owner_id,title,kind,area,lat,lng,(select max(pay+extra+tip) from slots where order_id=orders.id and status='open') pay, date from orders where id=? and type='campaign' and status='funded' and date>=?`, [orderId, c.today]);
   const open = !!o?.pay;
   if (booked.size && o) {
     await nudge(c, `u.id in (${[...booked].map(() => '?').join(',')})`, [...booked.keys()], { title: `You are booked: ${o.title}`, body: `Your pass got you a place in ${o.area} on ${o.date}. Tap to see the meeting point.`, url: '/#account' });
@@ -402,7 +441,7 @@ const ops: Record<string, Handler> = {
       title: s.title.trim(), kind: s.kind, election: s.kind === 'political' ? s.election : undefined, people: peopleFor(s),
       banners: s.banners, bannerW: s.bannerW, bannerH: s.bannerH, flags: s.flags, flagSize: s.flagSize, posters: s.posters, posterSize: s.posterSize,
       dancers: s.dancers, talkers: s.talkers, mascots: s.mascots, shirts: !!s.shirts, caps: !!s.caps, bandanas: !!s.bandanas, flyerPacks: s.flyerPacks,
-      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, creators: s.creators, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, from: PACKAGES.find((p) => p.id === s.from)?.id,
+      food: s.food, djs: s.djs, cakes: s.cakes, balloons: s.balloons, saxes: s.saxes, violins: s.violins, bands: s.bands, charity: s.charity, bouncers: s.bouncers, creators: s.creators, tip: s.tip ?? 0, cars: s.cars, supercars: s.supercars, trucks: s.trucks, buses: s.buses, paint: s.paint, from: PACKAGES.find((p) => p.id === s.from)?.id,
       hours: s.hours, date: s.date, start: s.start, area: str(s.area, 60), state: str(s.state, 60), lat: s.lat, lng: s.lng, meeting: s.meeting.trim(),
     };
     await numberSafe(() => c.db.batch([
@@ -410,7 +449,7 @@ const ops: Record<string, Handler> = {
         values(?,(select coalesce(max(number),1000)+1 from orders),?,'campaign',?,?,?,?,'awaiting_payment',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [id, u.id, clean.title, JSON.stringify(clean), JSON.stringify(q), q.total, clean.area, clean.state, clean.lat, clean.lng, clean.date, clean.start, clean.hours, thumb, cleanDesign(c.body.design), c.now, clean.kind, clean.meeting, q.margin, q.terms.service]],
       ...q.roles.flatMap((r) => Array.from({ length: r.count }, (): [string, unknown[]] =>
-        [`insert into slots(id,order_id,role,pay,status) values(?,?,?,?,'open')`, [newId(), id, r.role, r.rate * clean.hours]])),
+        [`insert into slots(id,order_id,role,pay,tip,status) values(?,?,?,?,?,'open')`, [newId(), id, r.role, r.rate * clean.hours, clean.tip]])),
     ]));
     return { id };
   },
@@ -453,27 +492,62 @@ const ops: Record<string, Handler> = {
     if (o.status === 'awaiting_payment' && o.owner_id === c.user!.id) o.pay_quote = await holdUsdc(c, row);
     const [owner] = await c.db.all('select name,phone from users where id=?', [o.owner_id]);
     const crew = await c.db.all(
-      `select s.id,s.role,s.pay+s.extra pay,s.status,s.covered,s.extra,s.post,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
+      `select s.id,s.role,s.pay+s.extra+s.tip pay,s.tip,s.status,s.covered,s.extra,s.post,u.name,${c.user!.is_admin ? 'u.phone,' : ''} v.status verified from slots s left join users u on u.id=s.worker_id
        left join verifications v on v.user_id=u.id where s.order_id=? order by s.worker_id is null, s.role`, [o.id]);
     const photos = await c.db.all('select id,km,created_at from photos where order_id=? order by created_at', [o.id]);
     const [review] = await c.db.all('select stars,words,share,shown from reviews where order_id=?', [o.id]);
     return { ...o, owner, crew, photos, review: review ?? null };
   },
 
+  /** The wallet a USDC customer is about to pay from, said before they pay, so that nobody else can claim their transaction later. */
+  async payingFrom(c) {
+    const o = await orderFor(c), from = c.body.exchange === true ? 'exchange' : str(c.body.address, 100);
+    need(o.owner_id === user(c).id, 'Only the customer can say where they pay from.', 403);
+    const quote = o.status === 'awaiting_payment' ? await holdUsdc(c, o) : null;
+    need(quote, 'This invoice cannot be paid in USDC right now. Refresh to see it.', 409);
+    need(from === 'exchange' || isAddress(from), 'That is not a Solana wallet address. Copy it again from your wallet.');
+    need(from !== quote.to, 'That is our own wallet. Paste the address of yours.');
+    if (from !== o.pay_from) await c.db.run(`update orders set pay_from=?, pay_from_at=? where id=? and status='awaiting_payment'`, [from, c.now, o.id]);
+    return {};
+  },
+
   async sentPayment(c) {
     const o = await orderFor(c); const solana = c.body.method === 'solana';
     // What the customer was last shown is what they sent, even when the day ran out or the team changed something meanwhile.
     const quote: UsdcQuote | null = solana ? (o.pay_quote ? JSON.parse(o.pay_quote) : await holdUsdc(c, o)) : null, ref = solana ? findSignature(str(c.body.ref, 300)) : null;
+    const again = solana && o.status === 'payment_sent' && o.pay_method === 'solana';
+    need(o.status === 'awaiting_payment' || again, 'This invoice has already moved on. Refresh to see it.', 409);
+    let check: PayCheck | null = null;
     if (solana) {
       need(quote, 'USDC payment is not available right now. Contact us before you send anything.');
       need(ref, 'Paste the transaction signature or link from your wallet.');
-      need(!(await c.db.all('select 1 from orders where pay_ref=? and id<>?', [ref, o.id])).length, 'That transaction was already used for another invoice.', 409);
+      need(o.pay_from || c.user!.is_admin, 'First tell us which wallet you are paying from.');
+      await throttle(c, `usdc:${o.id}`, 20, 60);
+      check = await checkUsdc(c, o, quote, ref);
+      // The team can still record a payment for a customer who named the wrong wallet. They see what is odd about it.
+      need(check?.state !== 'bad' || c.user!.is_admin, `${check?.says} Check the link, or contact us if you are sure it is right.`);
+      const [taken] = await c.db.all('select id,status,pay_check from orders where pay_ref=? and id<>?', [ref, o.id]);
+      if (taken) {
+        // Someone who pasted a stranger's transaction gives it up as soon as the person who really paid sends it in.
+        need(check?.state === 'ok' && taken.status === 'payment_sent' && JSON.parse(taken.pay_check ?? '{}').state !== 'ok', 'That transaction was already used for another invoice. If you made this payment, contact us.', 409);
+        await c.db.run(`update orders set status='awaiting_payment', sent_at=null, pay_method=null, pay_usdc=null, pay_ref=null, pay_check=null where id=? and pay_ref=? and status='payment_sent'`, [taken.id, ref]);
+      }
     }
-    const n = await c.db.run(`update orders set status='payment_sent', sent_at=?, pay_method=?, pay_usdc=?, pay_ref=? where id=? and (status='awaiting_payment' or (status='payment_sent' and pay_method='solana' and ?=1))`,
-      [c.now, solana ? 'solana' : 'bank', quote?.usdc ?? null, ref, o.id, solana ? 1 : 0]);
+    const n = await c.db.run(`update orders set status='payment_sent', sent_at=?, pay_method=?, pay_usdc=?, pay_ref=?, pay_check=? where id=? and (status='awaiting_payment' or (status='payment_sent' and pay_method='solana' and ?=1))`,
+      [c.now, solana ? 'solana' : 'bank', quote?.usdc ?? null, ref, check && JSON.stringify(check), o.id, solana ? 1 : 0]).catch((e) => { need(!/unique/i.test(e.message), 'That transaction was already used for another invoice. If you made this payment, contact us.', 409); throw e; });
     need(n === 1, 'This invoice has already moved on. Refresh to see it.', 409);
-    await tellTeam(c, { title: `Payment to check: GB-${o.number}, ${naira(o.total)}`, body: `${c.user!.name} says the ${solana ? 'USDC' : 'bank transfer'} for “${o.title}” is sent. Check that the money arrived, then confirm it.`, url: `/#invoice-${o.id}`, open: 'Open the invoice', key: `sent/${o.id}` });
+    await tellTeam(c, { title: `Payment to check: GB-${o.number}, ${naira(o.total)}`, body: `${c.user!.name} says the ${solana ? 'USDC' : 'bank transfer'} for “${o.title}” is sent. ${check ? `${check.says} ` : ''}Check that the money arrived, then confirm it.`, url: `/#invoice-${o.id}`, open: 'Open the invoice', key: `sent/${o.id}` });
     return {};
+  },
+
+  /** Looks at Solana again for a payment it did not show yet. */
+  async checkPayment(c) {
+    const o = await orderFor(c);
+    need(o.status === 'payment_sent' && o.pay_ref && o.pay_quote, 'There is no USDC payment to check on this invoice.', 409);
+    await throttle(c, `usdc:${o.id}`, 20, 60);
+    const check = await checkUsdc(c, o, JSON.parse(o.pay_quote), o.pay_ref);
+    if (check) await c.db.run(`update orders set pay_check=? where id=? and pay_ref=? and status='payment_sent'`, [JSON.stringify(check), o.id, o.pay_ref]);
+    return { check };
   },
 
   /** Where a USDC customer wants their refund. Never guessed from the payment: an exchange may have sent it from a shared wallet. */
@@ -564,7 +638,7 @@ const ops: Record<string, Handler> = {
     await c.db.batch([
       ['update orders set status=status where id=?', [s.order_id]],
       [`update slots set status='no_show', covered=1 where id=? and status='taken' and (select status from orders where id=slots.order_id)='funded'`, [s.id]],
-      [`insert into slots(id,order_id,role,pay,status,extra) select ?,order_id,role,pay,'open',case when exists(select 1 from slots x where x.order_id=slots.order_id and x.extra>0 and x.status<>'no_show') then 0 else ? end
+      [`insert into slots(id,order_id,role,pay,tip,status,extra) select ?,order_id,role,pay,tip,'open',case when exists(select 1 from slots x where x.order_id=slots.order_id and x.extra>0 and x.status<>'no_show') then 0 else ? end
         from slots where id=? and status='no_show' and covered=1 on conflict(id) do nothing`, [id, cover, s.id]],
     ]);
     const [made] = await c.db.all('select 1 from slots where id=?', [id]);
@@ -647,13 +721,13 @@ const ops: Record<string, Handler> = {
   async jobs(c) {
     const rows = await c.db.all(
       `select o.id,${OPEN_TITLE} title,o.area,o.state,o.lat,o.lng,o.date,o.start,o.hours,case when o.kind='celebration' then null else o.thumb end thumb,o.kind,o.spec,
-        s.role, s.pay+s.extra pay, count(*) open from orders o join slots s on s.order_id=o.id
-       where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra order by o.date limit 600`, [c.today]);
+        s.role, s.pay+s.extra+s.tip pay, s.tip, count(*) open from orders o join slots s on s.order_id=o.id
+       where o.status='funded' and o.type='campaign' and s.status='open' and o.date>=? group by o.id,s.role,s.pay+s.extra+s.tip,s.tip order by o.date limit 600`, [c.today]);
     const jobs = new Map<string, any>();
-    for (const { role, pay, open, spec, ...o } of rows) {
+    for (const { role, pay, tip, open, spec, ...o } of rows) {
       if (isOver(o as any, Date.parse(c.now))) continue;
       if (!jobs.has(o.id)) { const x = JSON.parse(spec); jobs.set(o.id, { ...o, paint: !!x.paint, food: (x.food ?? 0) > 0, roles: [] }); }
-      jobs.get(o.id).roles.push({ role, pay, open });
+      jobs.get(o.id).roles.push({ role, pay, tip, open });
     }
     return [...jobs.values()];
   },
@@ -753,7 +827,7 @@ const ops: Record<string, Handler> = {
 
   async myWork(c) {
     const rows = await c.db.all(
-      `select s.id,s.role,s.pay+s.extra pay,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting,o.spec,s.taken_at,s.post,o.post_ok
+      `select s.id,s.role,s.pay+s.extra+s.tip pay,s.tip,s.status,o.status order_status,o.id order_id,o.title,o.area,o.state,o.date,o.start,o.hours,o.thumb,o.meeting,o.spec,s.taken_at,s.post,o.post_ok
        from slots s join orders o on o.id=s.order_id where s.worker_id=? order by o.date desc limit 200`, [user(c).id]);
     return rows.map(({ spec, taken_at, ...w }) => ({ ...w, changed: (JSON.parse(spec).changed ?? '') > (taken_at ?? '') }));
   },
@@ -933,13 +1007,13 @@ const ops: Record<string, Handler> = {
     return {
       settings: await getSettings(c.db, c.today),
       totals: t,
-      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,o.pay_quote,o.refund_to,o.created_at,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
+      orders: await c.db.all(`select o.id,o.number,o.type,o.title,o.total,o.status,o.date,o.state,o.refund_due,o.refunded_at,o.pay_method,o.pay_usdc,o.pay_ref,o.pay_quote,o.pay_from,o.pay_check,o.refund_to,o.created_at,u.name owner,u.phone,u.bank_name,u.account_name,u.account_number from orders o join users u on u.id=o.owner_id
         where o.status in ('awaiting_payment','payment_sent','funded') or (o.refund_due>0 and o.refunded_at is null)
         order by case o.status when 'payment_sent' then 0 when 'awaiting_payment' then 1 else 2 end, o.number desc limit 200`),
       verifications: await c.db.all(`select v.user_id,v.id_type,v.id_last4,v.id_media,v.face_media,v.created_at,u.name,u.phone from verifications v join users u on u.id=v.user_id where v.status='pending' order by v.created_at limit 100`),
       reviews: await c.db.all(`select r.order_id,r.stars,r.words,r.shown,o.title,o.number,o.type,u.name,(select id from photos where order_id=o.id order by created_at,id limit 1) photo
         from reviews r join orders o on o.id=r.order_id join users u on u.id=o.owner_id where r.share=1 and r.shown<2 order by r.shown, r.created_at desc limit 50`),
-      payouts: await c.db.all(`select s.id,s.pay+s.extra pay,s.role,s.post,o.post_ok,case when ${UNPOSTED} then 1 else 0 end unposted,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
+      payouts: await c.db.all(`select s.id,s.pay+s.extra+s.tip pay,s.tip,s.role,s.post,o.post_ok,case when ${UNPOSTED} then 1 else 0 end unposted,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number,v.status verified from slots s join orders o on o.id=s.order_id
         join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 500`, [weekBefore(c)]),
       referrals: await c.db.all(`select e.order_id,e.amount,e.profit,o.title,o.number,u.name,u.bank_name,u.account_name,u.account_number from referral_earnings e join orders o on o.id=e.order_id
         join users u on u.id=e.partner_id where e.status='due' order by e.created_at limit 200`),
@@ -965,11 +1039,11 @@ const ops: Record<string, Handler> = {
   async adminConfirmPayment(c) {
     const a = admin(c); const id = str(c.body.id, 40);
     const { pass, bank } = await getSettings(c.db, c.today), until = new Date(Date.parse(c.today) + pass.days * 86400_000).toISOString().slice(0, 10);
-    // Money the team saw before the customer said anything can only have been USDC when there is no bank account to pay into.
-    const [unpaid] = await c.db.all('select pay_quote from orders where id=? and pay_method is null', [id]);
-    const noBank: UsdcQuote | null = !bank.accountNumber && unpaid?.pay_quote ? JSON.parse(unpaid.pay_quote) : null;
+    // Money the team saw before the customer said it was sent: USDC if they had named their wallet, or if there is no bank account to pay into.
+    const [unpaid] = await c.db.all('select pay_quote,pay_from from orders where id=? and pay_method is null', [id]);
+    const coins: UsdcQuote | null = unpaid?.pay_quote && (unpaid.pay_from || !bank.accountNumber) ? JSON.parse(unpaid.pay_quote) : null;
     const n = await c.db.run(`update orders set status='funded', funded_at=?, pay_method=coalesce(pay_method,?), pay_usdc=coalesce(pay_usdc,?), pass_at=case when type='pass' then ? end, pass_until=case when type='pass' then ? end
-      where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, noBank ? 'solana' : 'bank', noBank ? noBank.usdc : null, c.now, until, id]);
+      where id=? and status in ('awaiting_payment','payment_sent')`, [c.now, coins ? 'solana' : 'bank', coins ? coins.usdc : null, c.now, until, id]);
     need(n === 1, 'That payment was already confirmed.', 409);
     await c.db.batch([audit(a.id, 'confirm-payment', id, c.now)]);
     const [o] = await c.db.all('select owner_id,number,title,total,type,date from orders where id=?', [id]);
@@ -1010,7 +1084,7 @@ const ops: Record<string, Handler> = {
         where u.id=slots.worker_id and v.status='approved' and u.account_number is not null)`, [c.now, id]);
     need(n === 1, 'This worker must be verified and have bank details before you can pay them.', 409);
     await c.db.batch([audit(a.id, 'pay-worker', id, c.now)]);
-    const [s] = await c.db.all('select s.worker_id,s.pay+s.extra pay,o.title from slots s join orders o on o.id=s.order_id where s.id=?', [id]);
+    const [s] = await c.db.all('select s.worker_id,s.pay+s.extra+s.tip pay,o.title from slots s join orders o on o.id=s.order_id where s.id=?', [id]);
     await important(c, 'u.id=?', [s.worker_id], { title: `You have been paid ${naira(s.pay)}`, body: `We sent your pay for “${s.title}” to your bank account.`, url: '/#account', open: 'See my jobs', key: `pay/${id}` });
     return {};
   },
@@ -1179,7 +1253,7 @@ const ops: Record<string, Handler> = {
       by(`select substr(funded_at,1,7) as month, count(*) orders, sum(total) amount from orders where funded_at is not null group by 1`),
       by(`select substr(o.completed_at,1,7) as month, sum(o.margin + coalesce((select sum(pay) from slots where order_id=o.id and status in ('approved','paid') and role<>'create'),0)*o.service/100) amount
           from orders o where o.status='completed' group by 1`),
-      by(`select substr(paid_at,1,7) as month, sum(pay+extra) amount from slots where status='paid' group by 1`),
+      by(`select substr(paid_at,1,7) as month, sum(pay+extra+tip) amount from slots where status='paid' group by 1`),
       by(`select substr(created_at,1,7) as month, sum(amount) amount from referral_earnings group by 1`),
       by(`select substr(refunded_at,1,7) as month, sum(refund_due) amount from orders where refunded_at is not null group by 1`),
     ]);
@@ -1195,8 +1269,8 @@ const ops: Record<string, Handler> = {
   async adminExport(c) {
     const a = admin(c);
     const sheets: Record<string, string> = {
-      orders: `select 'GB-'||o.number invoice,o.type,o.title,u.name customer,u.phone,o.total,o.status,o.state,o.area,o.date,o.pay_method paid_by,o.pay_usdc usdc,o.pay_ref transaction_id,o.created_at,o.funded_at,o.completed_at,o.refund_due,o.refunded_at from orders o join users u on u.id=o.owner_id order by o.number desc limit 5000`,
-      payouts: `select 'GB-'||o.number invoice,o.title,s.role,u.name worker,u.phone,s.pay+s.extra amount,u.bank_name bank,u.account_number,u.account_name,coalesce(v.status,'not sent') id_check from slots s join orders o on o.id=s.order_id join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 5000`,
+      orders: `select 'GB-'||o.number invoice,o.type,o.title,u.name customer,u.phone,o.total,o.status,o.state,o.area,o.date,o.pay_method paid_by,o.pay_usdc usdc,o.pay_from paid_from,o.pay_ref transaction_id,o.created_at,o.funded_at,o.completed_at,o.refund_due,o.refunded_at from orders o join users u on u.id=o.owner_id order by o.number desc limit 5000`,
+      payouts: `select 'GB-'||o.number invoice,o.title,s.role,u.name worker,u.phone,s.pay+s.extra+s.tip amount,u.bank_name bank,u.account_number,u.account_name,coalesce(v.status,'not sent') id_check from slots s join orders o on o.id=s.order_id join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 5000`,
       people: `select u.name,u.phone,u.created_at joined,coalesce(v.status,'none') id_check,(select count(*) from orders where owner_id=u.id) orders,(select count(*) from slots where worker_id=u.id and status in ('approved','paid')) jobs_worked,(select count(*) from slots where worker_id=u.id and status='no_show') jobs_missed from users u left join verifications v on v.user_id=u.id order by u.created_at desc limit 5000`,
     };
     const what = str(c.body.what, 20);

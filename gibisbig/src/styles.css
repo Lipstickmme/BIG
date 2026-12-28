@@ -201,3 +201,4 @@ textarea { display: block; width: 100%; margin-top: 5px; padding: 12px 14px; bor
 @media (max-width: 900px) { #c-meet, #m-meet, #m-name { scroll-margin-top: calc(37svh + 110px); } .studio-panel section#m-area { scroll-margin-top: calc(37svh + 55px); } }
 @media (max-width: 520px) { .find .field:first-child { flex-basis: 100%; } .rows img { width: 84px; height: 60px; } .rows li > div:not(.btns) { flex-basis: 150px; } }
 @media print { .top, .demo, .foot, .actions, .crew, .toast { display: none !important; } body, .invoice-page { background: #fff; padding: 0; } .invoice { box-shadow: none; width: 100%; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.where { margin-top: 18px; } .where h2 { font-size: 22px; margin-bottom: 8px; } form.payto .field small { color: inherit; } form.payto .btn { margin-top: 4px; }

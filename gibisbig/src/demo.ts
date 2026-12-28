@@ -23,7 +23,7 @@ const store = async (mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
     open.onsuccess = () => { const r = run(open.result.transaction('db', mode).objectStore('db')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); };
   } catch { ok(null); }
 });
-const SAVE = 'v8';
+const SAVE = 'v9';
 
 async function open(): Promise<Ctx> {
   const saved = await store('readonly', (s) => s.get(SAVE));

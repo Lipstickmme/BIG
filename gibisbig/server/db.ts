@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '6';
+export const SCHEMA_VERSION = '7';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -43,12 +43,16 @@ create table if not exists orders(
   -- When the customer said the content creator may post. Adverts need approval from the regulator first.
   post_ok text,
   -- USDC only: the amount, rate and wallet promised to the customer until a set time, and where a refund goes.
-  pay_quote text, refund_to text);
+  pay_quote text, refund_to text,
+  -- The wallet the customer said they pay from, or 'exchange', and when they said so. pay_check is what Solana showed about their transaction.
+  pay_from text, pay_from_at text, pay_check text);
 create index if not exists orders_owner on orders(owner_id);
 create index if not exists orders_status on orders(status, date);
 create table if not exists slots(
   id text primary key, order_id text not null references orders(id), role text not null, pay integer not null,
   worker_id text references users(id), status text not null check(status in ('open','taken','checked_in','approved','no_show','paid')),
+  -- tip is what the customer added for this worker. It is kept apart from pay, because no fee is taken from it.
+  tip integer not null default 0,
   -- extra is paid on top of pay, from the no-show cover fee. covered=1 is a no-show whose place was given to a standby worker.
   extra integer not null default 0, covered integer not null default 0,
   taken_at text, checked_in_at text, paid_at text,

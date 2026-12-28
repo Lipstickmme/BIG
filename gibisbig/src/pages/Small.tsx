@@ -9,7 +9,7 @@ import { Offer, Stamp } from '../Promo.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
 import { again, Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
-import { Express } from './Studio.tsx';
+import { Express, Tip } from './Studio.tsx';
 
 type Start = keyof typeof RUSH_HOURS;
 
@@ -21,7 +21,8 @@ export function Small() {
   const [date, setDate] = useState(() => new Date(Date.parse(today) + 4 * 86400_000).toISOString().slice(0, 10));
   const [kind, setKind] = useState<CampaignSpec['kind']>(again.spec?.kind ?? 'business'), [election, setElection] = useState<Election>(again.spec?.election ?? 'national');
   useEffect(() => { if (!again.spec) return; again.spec = again.design = undefined; app.toast('Everything from last time is here. Check the date, then get your invoice.'); }, []);
-  const spec = useMemo(() => smallPackage({ title: '', kind, election, date, start, meeting, area: area?.area ?? '', state: area?.state ?? '', lat: area?.lat ?? null, lng: area?.lng ?? null } as CampaignSpec, settings), [kind, election, date, start, meeting, area, settings]);
+  const [tip, setTip] = useState(again.spec?.tip ?? 0);
+  const spec = useMemo(() => smallPackage({ title: '', tip, kind, election, date, start, meeting, area: area?.area ?? '', state: area?.state ?? '', lat: area?.lat ?? null, lng: area?.lng ?? null } as CampaignSpec, settings), [kind, election, date, start, meeting, area, tip, settings]);
   const price = quoteCampaign(spec, settings, Date.now()).total, soon = isExpress(spec, settings, Date.now());
   const look = (p: Partial<Design>) => setDesign((d) => { const n = { ...d, ...p }; stored.set('gibisbig-design', { ...n, art: {} }); return n; });
   if (!small.on) return <main className="page"><h1>Small business package</h1><p className="empty">This package is not on sale right now. <a href="#studio" onClick={startFresh}>Build your own campaign</a>.</p></main>;
@@ -36,7 +37,7 @@ export function Small() {
       <div className="studio-panel">
         <h1>Small business package</h1>
         <Stamp />
-        <p className="price-tag">{naira(price)} <span>all in{soon && ', with the express fee'}</span></p>
+        <p className="price-tag">{naira(price)} <span>all in{soon && ', with the express fee'}{tip > 0 && ', with your tip'}</span></p>
         <Offer />
         <ul className="ticks"><li>One printed banner, 3 × 2 ft</li><li>One person holding it in your area for {hoursText(small.hours)}</li><li>Rush hour, when the street is full</li><li>Printing and delivery included</li>{settings.cover.on && <li>If your person does not come, we look for a standby</li>}</ul>
         <section>
@@ -58,6 +59,7 @@ export function Small() {
           <label className="field" htmlFor="m-kind">Who is it for?<select id="m-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>{Object.entries(CAMPAIGN_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           {kind === 'political' && <div className="note"><label className="field" htmlFor="m-elec">Which election?<select id="m-elec" value={election} onChange={(e) => setElection(e.target.value as Election)}>{Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label><p>The last campaign day is <strong>{niceDate(lastCampaignDay(settings.elections[election]))}</strong>.</p></div>}
         </section>
+        <Tip value={tip} workers={1} onChange={setTip} />
         <p>Need more people, flags or a bigger banner? <a href="#studio" onClick={startFresh}>Build your own campaign</a>.</p>
       </div>
       <div className="paybar"><div><small>{area ? `${area.area}, ${shortState(area.state)}` : 'Pick your area'}</small><strong>{naira(price)}</strong></div><button className="btn" disabled={busy} onClick={order}>{busy ? 'Making your invoice…' : 'Get my invoice'}</button></div>

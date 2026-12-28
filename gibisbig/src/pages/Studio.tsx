@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, POSTER_SIZES, type Election, VEHICLE_NOTE } from '../../shared/config.ts';
-import { bannerPrice, checkCampaign, holdersFor, isExpress, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
+import { bannerPrice, checkCampaign, holdersFor, isExpress, MAX_TIP, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
 import { blankCampaign, PACKAGES } from '../../shared/packages.ts';
 import { api, DEMO } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
@@ -15,6 +15,20 @@ import { again, Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, 
 function Group({ title, note, count, children }: { title: string; note: string; count: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return <details className="group" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary><span><strong>{title}</strong><small>{note}</small></span>{count > 0 && <b>{count} added</b>}</summary>{children}</details>;
+}
+const TIPS = [0, 500, 1000, 2000];
+/** An extra amount for every worker, from the customer. Optional, and never part of the starting price. */
+export function Tip({ value, workers, onChange }: { value: number; workers: number; onChange: (tip: number) => void }) {
+  const [typed, setTyped] = useState(value && !TIPS.includes(value) ? String(value) : '');
+  return (
+    <section>
+      <h2>Add a tip for your crew?</h2>
+      <p>Only if you want to. Each worker gets the full amount on top of their pay, and we take no fee from it.</p>
+      <Chips label="Tip for each worker" value={typed ? '' : String(value)} onChange={(v) => { setTyped(''); onChange(Number(v)); }} options={TIPS.map((n) => [String(n), n ? naira(n) : 'No tip'])} />
+      <label className="field spaced" htmlFor="c-tip">Or your own amount for each worker, in naira<input id="c-tip" inputMode="numeric" autoComplete="off" placeholder="1500" value={typed} onChange={(e) => { const t = e.target.value.replace(/\D/g, '').slice(0, 6), n = Math.min(MAX_TIP, Number(t)); setTyped(t && String(n)); onChange(n); }} /></label>
+      {value > 0 && workers > 0 && <p className="small">{naira(value)} × {workers} {workers === 1 ? 'worker' : 'workers'} = <strong>{naira(value * workers)}</strong>. If a place stays empty, that tip comes back to you.</p>}
+    </section>
+  );
 }
 /** Says what booking late costs, beside the date, so it is not a surprise on the bill. */
 export function Express({ spec }: { spec: CampaignSpec }) {
@@ -203,10 +217,12 @@ export function Studio() {
           {party && <p className="note">This stays a secret. On the job map workers only see “Surprise celebration” and the area. They see the name and meeting point after they join.</p>}
         </section>
 
+        <Tip value={spec.tip ?? 0} workers={people + spec.creators} onChange={(tip) => set({ tip })} />
+
         <section id="your-bill">
           <h2>Your bill</h2>
           <table className="bill"><tbody>
-            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{['print', 'extra', 'people'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
+            {quote.lines.map((l) => <tr key={l.label}><td>{l.label}{['print', 'extra', 'people', 'tip'].includes(l.group) && <small>{l.qty} × {naira(l.unit)}</small>}</td><td>{naira(l.amount)}</td></tr>)}
             <tr className="total"><td>Total</td><td>{naira(quote.total)}</td></tr>
           </tbody></table>
           <div className="btns"><button type="button" className="btn ghost" disabled={busy} onClick={share}><Icon name="camera" size={26} />Share this picture</button>

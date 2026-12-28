@@ -30,6 +30,18 @@ export interface Settings {
     stickers: number;
     wristbands: number;
     rollup: number;
+    vest: number;
+    lanyard: number;
+    feather: number;
+    tent: number;
+    tablecloth: number;
+    cards: number;
+    pens: number;
+    notebooks: number;
+    calendar: number;
+    paperbags: number;
+    keyrings: number;
+    cups: number;
     /** Branding one vehicle of each kind. */
     car: number;
     supercar: number;
@@ -117,6 +129,18 @@ export const DEFAULT_SETTINGS: Settings = {
     stickers: 12000,
     wristbands: 25000,
     rollup: 55000,
+    vest: 6500,
+    lanyard: 45000,
+    feather: 65000,
+    tent: 300000,
+    tablecloth: 78000,
+    cards: 20000,
+    pens: 60000,
+    notebooks: 40000,
+    calendar: 6000,
+    paperbags: 100000,
+    keyrings: 55000,
+    cups: 45000,
     car: 150000,
     supercar: 400000,
     truck: 260000,
@@ -144,7 +168,7 @@ export const DEFAULT_SETTINGS: Settings = {
   elections: { national: '2027-01-16', state: '2027-02-06' },
   ids: { passport: true, ecowas: true, nin: false },
   sell: { shirt: true, cap: true, bandana: true, flagSmall: true, flagBig: true, poster: true, banner: true, flyer: true, mug: true, mascot: true,
-    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true, creator: true },
+    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, vest: true, lanyard: true, feather: true, tent: true, tablecloth: true, cards: true, pens: true, notebooks: true, calendar: true, paperbags: true, keyrings: true, cups: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true, creator: true },
   packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
   notice: '',
@@ -156,6 +180,7 @@ export const PLACEHOLDERS = [
   'prices.posterA1', 'prices.posterA0', 'prices.bannerPerSqFt', 'prices.bannerMinimum',
   'prices.cap', 'prices.bandana', 'prices.flyerPack', 'prices.mug', 'prices.mascotCostume',
   'prices.polo', 'prices.hoodie', 'prices.tote', 'prices.apron', 'prices.fan', 'prices.umbrella', 'prices.bottle', 'prices.stickers', 'prices.wristbands', 'prices.rollup',
+  'prices.vest', 'prices.lanyard', 'prices.feather', 'prices.tent', 'prices.tablecloth', 'prices.cards', 'prices.pens', 'prices.notebooks', 'prices.calendar', 'prices.paperbags', 'prices.keyrings', 'prices.cups',
   'extras.food', 'extras.paint', 'extras.cake', 'extras.balloons', 'extrasCostPercent',
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot', 'creator.pay',
   'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
@@ -205,11 +230,12 @@ export type Election = keyof typeof ELECTIONS;
 export const lastCampaignDay = (polling: string) => new Date(Date.parse(polling) - 2 * 86400_000).toISOString().slice(0, 10);
 
 export type Sold = 'shirt' | 'cap' | 'bandana' | 'flagSmall' | 'flagBig' | 'poster' | 'banner' | 'flyer' | 'mug' | 'mascot'
-  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons' | 'creator';
+  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'vest' | 'lanyard' | 'feather' | 'tent' | 'tablecloth' | 'cards' | 'pens' | 'notebooks' | 'calendar' | 'paperbags' | 'keyrings' | 'cups' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons' | 'creator';
 export type PackageId = 'opening' | 'launch' | 'campus' | 'rally' | 'birthday' | 'moment' | 'charity';
 export const SOLD_LABEL: Record<Sold, string> = {
   shirt: 'Shirts', cap: 'Caps', bandana: 'Bandanas', flagSmall: 'Small flags', flagBig: 'Big flags', poster: 'Posters', banner: 'Banners', flyer: 'Flyers', mug: 'Gift mugs', mascot: 'Mascots',
   polo: 'Polo shirts', hoodie: 'Hoodies', tote: 'Tote bags', apron: 'Aprons', fan: 'Hand fans', umbrella: 'Umbrellas', bottle: 'Water bottles', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stands',
+  vest: 'Reflective vests', lanyard: 'Lanyards', feather: 'Feather flags', tent: 'Canopy tents', tablecloth: 'Table cloths', cards: 'Business cards', pens: 'Pens', notebooks: 'Notebooks', calendar: 'Desk calendars', paperbags: 'Paper bags', keyrings: 'Key rings', cups: 'Paper cups',
   food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations', creator: 'Content creators',
 };
 

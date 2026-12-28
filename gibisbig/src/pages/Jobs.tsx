@@ -8,7 +8,7 @@ import type { Area } from '../areas.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 
-interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; roles: { role: Role; pay: number; open: number }[] }
+interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; roles: { role: Role; pay: number; tip: number; open: number }[] }
 export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt', create: 'creator' };
 const top = (j: Job) => Math.max(...j.roles.map((r) => r.pay));
 
@@ -77,7 +77,7 @@ export function Jobs() {
           <label className="check"><input type="checkbox" checked={film} onChange={(e) => setFilm(e.target.checked)} />I will post only after the customer says yes, turn on TikTok’s “Branded content” label, and ask people before I film their faces.</label></div>}
         <h3>Pick what you want to do</h3>
         <ul className="roles">{open.roles.map((r) => (
-          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy || (open.paint && !ok) || (r.role === 'create' && !film)} onClick={() => take(open, r.role)}>Join</button></li>
+          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left{r.tip > 0 && `, with a ${naira(r.tip)} tip`}</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy || (open.paint && !ok) || (r.role === 'create' && !film)} onClick={() => take(open, r.role)}>Join</button></li>
         ))}</ul>
         <p className="small">Paid after the job, once your ID and face are verified.</p>
       </Dialog>}

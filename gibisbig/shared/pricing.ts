@@ -42,6 +42,8 @@ export interface CampaignSpec {
   trucks: number;
   buses: number;
   paint: boolean;
+  /** Naira added for every worker, on top of their pay. It goes to them in full. */
+  tip?: number;
   /** The ready-made package it started from, for the team's records. It does not change the price. */
   from?: PackageId;
   hours: number;
@@ -61,6 +63,9 @@ export const NO_EXTRAS = { food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, vio
 /** How many food packs one person can be asked to give out. */
 export const PACKS_EACH = 50;
 
+/** The most a customer can add for each worker. */
+export const MAX_TIP = 100_000;
+
 export type CrewRole = 'banner' | 'flag' | 'poster' | 'dance' | 'talk' | 'mascot' | 'wear';
 export type Role = CrewRole | 'create';
 export const ROLE_LABEL: Record<Role, string> = {
@@ -68,7 +73,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   talk: 'Talk to customers', mascot: 'Wear the mascot', wear: 'Wear the shirt', create: 'Film and post a TikTok',
 };
 
-export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'extra' | 'people' | 'fee' | 'area' | 'cover' | 'express' }
+export interface Line { label: string; qty: number; unit: number; amount: number; group: 'print' | 'extra' | 'people' | 'fee' | 'area' | 'cover' | 'express' | 'tip' }
 export interface Quote {
   lines: Line[];
   roles: { role: Role; count: number; rate: number }[];
@@ -85,6 +90,8 @@ export interface Quote {
   /** The no-show cover fee inside the total. Never refunded once the campaign runs. */
   cover: number;
   referral: number;
+  /** Tips inside the total. All of it is paid out, or refunded when a place stays empty. */
+  tips?: number;
   /** What GIBISBIG keeps from each content creator. Given back with their pay when nobody comes. */
   creatorCut?: number;
 }
@@ -139,6 +146,11 @@ function campaignLoad(s: CampaignSpec): [people: number, parcels: number] {
   ];
 }
 
+/** One tip for every worker the campaign pays. No fee is taken from it, so it never changes the profit. */
+function withTips(q: Quote, s: CampaignSpec): Quote {
+  const count = q.roles.reduce((a, r) => a + r.count, 0), unit = s.tip ?? 0, amount = unit * count;
+  return amount > 0 ? { ...q, lines: [...q.lines, { label: 'Tip for each worker, paid to them in full', qty: count, unit, amount, group: 'tip' }], total: q.total + amount, tips: amount } : q;
+}
 const coverFee = ({ cover }: Settings) => (cover.on ? cover.fee : 0);
 const coverLine = (amount: number): Line[] => (amount > 0 ? [{ label: 'No-show cover, not refundable', qty: 1, unit: amount, amount, group: 'cover' }] : []);
 
@@ -179,12 +191,12 @@ export const isOver = (o: { date: string; start: string | null; hours: number },
 /** Give `now` to add the express fee when the campaign is close. Without it, this is the normal price. */
 export function quoteCampaign(s: CampaignSpec, set: Settings, now?: number): Quote {
   const q = normalQuote(s, set);
-  if (now === undefined || !isExpress(s, set, now)) return q;
+  if (now === undefined || !isExpress(s, set, now)) return withTips(q, s);
   const { percent, hours } = set.express, fee = Math.round(((q.total - q.cover) * percent) / 10_000) * 100, profit = q.profit + fee;
-  return {
+  return withTips({
     ...q, lines: [...q.lines, { label: `Express, starts in under ${hours} hours (${percent}%)`, qty: 1, unit: fee, amount: fee, group: 'express' }],
     total: q.total + fee, profit, margin: q.margin + fee, referral: Math.max(0, Math.floor((profit * set.referralPercent) / 100)),
-  };
+  }, s);
 }
 function normalQuote(s: CampaignSpec, set: Settings): Quote {
   if (s.pack === 'small') return quoteSmall(s, set);
@@ -233,7 +245,9 @@ function normalQuote(s: CampaignSpec, set: Settings): Quote {
   return finish(lines, list, set, creators);
 }
 
-export const PRODUCTS = ['shirt', 'cap', 'bandana', 'flagSmall', 'flagBig', 'poster', 'banner', 'flyer', 'mug', 'polo', 'hoodie', 'tote', 'apron', 'fan', 'umbrella', 'bottle', 'stickers', 'wristbands', 'rollup', 'car', 'supercar', 'truck', 'bus'] as const;
+export const PRODUCTS = ['shirt', 'cap', 'bandana', 'flagSmall', 'flagBig', 'poster', 'banner', 'flyer', 'mug', 'polo', 'hoodie', 'tote', 'apron', 'fan', 'umbrella', 'bottle', 'stickers', 'wristbands', 'rollup',
+  'vest', 'lanyard', 'feather', 'tent', 'tablecloth', 'cards', 'pens', 'notebooks', 'calendar', 'paperbags', 'keyrings', 'cups',
+  'car', 'supercar', 'truck', 'bus'] as const;
 export type Product = (typeof PRODUCTS)[number];
 export interface CartItem { product: Product; qty: number; w?: number; h?: number; posterSize?: PosterSize }
 
@@ -259,6 +273,18 @@ export function cartLine(i: CartItem, set: Settings): Line {
     stickers: ['Pack of 100 stickers', p.stickers] as [string, number],
     wristbands: ['Pack of 50 wristbands', p.wristbands] as [string, number],
     rollup: ['Roll-up banner stand', p.rollup] as [string, number],
+    vest: ['Printed reflective vest', p.vest] as [string, number],
+    lanyard: ['Pack of 20 lanyards', p.lanyard] as [string, number],
+    feather: ['Feather flag with its stand', p.feather] as [string, number],
+    tent: ['Printed canopy tent', p.tent] as [string, number],
+    tablecloth: ['Printed table cloth', p.tablecloth] as [string, number],
+    cards: ['Pack of 100 business cards', p.cards] as [string, number],
+    pens: ['Pack of 100 pens', p.pens] as [string, number],
+    notebooks: ['Pack of 20 notebooks', p.notebooks] as [string, number],
+    calendar: ['Printed desk calendar', p.calendar] as [string, number],
+    paperbags: ['Pack of 100 paper bags', p.paperbags] as [string, number],
+    keyrings: ['Pack of 20 key rings', p.keyrings] as [string, number],
+    cups: ['Pack of 100 paper cups', p.cups] as [string, number],
     car: ['Car branding', p.car] as [string, number],
     supercar: ['Supercar branding', p.supercar] as [string, number],
     truck: ['Truck branding', p.truck] as [string, number],
@@ -266,7 +292,7 @@ export function cartLine(i: CartItem, set: Settings): Line {
   }[i.product];
   return { label, qty: i.qty, unit, amount: unit * i.qty, group: 'print' };
 }
-const BIG: Product[] = ['banner', 'flagSmall', 'flagBig', 'flyer', 'rollup', 'stickers', 'wristbands', 'car', 'supercar', 'truck', 'bus'];
+const BIG: Product[] = ['banner', 'flagSmall', 'flagBig', 'flyer', 'rollup', 'stickers', 'wristbands', 'lanyard', 'feather', 'tent', 'tablecloth', 'cards', 'pens', 'notebooks', 'paperbags', 'keyrings', 'cups', 'car', 'supercar', 'truck', 'bus'];
 export function quoteCart(items: CartItem[], state: string, set: Settings): Quote {
   const count = (big: boolean) => items.filter((i) => BIG.includes(i.product) === big).reduce((a, i) => a + i.qty, 0);
   return finish([...items.map((i) => cartLine(i, set)), ...(state ? [area(state, 0, parcelsOf(count(true), count(false)), set)] : [])], [], set);
@@ -283,6 +309,7 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   for (const k of ['people', 'banners', 'flags', 'posters', 'dancers', 'talkers', 'mascots', 'flyerPacks'] as const)
     if (!int(s[k], 0, MAX_PEOPLE)) return 'One of the amounts is not valid.';
   if (!int(s.food, 0, 2000) || !int(s.djs, 0, 5) || !int(s.cakes, 0, 10) || !int(s.balloons, 0, 10) || !int(s.saxes, 0, 10) || !int(s.violins, 0, 10) || !int(s.bands, 0, 5) || !int(s.charity, 0, 5000) || !int(s.bouncers, 0, 50) || !int(s.creators ?? 0, 0, 10) || [s.cars, s.supercars, s.trucks, s.buses].some((n) => !int(n, 0, 20))) return 'One of the amounts is not valid.';
+  if (!int(s.tip ?? 0, 0, MAX_TIP)) return `A tip can be up to ${naira(MAX_TIP)} for each worker.`;
   if (!Object.hasOwn(POSTER_SIZES, s.posterSize) || !['small', 'big'].includes(s.flagSize)) return 'Choose a size.';
   if (!int(s.bannerW, 3, 60) || !int(s.bannerH, 2, 20)) return 'Banners can be 3 to 60 ft wide and 2 to 20 ft tall.';
   const people = peopleFor(s);
@@ -315,6 +342,9 @@ export function checkCampaign(s: CampaignSpec, today: string, set: Settings): st
   }
   return null;
 }
+
+/** An amount in USDC the way a wallet shows it: at least two decimals, and more only when they count. */
+export const usdcText = (n: number) => n.toFixed(4).replace(/(\.\d\d)0+$/, '$1').replace(/(\.\d{3})0$/, '$1');
 
 /** What a customer was promised: this much USDC, at this rate, to this wallet, until this time. */
 export interface UsdcQuote { usdc: number; rate: number; to: string; until: string }
