@@ -8,7 +8,7 @@ import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Offer, Stamp } from '../Promo.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { again, Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp, useFreeCover } from '../ui.tsx';
+import { again, Chips, Contact, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp, useFreeCover } from '../ui.tsx';
 import { Express, Tip } from './Studio.tsx';
 
 type Start = keyof typeof RUSH_HOURS;
@@ -45,6 +45,7 @@ export function Small() {
           <h2>Your name on it</h2>
           <label className="field" htmlFor="m-name">Business name<input id="m-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
           <label className="field" htmlFor="m-line">Short message<input id="m-line" maxLength={80} placeholder="Now open, come and chop!" value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
+          <Contact id="m-contact" value={design.contact} onChange={(contact) => look({ contact })} />
           <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>{PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}</div>
           <label className="btn ghost">Upload my design<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => look({ art: { banner: await readPicture(f) } }), 'Your artwork is on.'); }} /></label>
         </section>
