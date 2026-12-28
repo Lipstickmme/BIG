@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { VENUES, type Venue } from '../../shared/config.ts';
 import { ALERT_KM, kmBetween } from '../../shared/geo.ts';
 import { naira, ROLE_LABEL, type Role } from '../../shared/pricing.ts';
 import { canPush, iphoneTab, turnOffPush, turnOnPush } from '../alerts.ts';
@@ -8,8 +9,8 @@ import type { Area } from '../areas.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Chips, Dialog, niceDate, shortState, useAction, useApp } from '../ui.tsx';
 
-interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; roles: { role: Role; pay: number; tip: number; open: number }[] }
-export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt', create: 'creator' };
+interface Job { id: string; title: string; area: string; state: string; lat: number; lng: number; date: string; start: string; hours: number; thumb: string | null; kind: string; paint: boolean; food: boolean; venue?: Venue; roles: { role: Role; pay: number; tip: number; open: number }[] }
+export const ROLE_ICON: Record<Role, IconName> = { banner: 'banner', flag: 'flag', poster: 'poster', dance: 'dance', talk: 'talk', mascot: 'mascot', wear: 'shirt', create: 'creator', exotic: 'stage' };
 const top = (j: Job) => Math.max(...j.roles.map((r) => r.pay));
 
 export function Jobs() {
@@ -18,12 +19,12 @@ export function Jobs() {
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [open, setOpen] = useState<Job | null>(null);
   const [many, setMany] = useState<string[] | null>(null);
-  const [ok, setOk] = useState(false), [film, setFilm] = useState(false);
+  const [ok, setOk] = useState(false), [film, setFilm] = useState(false), [mine, setMine] = useState(false);
   const [want, setWant] = useState<Role | 'all'>('all');
   const [failed, setFailed] = useState('');
   const load = () => api<Job[]>('jobs').then((j) => { setJobs(j); setFailed(''); }, (e) => setFailed(e.message));
   useEffect(() => { void load(); }, []);
-  useEffect(() => { setOk(false); setFilm(false); }, [open?.id]);
+  useEffect(() => { setOk(false); setFilm(false); setMine(false); }, [open?.id]);
   const list = useMemo(() => {
     const l = (jobs ?? []).filter((j) => want === 'all' || j.roles.some((r) => r.role === want));
     return me ? [...l].sort((a, b) => kmBetween(me, a) - kmBetween(me, b)) : l;
@@ -35,7 +36,7 @@ export function Jobs() {
     navigator.geolocation.getCurrentPosition((p) => setMe({ lat: p.coords.latitude, lng: p.coords.longitude }), () => app.toast('We could not get your location. Move the map to your area instead.', true), { timeout: 10000 });
   };
   const take = (job: Job, role: Role) => app.signedIn((u) => void act(async () => {
-    await api('takeJob', { id: job.id, role, paint: ok, post: film });
+    await api('takeJob', { id: job.id, role, paint: ok, post: film, exotic: mine });
     setOpen(null); await load();
     app.toast(u.verification?.status === 'approved' ? 'You are in! See the meeting point under Me.' : 'You are in! Verify your ID under Me so we can pay you.');
     app.go('account');
@@ -58,7 +59,7 @@ export function Jobs() {
         <div className="jobs-tools">
           <button className="btn small" onClick={locate}><Icon name="pin" size={22} />Use my location</button>
           <label className="sr" htmlFor="j-role">Type of work</label>
-          <select id="j-role" value={want} onChange={(e) => setWant(e.target.value as Role | 'all')}><option value="all">Any kind of work</option>{(Object.keys(ROLE_LABEL) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+          <select id="j-role" value={want} onChange={(e) => setWant(e.target.value as Role | 'all')}><option value="all">Any kind of work</option>{(Object.keys(ROLE_LABEL) as Role[]).filter((r) => r !== 'exotic' || jobs?.some((j) => j.venue)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
         </div>
         {failed && <p className="empty">{failed} <button className="text" onClick={load}>Try again</button></p>}
         {!jobs && !failed && <p className="empty">Finding jobs…</p>}
@@ -76,9 +77,11 @@ export function Jobs() {
         {open.paint && <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />This crew wears paint on the face and arms. I am happy to be painted and I have no skin allergy to paint.</label>}
         {open.roles.some((r) => r.role === 'create') && <div className="note"><p><strong>Content creator:</strong> you film the campaign and post one video on your own public TikTok, up for at least 30 days.</p>
           <label className="check"><input type="checkbox" checked={film} onChange={(e) => setFilm(e.target.checked)} />I will post only after the customer says yes, turn on TikTok’s “Branded content” label, and ask people before I film their faces.</label></div>}
+        {open.venue && <div className="note"><p><strong>Adults only.</strong> A clothed dance show at a {VENUES[open.venue].toLowerCase()}. We checked the customer’s ID. Guests may not touch, film or photograph you, and you can stop and leave at any time.</p>
+          <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />I am 18 or older and I choose this job myself. Nobody is pushing me to do it.</label></div>}
         <h3>Pick what you want to do</h3>
         <ul className="roles">{open.roles.map((r) => (
-          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left{r.tip > 0 && `, with a ${naira(r.tip)} tip`}</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy || (open.paint && !ok) || (r.role === 'create' && !film)} onClick={() => take(open, r.role)}>Join</button></li>
+          <li key={`${r.role}${r.pay}`}><Icon name={ROLE_ICON[r.role]} size={44} /><span><strong>{ROLE_LABEL[r.role]}</strong><small>{r.open} {r.open === 1 ? 'place' : 'places'} left{r.tip > 0 && `, with a ${naira(r.tip)} tip`}</small></span><b>{naira(r.pay)}</b><button className="btn small" disabled={busy || (open.paint && !ok) || (r.role === 'create' && !film) || (r.role === 'exotic' && !mine)} onClick={() => take(open, r.role)}>Join</button></li>
         ))}</ul>
         <p className="small">Paid after the job, once your ID and face are verified.</p>
       </Dialog>}

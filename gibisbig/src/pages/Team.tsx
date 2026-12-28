@@ -257,7 +257,8 @@ function Check({ v, does, busy }: { v: any; does: Does; busy: boolean }) {
     <section className="card check-card"><h3>{v.name}</h3><p>{v.phone} · {ID_TYPES[v.id_type as keyof typeof ID_TYPES]} ending {v.id_last4}</p>
       {!pics ? <button className="btn small ghost" onClick={show}><Icon name="shield" size={22} />Show ID and face</button> : <>
         <div className="compare"><figure><img src={pics.id} alt="ID" /><figcaption>ID: {pics.number}</figcaption></figure><figure><img src={pics.face} alt="Face" /><figcaption>Face photo</figcaption></figure></div>
-        <div className="btns"><button className="btn small" disabled={busy} onClick={() => does('adminVerify', { user: v.user_id, approve: true }, 'Verified. The ID photo has been deleted.')}>Same person, approve</button></div>
+        <p>Read the date of birth on the ID before you approve. Anyone under 18 must be sent back.</p>
+        <div className="btns"><button className="btn small" disabled={busy} onClick={() => does('adminVerify', { user: v.user_id, approve: true, adult: true }, 'Verified. The ID photo has been deleted.')}>Same person, and 18 or older: approve</button></div>
         <label className="field" htmlFor={`n-${v.user_id}`}>Or say what is wrong<input id={`n-${v.user_id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="The ID photo is blurry" /></label>
         <button className="btn small ghost" disabled={busy || !note.trim()} onClick={() => does('adminVerify', { user: v.user_id, approve: false, note }, 'Sent back to the worker.')}>Send back</button>
       </>}

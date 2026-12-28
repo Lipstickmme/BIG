@@ -20,6 +20,9 @@ export function Rules() {
         <li>Reviews come only from customers with a finished order. We put yours on our home page only if you tick the box.</li>
         <li>Birthday and celebration bookings show on the job map as “Surprise celebration”, without the name or the picture.</li>
         <li>With the small business package, you get the full price back if nobody came{s.cover.on && ', apart from the no-show cover'}.</li>
+        {s.sell.limo && <li>A limo comes registered and insured, with a licensed driver. Everyone inside sits with a seat belt on while it moves.</li>}
+        {s.sell.biker && <li>Bikers have a rider’s licence, insurance, a helmet and a bike of 200cc or more. They do not race or do stunts on public roads. If a group ride needs permission from the police or the state, you arrange it.</li>}
+        {s.sell.exotic && <li>Exotic dancers are for adults only. You must be 18 or older with an ID we have checked, and so must every guest. They perform clothed, at a nightclub, an event hall or a hotel event room, and never at a home, on a campus or at an event with children. Nobody may touch, film or photograph them, and nothing else may be asked of them. We stop the booking if a rule is broken.</li>}
         {s.express.on && <li>A campaign that starts within {s.express.hours} hours of booking has a {s.express.percent}% express fee. It is its own line on the invoice.</li>}
         {s.cover.on && <li>Every campaign includes a no-show cover fee of {naira(s.cover.fee)}. If a worker does not come, tell us from your invoice once the campaign has started, and we offer the place to workers nearby. The fee goes to the first standby worker who comes. We cannot promise that someone is free. If nobody comes, you still get that worker’s pay and service fee back, but not the cover fee. If we cancel your campaign, you get everything back.</li>}
         <li>You need the right permits for the place you choose. Many states and local governments charge for outdoor advertising, and loud music often needs permission. Branded vehicles in Lagos need a Mobile Advert Permit from LASAA, which the vehicle’s owner gets.</li>
@@ -36,6 +39,7 @@ export function Rules() {
         <li>Some crews wear paint on the face and arms. The job says so before you join, and nobody is painted without agreeing.</li>
         <li>Photos you send from a job go to the customer, and can appear on our home page if the customer agrees. Contact us if you are in one and want it removed.</li>
         {s.sell.creator && <li>Content creators post one public video, after the customer says yes, with TikTok’s “Branded content” label on, and keep it up for at least 30 days. Ask people before you film their faces. You are paid once you share the link, or a week after the campaign if the customer never says yes.</li>}
+        {s.sell.exotic && <li>Exotic dancing is only for people who choose it themselves. You see those jobs only if you are 18 or older, your ID is checked and you ticked it in your crew application. It never shows on the public crew list. You can stop and leave at any time, and tell us at once if a customer breaks the rules.</li>}
         <li>If you join a job and do not come, you are not paid and your place goes to someone else.</li>
         <li>If a hirer marks you absent and you were there, contact us before the campaign is closed.</li>
       </ul>

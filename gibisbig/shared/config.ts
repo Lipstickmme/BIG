@@ -52,6 +52,8 @@ export interface Settings {
   extras: { food: number; charity: number; dj: number; sax: number; violin: number; band: number; bouncer: number; paint: number; cake: number; balloons: number };
   /** Share of an extra's price that goes to the supplier. */
   extrasCostPercent: number;
+  /** What customers pay an hour for each special performer. `exotic` is the pay the dancer gets instead, with the service fee added on top. */
+  specials: { cultural: number; hype: number; limo: number; biker: number; skater: number; exotic: number };
   /** Paid to the worker, naira per hour. */
   rates: { hold: number; wear: number; talk: number; dance: number; mascot: number };
   /** GIBISBIG's fee on top of worker pay. */
@@ -160,6 +162,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   extras: { food: 5000, charity: 5500, dj: 50000, sax: 20000, violin: 20000, band: 50000, bouncer: 29000, paint: 4000, cake: 45000, balloons: 60000 },
   extrasCostPercent: 75,
+  specials: { cultural: 50000, hype: 20000, limo: 150000, biker: 25000, skater: 15000, exotic: 25000 },
   rates: { hold: 1500, wear: 1500, talk: 2000, dance: 2500, mascot: 3000 },
   serviceFeePercent: 20,
   printCostPercent: 60,
@@ -180,7 +183,8 @@ export const DEFAULT_SETTINGS: Settings = {
   elections: { national: '2027-01-16', state: '2027-02-06' },
   ids: { passport: true, ecowas: true, nin: false },
   sell: { shirt: true, cap: true, bandana: true, flagSmall: true, flagBig: true, poster: true, banner: true, flyer: true, mug: true, mascot: true,
-    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, vest: true, lanyard: true, feather: true, tent: true, tablecloth: true, cards: true, pens: true, notebooks: true, calendar: true, paperbags: true, keyrings: true, cups: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true, creator: true },
+    polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, vest: true, lanyard: true, feather: true, tent: true, tablecloth: true, cards: true, pens: true, notebooks: true, calendar: true, paperbags: true, keyrings: true, cups: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true, creator: true,
+    cultural: true, hype: true, limo: true, biker: true, skater: true, exotic: true },
   packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
   signups: { on: true, limit: 40, hours: 6, paused: false, message: 'We are overwhelmed! So many people are joining GIBISBIG right now. Please try again in a few hours.' },
@@ -197,6 +201,7 @@ export const PLACEHOLDERS = [
   'prices.polo', 'prices.hoodie', 'prices.tote', 'prices.apron', 'prices.fan', 'prices.umbrella', 'prices.bottle', 'prices.stickers', 'prices.wristbands', 'prices.rollup',
   'prices.vest', 'prices.lanyard', 'prices.feather', 'prices.tent', 'prices.tablecloth', 'prices.cards', 'prices.pens', 'prices.notebooks', 'prices.calendar', 'prices.paperbags', 'prices.keyrings', 'prices.cups',
   'extras.food', 'extras.paint', 'extras.cake', 'extras.balloons', 'extrasCostPercent',
+  'specials.cultural', 'specials.hype', 'specials.limo', 'specials.biker', 'specials.skater', 'specials.exotic',
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot', 'creator.pay',
   'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
   'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
@@ -245,19 +250,39 @@ export type Election = keyof typeof ELECTIONS;
 export const lastCampaignDay = (polling: string) => new Date(Date.parse(polling) - 2 * 86400_000).toISOString().slice(0, 10);
 
 export type Sold = 'shirt' | 'cap' | 'bandana' | 'flagSmall' | 'flagBig' | 'poster' | 'banner' | 'flyer' | 'mug' | 'mascot'
-  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'vest' | 'lanyard' | 'feather' | 'tent' | 'tablecloth' | 'cards' | 'pens' | 'notebooks' | 'calendar' | 'paperbags' | 'keyrings' | 'cups' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons' | 'creator';
+  | 'polo' | 'hoodie' | 'tote' | 'apron' | 'fan' | 'umbrella' | 'bottle' | 'stickers' | 'wristbands' | 'rollup' | 'vest' | 'lanyard' | 'feather' | 'tent' | 'tablecloth' | 'cards' | 'pens' | 'notebooks' | 'calendar' | 'paperbags' | 'keyrings' | 'cups' | 'food' | 'charity' | 'dj' | 'sax' | 'violin' | 'band' | 'bouncer' | 'car' | 'supercar' | 'truck' | 'bus' | 'paint' | 'cake' | 'balloons' | 'creator' | 'cultural' | 'hype' | 'limo' | 'biker' | 'skater' | 'exotic';
 export type PackageId = 'opening' | 'launch' | 'campus' | 'rally' | 'birthday' | 'moment' | 'charity';
 export const SOLD_LABEL: Record<Sold, string> = {
   shirt: 'Shirts', cap: 'Caps', bandana: 'Bandanas', flagSmall: 'Small flags', flagBig: 'Big flags', poster: 'Posters', banner: 'Banners', flyer: 'Flyers', mug: 'Gift mugs', mascot: 'Mascots',
   polo: 'Polo shirts', hoodie: 'Hoodies', tote: 'Tote bags', apron: 'Aprons', fan: 'Hand fans', umbrella: 'Umbrellas', bottle: 'Water bottles', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stands',
   vest: 'Reflective vests', lanyard: 'Lanyards', feather: 'Feather flags', tent: 'Canopy tents', tablecloth: 'Table cloths', cards: 'Business cards', pens: 'Pens', notebooks: 'Notebooks', calendar: 'Desk calendars', paperbags: 'Paper bags', keyrings: 'Key rings', cups: 'Paper cups',
   food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations', creator: 'Content creators',
+  cultural: 'Cultural dancers', hype: 'Party starters', limo: 'Limos with models', biker: 'Bikers', skater: 'Skaters', exotic: 'Exotic dancers (18+)',
 };
+
+/**
+ * Special campaigns that the team books by hand, like the musicians. `people` travel in our transport: a limo and bikes bring their own.
+ * `first` is how many a customer starts with. Exotic dancers are not here, because they take a place on a campaign themselves.
+ */
+export const SPECIALS = [
+  { id: 'cultural', field: 'culturals', name: 'Cultural dancers', hint: '4 dancers and a drummer', line: 'Cultural troupe, 4 dancers and a drummer', people: 5, max: 5, first: 1 },
+  { id: 'hype', field: 'hypes', name: 'Party starter', hint: 'Gets the crowd going', line: 'Party starter', people: 1, max: 5, first: 1 },
+  { id: 'limo', field: 'limos', name: 'Models in a limo', hint: 'Driver and 2 models', line: 'Limo with a driver and 2 models', people: 0, max: 5, first: 1 },
+  { id: 'biker', field: 'bikers', name: 'Bikers party', hint: 'Each rider on a power bike', line: 'Biker on a power bike', people: 0, max: 50, first: 4 },
+  { id: 'skater', field: 'skaters', name: 'Skaters', hint: 'Helmet and pads on', line: 'Skater with safety gear', people: 1, max: 50, first: 3 },
+] as const;
+/** Where exotic dancers can perform. Never a home, a street, a campus or a hotel bedroom. */
+export const VENUES = { club: 'Nightclub or lounge', hall: 'Event centre or hall', hotel: 'Hotel event room' } as const;
+export type Venue = keyof typeof VENUES;
+export const MAX_EXOTIC = 6;
 
 /** The jobs people can say they are available for when they apply to the crew. No bouncers: guards need a licensed company. */
 export const SKILLS = { hold: 'Hold banners and flags', wear: 'Wear the shirt', talk: 'Talk to customers', dance: 'Dance', mascot: 'Wear the mascot', create: 'Make TikTok videos',
-  sax: 'Play the saxophone', violin: 'Play the violin', band: 'Play in a marching band', dj: 'DJ', charity: 'Charity work', paint: 'Face and arm painting', balloons: 'Balloon decorating' } as const;
+  sax: 'Play the saxophone', violin: 'Play the violin', band: 'Play in a marching band', dj: 'DJ', charity: 'Charity work', paint: 'Face and arm painting', balloons: 'Balloon decorating',
+  cultural: 'Cultural dancing', hype: 'Get a party started', model: 'Model', biker: 'Ride my own power bike', skate: 'Skate', exotic: 'Exotic dancing (18+)' } as const;
 export type Skill = keyof typeof SKILLS;
+/** What everyone may see. Exotic dancing is between that worker and the team, so it is never on the public crew list. */
+export const { exotic: _private, ...PUBLIC_SKILLS } = SKILLS;
 export const DAYS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const;
 export type Day = keyof typeof DAYS;
 /** Lists are stored as `,dance,talk,` so that one item can be searched for. */

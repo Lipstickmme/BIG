@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '10';
+export const SCHEMA_VERSION = '11';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -28,7 +28,9 @@ create table if not exists media(
 create table if not exists verifications(
   user_id text primary key references users(id), id_type text not null, id_number text, id_last4 text not null,
   id_media text, face_media text, status text not null check(status in ('pending','approved','rejected')),
-  note text, created_at text not null, decided_at text);
+  note text, created_at text not null, decided_at text,
+  -- 1 when the team read the date of birth on the ID and it says 18 or older. 0 on checks made before this was recorded.
+  adult integer not null default 0);
 create table if not exists orders(
   id text primary key, number integer not null unique, owner_id text not null references users(id),
   type text not null check(type in ('campaign','shop','pass')), title text not null, spec text not null, quote text not null,
