@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type Boot, type User } from './api.ts';
 import type { CampaignSpec } from '../shared/pricing.ts';
+import { gifting } from './gifts.ts';
 import { Icon } from './icons.tsx';
 import type { Design } from './scene.ts';
 
@@ -153,6 +154,7 @@ export const stored = {
 
 /** Readies the builder for a campaign of their own. A half-built one is kept, but one that came from a package is not what "from scratch" means. */
 export function startFresh() {
+  gifting.stop();
   if (stored.get<{ from?: string }>('gibisbig-spec', {}).from) try { localStorage.removeItem('gibisbig-spec'); } catch { /* storage is optional */ }
 }
 
@@ -161,6 +163,7 @@ export const again: { spec?: CampaignSpec; design?: Design } = {};
 /** Loads a past campaign so it can be booked again, and returns the page that opens it. Only the date is left to choose. */
 export function bookAgain(o: { spec: CampaignSpec; design: Design | null }) {
   const { changed, from, ...spec } = o.spec;
+  gifting.stop();
   again.spec = { ...spec, date: '' }; again.design = o.design ?? undefined;
   return spec.pack === 'small' ? 'small' : 'studio';
 }
@@ -178,10 +181,10 @@ export function WhatsApp({ children, className = 'btn ghost' }: { children?: Rea
   return link ? <a className={className} href={link} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={26} />{children ?? 'Chat on WhatsApp'}</a> : null;
 }
 
-/** A campaign photo, fetched on its own so that pages stay light. */
-export function Photo({ id, alt }: { id: string; alt: string }) {
+/** A campaign photo, fetched on its own so that pages stay light. `gift` is the link of someone looking at their gift without an account. */
+export function Photo({ id, alt, gift }: { id: string; alt: string; gift?: string }) {
   const [src, setSrc] = useState('');
-  useEffect(() => { let live = true; api<{ data: string }>('photo', { id }).then((r) => live && setSrc(r.data), () => {}); return () => { live = false; }; }, [id]);
+  useEffect(() => { let live = true; api<{ data: string }>('photo', { id, gift }).then((r) => live && setSrc(r.data), () => {}); return () => { live = false; }; }, [id]);
   return src ? <img src={src} alt={alt} /> : <span className="photo-wait" />;
 }
 export const Stars = ({ n }: { n: number }) => <span className="stars" role="img" aria-label={`${n} out of 5 stars`}>{'★'.repeat(n)}<i>{'★'.repeat(5 - n)}</i></span>;

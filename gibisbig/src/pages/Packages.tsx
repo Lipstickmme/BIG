@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { SPECIALS, type Settings } from '../../shared/config.ts';
 import { addsFor, addTo, blankCampaign, inside, PACKAGES, packageSpec, packagesOnSale, type Add, type Package } from '../../shared/packages.ts';
 import { bannerPrice, hoursText, naira, quoteCampaign, type CampaignSpec } from '../../shared/pricing.ts';
-import { art, DEFAULT_DESIGN } from '../design.ts';
+import { art } from '../design.ts';
+import { GiftBar, useGift } from '../GiftCard.tsx';
+import { keepDesign, lastDesign } from '../gifts.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { Offer, Stamp } from '../Promo.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Count, startFresh, Stepper, stored, useApp, useNear } from '../ui.tsx';
 
 const LINES = PACKAGES.map((p) => p.line);
-const savedDesign = (): Design => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} });
 /** Their own message stays. A line that came from another package is swapped for this one's. */
 const lineFor = (d: Design, p: Package) => (!d.line || LINES.includes(d.line) ? p.line : d.line);
 /** Pictures are drawn one at a time, so a phone is not asked for seven at once. */
@@ -41,7 +42,7 @@ function Card({ p }: { p: Package }) {
   const [ref, near] = useNear<HTMLLIElement>();
   useEffect(() => {
     if (!near) return;
-    const d = savedDesign(), named = !!d.name.trim();
+    const d = lastDesign(), named = !!d.name.trim();
     if (!named && !touched.current) return;
     const [name, bg, ink] = p.sample; let live = true;
     const wait = setTimeout(() => { queue = queue.then(async () => {
@@ -53,9 +54,9 @@ function Card({ p }: { p: Package }) {
   }, [spec, near]);
   const change = (next: CampaignSpec) => { touched.current = true; setSpec(next); };
   const open = (jump?: string) => {
-    const d = savedDesign();
+    const d = lastDesign();
     stored.set('gibisbig-spec', spec);
-    stored.set('gibisbig-design', { ...d, line: lineFor(d, p), art: {} });
+    keepDesign({ ...d, line: lineFor(d, p) });
     stored.set('gibisbig-look', { place: p.place, jump });
     go('studio');
   };
@@ -123,15 +124,17 @@ export function Specials() {
 }
 
 export function Packages() {
-  const { go } = useApp();
-  const own = () => { startFresh(); go('studio'); };
+  const { go } = useApp(), [gift, notGift] = useGift();
+  const own = () => { if (!gift) startFresh(); go('studio'); };
   return (
     <main className="band packages">
+      {gift && <GiftBar gift={gift} stop={notGift} />}
       <h1>What are you planning?</h1>
       <p>Each one starts small, at its lowest price. Tap + to add people, items or hours and watch the price. Customise more to change anything.</p>
       <PackageCards />
       <Specials />
       <div className="own"><div><h2>Something else in mind?</h2><p>Start from an empty street and add people, prints and music one by one.</p></div><button className="btn dark" onClick={own}>Build my own</button></div>
+      {!gift && <div className="own"><div><h2>For someone you love?</h2><p>Pay for a campaign for their business and send them the card on WhatsApp.</p></div><a className="btn" href="#gift">Gift a campaign</a></div>}
     </main>
   );
 }
