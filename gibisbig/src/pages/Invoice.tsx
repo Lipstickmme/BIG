@@ -90,7 +90,7 @@ export function Invoice({ id }: { id: string }) {
       {ask && <NewTicket order={id} about={`${ref}, ${o.title}`} onClose={() => setAsk(false)} />}
       {app.user.is_admin && o.design && <section className="crew">
         <h2>For the printer</h2>
-        <p><strong>{o.design.name || 'No name given'}</strong>{o.design.line && <><br />{o.design.line}</>}</p>
+        <p><strong>{o.design.name || 'No name given'}</strong>{o.design.line && <><br />{o.design.line}</>}{o.design.contact && <><br />{o.design.contact}</>}</p>
         <p className="inks"><i style={{ background: o.design.bg }} />Background {o.design.bg} <i style={{ background: o.design.ink }} />Letters {o.design.ink}</p>
         <div className="compare">{Object.entries(o.design.art as Record<string, string>).map(([k, src]) => <figure key={k}><img src={src} alt={`Customer artwork for ${k}`} /><figcaption>{k === 'all' ? 'For everything' : `For ${k}`} {!DEMO && <a href={src} download={`${ref}-${k}`}>Download</a>}</figcaption></figure>)}</div>
       </section>}

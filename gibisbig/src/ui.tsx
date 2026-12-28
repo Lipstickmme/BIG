@@ -80,6 +80,12 @@ export const Loading = ({ text, error, retry }: { text: string; error: string; r
   <p className="empty" role="status">{error || text}{error && <> <button className="text" onClick={retry}>Try again</button></>}</p>
 );
 
+/** How people can reach the customer, printed under their short message. A print nobody can answer sells less, so it says why. */
+export function Contact({ id, value, onChange, party }: { id: string; value?: string; onChange: (v: string) => void; party?: boolean }) {
+  return <label className="field reach" htmlFor={id}>{party ? 'Contact, if you want one' : 'Phone number or contact'}<input id={id} maxLength={60} placeholder="Call or WhatsApp 0801 234 5678" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+    <small>{party ? 'You can leave this empty. Everyone on the street can read it.' : 'Tell people where to find you: phone, WhatsApp, Instagram or address. Everyone can read it.'}</small></label>;
+}
+
 /** Turns true once the element is close to the screen, and stays true. Used to put off downloads nobody has scrolled to. */
 export function useNear<T extends HTMLElement>(margin = 500) {
   const ref = useRef<T>(null), [near, setNear] = useState(false);

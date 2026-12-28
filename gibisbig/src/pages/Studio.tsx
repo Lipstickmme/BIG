@@ -9,7 +9,7 @@ import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { again, Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, useFreeCover, WhatsApp } from '../ui.tsx';
+import { again, Chips, Contact, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, useFreeCover, WhatsApp } from '../ui.tsx';
 
 /** A part of the builder that stays folded until it is needed. The badge shows what is already in it. */
 function Group({ title, note, count, id, start = false, children }: { title: string; note: string; count: number; id?: string; start?: boolean; children: ReactNode }) {
@@ -138,6 +138,7 @@ export function Studio() {
           <div className="two">
             <label className="field" htmlFor="d-name">{party ? 'Name on the banner' : charity ? 'Charity or sponsor name' : 'Business or campaign name'}<input id="d-name" maxLength={60} placeholder={party ? 'Ada' : charity ? 'Helping Hands Lagos' : 'Mama Tee Kitchen'} value={design.name} onChange={(e) => look({ name: e.target.value })} /></label>
             <label className="field" htmlFor="d-line">Short message<input id="d-line" maxLength={80} placeholder={party ? 'Happy birthday!' : charity ? 'Free food today' : 'Now open, come and chop!'} value={design.line} onChange={(e) => look({ line: e.target.value })} /></label>
+            <Contact id="d-contact" value={design.contact} party={party} onChange={(contact) => look({ contact })} />
           </div>
           <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>
             {PALETTE.map(([bg, ink]) => <button type="button" key={bg} aria-label={`Colours ${bg} and ${ink}`} aria-pressed={design.bg === bg && design.ink === ink} style={{ background: bg, color: ink }} onClick={() => look({ bg, ink })}>A</button>)}

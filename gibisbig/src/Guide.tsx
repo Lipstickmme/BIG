@@ -5,7 +5,7 @@ interface Step { at: string; title: string; text: string }
 /** What each page explains, in order. A step is left out when the thing it points at is not on the page. */
 const GUIDES: Record<string, Step[]> = {
   home: [
-    { at: '.hero-row', title: 'Type your name', text: 'Your business or campaign name goes on the banner, flags and shirts in the picture as you type. Build it opens the builder, where you add people one by one.' },
+    { at: '.hero-row', title: 'Type your name and message', text: 'Your name, short message and phone number go on the prints in the picture as you type. Build it opens the builder, where you add people one by one.' },
     { at: '.hero .swatches', title: 'Try different colours', text: 'Tap any circle to see your crew in that colour. You can change it as often as you like.' },
     { at: '.packs-band .packs > li', title: 'Pick a ready-made package', text: 'Each one has a starting price. Tap + to add people, hours or items. Swipe sideways to see more.' },
     { at: '.top nav', title: 'Find your way around', text: 'Create has the ready-made packages. Jobs shows paid work. Prints sells shirts, flags and more. Partner is for sharing your link. Me has your orders and your pay.' },
@@ -17,7 +17,7 @@ const GUIDES: Record<string, Step[]> = {
     { at: '.own', title: 'Or start from nothing', text: 'Build my own gives you an empty street. You choose everything.' },
   ],
   studio: [
-    { at: '#your-name .two', title: 'Put your name on it', text: 'Type your name and a short message. They appear on everything in the picture.' },
+    { at: '#your-name .two', title: 'Put your name on it', text: 'Type your name, a short message and how people can reach you. The picture changes as you type.' },
     { at: '#your-name .swatches', title: 'See it in different colours', text: 'Tap any circle and look at the picture. Background and Letters let you mix your own two colours.' },
     { at: '.upload', title: 'Have a logo or design?', text: 'Upload it, then choose where it goes: everything, or only the banners, flags, posters or shirts.' },
     { at: '.stage-top', title: 'Change the place', text: 'See your crew at a busy junction, a campus gate, a market or an open ground. This only changes the picture, not the price.' },
@@ -34,7 +34,7 @@ const GUIDES: Record<string, Step[]> = {
     { at: '.paybar', title: 'One fixed price', text: 'Get my invoice shows you the bill and the account to pay into.' },
   ],
   shop: [
-    { at: '.shop-design', title: 'Set your design once', text: 'Type your name or upload your logo. It appears on every print below.' },
+    { at: '.shop-design', title: 'Set your design once', text: 'Type your name, message and phone number, or upload your logo. It appears on every print below.' },
     { at: '.shop-head .swatches', title: 'Try different colours', text: 'Tap any circle to see every item in that colour.' },
     { at: '.shop-groups', title: 'See other kinds of print', text: 'Switch between things to wear, signs, vehicles and gifts.' },
     { at: '.goods > li:first-child > .stepper', title: 'Choose how many', text: 'Tap + or type a number. The price beside the name is for one.' },

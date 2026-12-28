@@ -21,7 +21,9 @@ export function Home({ wait }: { wait: React.ReactNode }) {
   const design = useMemo(() => ({ ...look, name: name || 'Your name here', line: look.line || 'Big on every street' }), [look, name]);
   const [show, setShow] = useState<Show | null>(null);
   useEffect(() => { api('showcase').then(setShow, () => {}); }, []);
-  const start = () => { stored.set('gibisbig-design', look); startFresh(); go('studio'); };
+  // Kept as they type, so it follows them to a package or the print shop as well as the builder.
+  useEffect(() => stored.set('gibisbig-design', look), [look]);
+  const start = () => { startFresh(); go('studio'); };
   const p = settings.prices, r = settings.rates, x = settings.extras, sell = settings.sell;
   const buy: [IconName, string, string][] = [
     ['shirt', 'Wear your shirt', `Shirts ${naira(p.shirt)}`], ['flag', 'Wave your flag', `Flags from ${naira(p.flagSmall)}`], ['poster', 'Hold your poster', `Posters from ${naira(p.posterA2)}`],
@@ -37,7 +39,11 @@ export function Home({ wait }: { wait: React.ReactNode }) {
           <h1>Put your name on the street</h1>
           <p>Hire verified people to hold it, wave it, wear it and dance for it. Type your name and watch.</p>
           <label className="sr" htmlFor="hero-name">Your business or campaign name</label>
-          <div className="hero-row"><input id="hero-name" maxLength={60} placeholder="Type your business name" value={look.name} onChange={(e) => setLook({ ...look, name: e.target.value })} /><button className="btn">Build it</button></div>
+          <div className="hero-row"><input id="hero-name" maxLength={60} placeholder="Type your business name" value={look.name} onChange={(e) => setLook({ ...look, name: e.target.value })} />
+            <label className="sr" htmlFor="hero-line">Short message</label><input id="hero-line" maxLength={80} placeholder="Short message, like Now open!" value={look.line} onChange={(e) => setLook({ ...look, line: e.target.value })} />
+            <label className="sr" htmlFor="hero-contact">Phone number or contact</label><input id="hero-contact" maxLength={60} placeholder="Phone, WhatsApp or address" value={look.contact ?? ''} onChange={(e) => setLook({ ...look, contact: e.target.value })} />
+            <small>Add a phone number or where to find you, so people who see it can reach you.</small>
+            <button className="btn">Build it</button></div>
           <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>{PALETTE.slice(0, 8).map(([bg, ink]) => <button type="button" key={bg} aria-label={`Use ${bg}`} aria-pressed={look.bg === bg} style={{ background: bg, color: ink }} onClick={() => setLook({ ...look, bg, ink })}>A</button>)}</div>
         </form>
       </section>

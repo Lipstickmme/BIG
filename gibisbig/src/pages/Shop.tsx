@@ -7,7 +7,7 @@ import { loadAreas } from '../areas.ts';
 import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { loadImage, paintDesign, type Design, vehicle } from '../scene.ts';
 import { drawPrint } from '../prints.ts';
-import { Chips, Count, readPicture, shortState, Stepper, stored, useAction, useApp, useNear } from '../ui.tsx';
+import { Chips, Contact, Count, readPicture, shortState, Stepper, stored, useAction, useApp, useNear } from '../ui.tsx';
 
 /** Photo, whether the fabric takes the background colour, and where the print sits: x, y, width, height out of 800. */
 const MOCK: Partial<Record<Product, { photo: string; mask?: string; panel: boolean; box: [number, number, number, number]; turn?: number }>> = {
@@ -148,6 +148,7 @@ export function Shop() {
         <div className="shop-design">
           <label className="field" htmlFor="s-name">Name on the print<input id="s-name" maxLength={60} placeholder="Mama Tee Kitchen" value={design.name} onChange={(e) => setDesign({ ...design, name: e.target.value })} /></label>
           <label className="field" htmlFor="s-line">Short message<input id="s-line" maxLength={80} placeholder="Now open!" value={design.line} onChange={(e) => setDesign({ ...design, line: e.target.value })} /></label>
+          <Contact id="s-contact" value={design.contact} onChange={(contact) => setDesign({ ...design, contact })} />
           <label className="btn dark">Upload my design<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => { const all = await readPicture(f); setDesign((d) => ({ ...d, art: { all } })); }, 'Your artwork is on every print.'); }} /></label>
           {design.art.all && <button className="text" onClick={() => setDesign({ ...design, art: {} })}>Remove upload</button>}
         </div>

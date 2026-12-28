@@ -1186,3 +1186,11 @@ test('exotic dancers: adults with a checked ID on both sides, a venue, no other 
   await team.ok('adminSaveSettings', { settings: { sell: { exotic: false } } });
   assert.notEqual((await unchecked.raw('joinCrew', { ...apply, skills: ['exotic'], exotic: true })).status, 200);
 });
+
+test('the short message and contact go with the design to the printer', async () => {
+  const { person } = await world(); clock = new Date('2027-02-20T10:00:00Z');
+  const boss = person(); await boss.join('08030000121');
+  const { id } = await boss.ok('createCampaign', { spec, design: { name: 'Mama Put', line: 'Now open', contact: `  Call 0801 234 5678${' '.repeat(5)}`, bg: '#ff6a00', ink: '#ffffff', art: {} } });
+  const { design } = await boss.ok('order', { id });
+  assert.deepEqual([design.name, design.line, design.contact], ['Mama Put', 'Now open', 'Call 0801 234 5678']);
+});
