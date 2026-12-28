@@ -1273,3 +1273,14 @@ test('a surprise gift: the team agrees it first, and workers do not see the name
   assert.equal(back.refund_due, back.total, 'all of it comes back');
   assert.equal((await mum.raw('gift', { key: back.gift_key })).status, 410);
 });
+
+test('sign-ins and try counters that have run out are deleted when someone signs in', async () => {
+  const w = await world(); const a = w.person(); await a.join('08030000071');
+  const left = async () => [(await w.ctx.db.all('select 1 from sessions')).length, (await w.ctx.db.all(`select 1 from throttle where key like 'ip:%'`)).length];
+  assert.deepEqual(await left(), [2, 1]);
+  clock = new Date(clock.getTime() + 31 * 86400_000);
+  await a.ok('signIn', { phone: '08030000071', pin: '48213' });
+  // Only the new sign-in, and the counter it started itself.
+  assert.equal((await left())[0], 1);
+  assert.equal((await w.ctx.db.all('select 1 from throttle where reset_at<=?', [clock.toISOString()])).length, 0);
+});

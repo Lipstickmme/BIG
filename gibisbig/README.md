@@ -56,6 +56,7 @@ Prices, pay, fees, bank account, Solana wallet, accepted IDs, election dates and
 | Ready-made packages | `shared/packages.ts`, `src/pages/Packages.tsx` |
 | The simulator | `src/scene.ts` |
 | Animated icons | `src/icons.tsx` |
+| Privacy page. Change it whenever what we keep, or who it goes to, changes | `src/pages/Privacy.tsx` |
 
 Money: the customer pays the invoice, the team confirms it, and only then do workers see the job. When the campaign is
 finished, people who came are owed their pay, empty places become a refund, and the referring partner is owed 40% of the

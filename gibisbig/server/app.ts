@@ -92,6 +92,8 @@ async function startSession(c: Call, userId: string) {
   const expires = new Date(Date.parse(c.now) + 30 * 86400_000).toISOString();
   await c.db.run('insert into sessions(token_hash,user_id,expires_at) values(?,?,?)', [await sha256(token), userId, expires]);
   c.setCookie(token);
+  // Old sign-ins and counters, some with an internet address in them, are not kept once they have run out.
+  await c.db.batch([['delete from sessions where expires_at<=?', [c.now]], ['delete from throttle where reset_at<=?', [c.now]]]);
 }
 
 async function me(c: Call, id: string) {

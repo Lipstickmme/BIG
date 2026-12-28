@@ -48,7 +48,7 @@ export function Invoice({ id }: { id: string }) {
       <article className="invoice">
         <header>
           <div className="logo"><Logo size={42} />GIBISBIG</div>
-          <address>{[company.address, company.phone, company.email].filter(Boolean).map((l) => <span key={l}>{l}</span>)}</address>
+          <address>{[company.name !== 'GIBISBIG' && company.name, company.address, company.phone, company.email].filter((l): l is string => !!l).map((l) => <span key={l}>{l}</span>)}</address>
         </header>
         <div className="invoice-title"><h1>Invoice</h1><span className={`status ${o.status}`}>{STATUS[o.status]}</span></div>
         <dl>
