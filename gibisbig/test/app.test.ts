@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS } from '../shared/config.ts';
 import { bannerPrice, checkCampaign, holdersFor, quoteCampaign, tiktokLink, usdcBack, quoteCart, type CampaignSpec } from '../shared/pricing.ts';
 import { addsFor, addTo, PACKAGES, packagePrice, packagesOnSale, packageSpec } from '../shared/packages.ts';
 import { getSettings, handle, type Ctx } from '../server/app.ts';
+import { openChain, readMove, type UsdcMove } from '../server/chain.ts';
+import { USDC_MINT } from '../shared/solana.ts';
 import { createMailer } from '../server/mail.ts';
 import { openLocal } from '../server/pglite.ts';
 import { openPostgres } from '../server/postgres.ts';
@@ -179,10 +181,12 @@ test('USDC payment: amount from the set rate, one transaction per invoice', asyn
   assert.match((await a.raw('sentPayment', { id: one, method: 'solana', ref: sig })).data.error, /not available/, 'off until the team adds a wallet');
   await team.ok('adminSaveSettings', { pin: '48213', settings: { solana: { address: 'So11111111111111111111111111111111111111112', nairaPerUsdc: 1500 } } });
   assert.equal((await a.raw('sentPayment', { id: one, method: 'solana', ref: 'hello' })).status, 400);
+  assert.match((await a.raw('sentPayment', { id: one, method: 'solana', ref: sig })).data.error, /which wallet/);
+  for (const id of [one, two]) await a.ok('payingFrom', { id, exchange: true });
   await a.ok('sentPayment', { id: one, method: 'solana', ref: `https://solscan.io/tx/${sig}` });
   assert.equal((await a.raw('sentPayment', { id: two, method: 'solana', ref: sig })).status, 409);
   const o = await a.ok('order', { id: one });
-  assert.deepEqual([o.pay_usdc, o.pay_ref, o.status], [21.34, sig, 'payment_sent']);
+  assert.deepEqual([Math.floor(o.pay_usdc * 100) / 100, o.pay_ref, o.status], [21.34, sig, 'payment_sent']);
   await team.ok('adminConfirmPayment', { id: one });
   await team.ok('adminComplete', { id: one });
   const [m] = await team.ok('adminMoney');
@@ -367,7 +371,7 @@ test('no-show cover: its own line, a standby worker is paid the fee, and hours n
   await boss.ok('setPresent', { slot: sb, present: true });
   assert.equal((await near.ok('jobs')).length, 0);
   await boss.ok('sendStandby', { slot: sc });
-  assert.deepEqual((await near.ok('jobs'))[0].roles, [{ role: 'flag', pay: 8000, open: 1 }]);
+  assert.deepEqual((await near.ok('jobs'))[0].roles, [{ role: 'flag', pay: 8000, tip: 0, open: 1 }]);
   await near.ok('takeJob', { id, role: 'flag' });
   assert.equal((await boss.raw('setPresent', { slot: sc, present: true })).status, 409);
   await near.ok('checkIn', { slot: await slotOf(near) });
@@ -765,18 +769,19 @@ test('USDC with no bank account: the amount holds for a day, a wrong link can be
   await rate(1500);
   const a = person(), other = person(); await a.join('08030000221'); await other.join('08030000222');
   const make = async () => (await a.ok('createShopOrder', { items: [{ product: 'shirt', qty: 3 }], address: '12 Allen Avenue', state: 'Lagos' })).id;
-  const id = await make(), total = (await a.ok('order', { id })).total, at = (n: number) => Math.ceil((total * 100) / n) / 100;
+  const id = await make(), total = (await a.ok('order', { id })).total, at = (n: number) => Math.ceil((total * 100) / n) / 100, cents = (n: number) => Math.floor(n * 100) / 100;
   const first = (await a.ok('order', { id })).pay_quote;
-  assert.deepEqual([first.usdc, first.rate, first.to], [at(1500), 1500, wallet]);
+  assert.deepEqual([cents(first.usdc), first.rate, first.to], [at(1500), 1500, wallet]);
   await rate(1400);
   clock = new Date(clock.getTime() + 23 * 3600_000);
   assert.deepEqual((await a.ok('order', { id })).pay_quote, first, 'a new rate does not change an amount already promised');
   clock = new Date(clock.getTime() + 2 * 3600_000);
-  assert.equal((await a.ok('order', { id })).pay_quote.usdc, at(1400), 'the new rate counts once the day is over');
+  assert.equal(cents((await a.ok('order', { id })).pay_quote.usdc), at(1400), 'the new rate counts once the day is over');
+  await a.ok('payingFrom', { id, address: mine });
   await a.ok('sentPayment', { id, method: 'solana', ref: one });
   await a.ok('sentPayment', { id, method: 'solana', ref: `https://solscan.io/tx/${two}` });
   const sent = await a.ok('order', { id });
-  assert.deepEqual([sent.pay_usdc, sent.pay_ref], [at(1400), two]);
+  assert.deepEqual([cents(sent.pay_usdc), sent.pay_ref], [at(1400), two]);
   await team.ok('adminConfirmPayment', { id });
   assert.equal((await a.raw('sentPayment', { id, method: 'solana', ref: one })).status, 409, 'fixed once confirmed');
 
@@ -791,7 +796,7 @@ test('USDC with no bank account: the amount holds for a day, a wrong link can be
   assert.equal((await team.raw('saveRefundWallet', { id, address: mine, pin: '48213' })).status, 403, 'not even the team');
   await a.ok('saveRefundWallet', { id, address: mine, pin: '48213' });
   const back = await a.ok('order', { id });
-  assert.deepEqual([usdcBack(back), back.refund_to], [at(1400), mine], 'the amount they sent, whatever the rate is now');
+  assert.deepEqual([usdcBack(back), back.refund_to], [Math.round(sent.pay_usdc * 100) / 100, mine], 'the amount they sent, whatever the rate is now');
   assert.equal(usdcBack({ pay_usdc: 30, refund_due: 10000, total: 40000 }), 7.5);
   await team.ok('adminRefund', { id });
   assert.equal((await a.raw('saveRefundWallet', { id, address: mine, pin: '48213' })).status, 409);
@@ -800,9 +805,143 @@ test('USDC with no bank account: the amount holds for a day, a wrong link can be
   const early = await make(); await a.ok('order', { id: early });
   await team.ok('adminConfirmPayment', { id: early });
   const e = await a.ok('order', { id: early });
-  assert.deepEqual([e.pay_method, e.pay_usdc], ['solana', at(2000)]);
+  assert.deepEqual([e.pay_method, cents(e.pay_usdc)], ['solana', at(2000)]);
   await team.ok('adminSaveSettings', { pin: '48213', settings: { bank: { bankName: 'GTBank', accountName: 'GIBISBIG', accountNumber: '0123456789' } } });
   const later = await make(); await a.ok('order', { id: later });
   await team.ok('adminConfirmPayment', { id: later });
   assert.equal((await a.ok('order', { id: later })).pay_method, 'bank');
+  const abroad = await make(); await a.ok('order', { id: abroad }); await a.ok('payingFrom', { id: abroad, address: mine });
+  await team.ok('adminConfirmPayment', { id: abroad });
+  assert.equal((await a.ok('order', { id: abroad })).pay_method, 'solana', 'they had said which wallet the USDC comes from');
+});
+
+test('USDC payments are checked on Solana, so a transaction counts for one customer only', async () => {
+  const shop = 'So11111111111111111111111111111111111111112', mine = '11111111111111111111111111111112', theirs = '11111111111111111111111111111113', hot = '11111111111111111111111111111114';
+  const SIG = '5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW', sig = (n: number) => SIG.replace('5VERv8', `5VERv${n}`);
+  const seen = new Map<string, UsdcMove | null>(); let down = false;
+  const { person, team } = await world({ chain: async (s) => { if (down) throw new Error('busy'); return seen.get(s) ?? null; } });
+  const sent = (n: number, from: string, usdc: number, extra: Partial<UsdcMove> = {}) => {
+    seen.set(sig(n), { ok: true, at: clock.getTime(), signers: [from], moves: [{ owner: from, account: 'x', change: -usdc }, { owner: shop, account: 'y', change: usdc }], ...extra });
+    return sig(n);
+  };
+  await team.ok('adminSaveSettings', { pin: '48213', settings: { solana: { address: shop, nairaPerUsdc: 1500 } } });
+  const a = person(), b = person(); await a.join('+447700900111'); await b.join('+447700900222');
+  const make = async (who: typeof a) => { const { id } = await who.ok('createShopOrder', { items: [{ product: 'shirt', qty: 3 }], address: '12 Allen Avenue', state: 'Lagos' }); return { id, usdc: (await who.ok('order', { id })).pay_quote.usdc as number }; };
+  const pay = (who: typeof a, id: string, ref: string) => who.raw('sentPayment', { id, method: 'solana', ref });
+  const state = async (id: string) => { const o = await team.ok('order', { id }); return [o.status, o.pay_check?.state]; };
+
+  const one = await make(a), two = await make(b);
+  assert.notEqual(one.usdc, two.usdc, 'the same bill, but each invoice has its own amount');
+  assert.ok(Math.abs(one.usdc - 21.34) < 0.01 && one.usdc > 21.34);
+  assert.equal((await a.raw('payingFrom', { id: one.id, address: 'hello' })).status, 400);
+  assert.match((await a.raw('payingFrom', { id: one.id, address: shop })).data.error, /our own/);
+  assert.equal((await b.raw('payingFrom', { id: one.id, address: mine })).status, 404);
+  assert.equal((await team.raw('payingFrom', { id: one.id, address: mine })).status, 403);
+
+  // Paid before the customer said where from: an older transaction of someone else's.
+  const old = sent(1, mine, one.usdc);
+  clock = new Date(clock.getTime() + 10 * 60_000);
+  await a.ok('payingFrom', { id: one.id, address: mine }); await b.ok('payingFrom', { id: two.id, address: theirs });
+  assert.match((await pay(a, one.id, old)).data.error, /older/);
+  assert.match((await pay(a, one.id, sent(2, mine, 30, { ok: false }))).data.error, /failed/);
+  assert.match((await pay(a, one.id, sent(2, mine, 30, { moves: [] }))).data.error, /did not send USDC/);
+  // a pays. b sees it on Solana and tries to use it, even after naming a's wallet.
+  const paid = sent(3, mine, one.usdc);
+  assert.match((await pay(b, two.id, paid)).data.error, /different invoice/);
+  assert.match((await pay(b, two.id, sent(4, mine, 25))).data.error, /different wallet/);
+  await b.ok('payingFrom', { id: two.id, address: mine });
+  assert.match((await pay(b, two.id, paid)).data.error, /different invoice/);
+  await b.ok('payingFrom', { id: two.id, exchange: true });
+  assert.match((await pay(b, two.id, sent(4, mine, 25))).data.error, /another customer/);
+  assert.equal((await pay(a, one.id, paid)).status, 200);
+  assert.deepEqual(await state(one.id), ['payment_sent', 'ok']);
+  await team.ok('adminConfirmPayment', { id: one.id });
+  assert.match((await pay(b, two.id, paid)).data.error, /another customer/);
+
+  // An exchange pays from its own wallet, so the exact amount is what ties it to the invoice.
+  assert.equal((await pay(b, two.id, sent(5, hot, two.usdc - 1))).status, 200);
+  assert.deepEqual(await state(two.id), ['payment_sent', 'look'], 'the exchange took a fee, so a person decides');
+  assert.equal((await pay(b, two.id, sent(6, hot, two.usdc))).status, 200);
+  assert.deepEqual(await state(two.id), ['payment_sent', 'ok']);
+
+  // Solana is slow or silent: the payment is kept and looked up again.
+  const three = await make(a); await a.ok('payingFrom', { id: three.id, address: mine });
+  assert.equal((await pay(a, three.id, sig(7))).status, 200);
+  assert.deepEqual(await state(three.id), ['payment_sent', 'wait']);
+  down = true; assert.equal((await a.ok('checkPayment', { id: three.id })).check.state, 'wait'); down = false;
+  sent(7, mine, three.usdc); await a.ok('checkPayment', { id: three.id });
+  assert.deepEqual(await state(three.id), ['payment_sent', 'ok']);
+
+  // b pastes a's next transaction before Solana shows it. The real sender still gets it.
+  const four = await make(a), five = await make(b); await a.ok('payingFrom', { id: four.id, address: mine }); await b.ok('payingFrom', { id: five.id, address: theirs });
+  assert.equal((await pay(b, five.id, sig(9))).status, 200);
+  sent(9, mine, four.usdc);
+  assert.equal((await pay(a, four.id, sig(9))).status, 200);
+  assert.deepEqual([await state(four.id), await state(five.id)], [['payment_sent', 'ok'], ['awaiting_payment', undefined]]);
+  // The team can record one for a customer who paid from the wrong wallet, and sees what is odd about it.
+  const late = sent(8, hot, 20);
+  assert.equal((await pay(b, five.id, late)).status, 400);
+  assert.equal((await pay(team, five.id, late)).status, 200);
+  assert.deepEqual(await state(five.id), ['payment_sent', 'bad']);
+});
+
+test('reading a Solana transaction', async () => {
+  const bal = (accountIndex: number, owner: string, amount: string, mint = USDC_MINT) => ({ accountIndex, owner, mint, uiTokenAmount: { amount, decimals: 6 } });
+  const result = {
+    blockTime: 1_800_000_000, transaction: { message: { accountKeys: [{ pubkey: 'Payer', signer: true }, { pubkey: 'A', signer: false }, { pubkey: 'B', signer: false }] } },
+    meta: { err: null, preTokenBalances: [bal(1, 'Payer', '50000000'), bal(2, 'Other', '9', 'fake')], postTokenBalances: [bal(1, 'Payer', '28654200'), bal(2, 'Shop', '21345800'), bal(0, 'Shop', '99000000', 'fake')] },
+  };
+  const want = { ok: true, at: 1_800_000_000_000, moves: [{ owner: 'Payer', account: 'A', change: -21.3458 }, { owner: 'Shop', account: 'B', change: 21.3458 }], signers: ['Payer'] };
+  assert.deepEqual(readMove(result), want);
+  const answers = (body: unknown, status = 200) => openChain('http://rpc', async () => new Response(JSON.stringify(body), { status }));
+  assert.deepEqual(await answers({ result })('sig'), want);
+  assert.equal(await answers({ result: null })('sig'), null);
+  await assert.rejects(answers({}, 429)('sig')); await assert.rejects(answers({ error: { message: 'no' } })('sig'));
+});
+
+test('tips go to the workers in full, and come back for empty places', async () => {
+  const plain = quoteCampaign(spec, DEFAULT_SETTINGS), tipped = quoteCampaign({ ...spec, tip: 1000 }, DEFAULT_SETTINGS);
+  assert.deepEqual([tipped.total - plain.total, tipped.profit, tipped.tips], [4000, plain.profit, 4000]);
+  const soon = Date.parse('2027-03-02T07:00:00Z'), rush = (tip: number) => quoteCampaign({ ...spec, tip }, DEFAULT_SETTINGS, soon).total;
+  assert.equal(rush(1000) - rush(0), 4000, 'no express fee on a tip');
+  assert.match(checkCampaign({ ...spec, tip: 1.5 }, '2027-03-01', DEFAULT_SETTINGS)!, /tip/);
+
+  const { person, team } = await world();
+  const hirer = person(), w1 = person(), w2 = person();
+  await hirer.join('08030000331'); await w1.join('08030000332'); await w2.join('08030000333');
+  const { id } = await hirer.ok('createCampaign', { spec: { ...spec, tip: 1000 } });
+  await team.ok('adminConfirmPayment', { id });
+  const [job] = await w1.ok('jobs'), role = job.roles.find((r: any) => r.role === 'banner');
+  assert.deepEqual([role.pay, role.tip], [7000, 1000]);
+  for (const w of [w1, w2]) await w.ok('takeJob', { id, role: 'banner' });
+  clock = new Date('2027-03-02T09:00:00Z');
+  let crew = (await hirer.ok('order', { id })).crew.filter((x: any) => x.name);
+  await hirer.ok('setPresent', { slot: crew[0].id, present: true });
+  await hirer.ok('sendStandby', { slot: crew[1].id });
+  const stand = (await hirer.ok('order', { id })).crew.find((x: any) => x.id === `${crew[1].id}s`);
+  assert.deepEqual([stand.pay, stand.tip], [9000, 1000], 'a standby worker gets the tip too, and the cover fee');
+  await hirer.ok('completeCampaign', { id });
+  const o = await hirer.ok('order', { id });
+  assert.equal(o.refund_due, 3 * (6000 * 1.2 + 1000));
+  const { payouts } = await team.ok('adminOverview');
+  assert.deepEqual(payouts.map((p: any) => [p.pay, p.tip]), [[7000, 1000]]);
+
+  // The small package is one price, and the tip is added to it.
+  const small = { ...spec, pack: 'small', tip: 500, start: '07:00', date: '2027-03-09' };
+  const pack = await hirer.ok('createCampaign', { spec: small }), p = await hirer.ok('order', { id: pack.id });
+  assert.equal(p.total, DEFAULT_SETTINGS.promo.price + 500);
+  await team.ok('adminConfirmPayment', { id: pack.id });
+  clock = new Date('2027-03-09T09:00:00Z');
+  await hirer.ok('completeCampaign', { id: pack.id });
+  assert.equal((await hirer.ok('order', { id: pack.id })).refund_due, p.total - DEFAULT_SETTINGS.cover.fee);
+  const [m] = await team.ok('adminMoney');
+  assert.equal(m.received, o.total + p.total);
+});
+
+test('the newer prints can be ordered at their set price', async () => {
+  const items = (['vest', 'lanyard', 'feather', 'tent', 'tablecloth', 'cards', 'pens', 'notebooks', 'calendar', 'paperbags', 'keyrings', 'cups'] as const).map((product) => ({ product, qty: 1 }));
+  const { person } = await world(); const a = person(); await a.join('08030000441');
+  const { id } = await a.ok('createShopOrder', { items, address: '12 Allen Avenue', state: 'Lagos' });
+  const { quote } = await a.ok('order', { id });
+  assert.equal(quote.print, items.reduce((n, i) => n + DEFAULT_SETTINGS.prices[i.product], 0));
 });

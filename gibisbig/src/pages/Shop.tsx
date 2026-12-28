@@ -6,6 +6,7 @@ import { api } from '../api.ts';
 import { loadAreas } from '../areas.ts';
 import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { loadImage, paintDesign, type Design, vehicle } from '../scene.ts';
+import { drawPrint } from '../prints.ts';
 import { Chips, Count, readPicture, shortState, Stepper, stored, useAction, useApp, useNear } from '../ui.tsx';
 
 /** Photo, whether the fabric takes the background colour, and where the print sits: x, y, width, height out of 800. */
@@ -13,12 +14,12 @@ const MOCK: Partial<Record<Product, { photo: string; mask?: string; panel: boole
   shirt: { photo: 'p_shirt', mask: 'p_shirt_mask', panel: false, box: [272, 250, 256, 210] }, bandana: { photo: 'p_bandana', panel: true, box: [86, 88, 628, 628] },
   flyer: { photo: 'p_flyer', panel: true, box: [213, 148, 366, 500] }, mug: { photo: 'p_mug', panel: false, box: [250, 270, 230, 290] },
 };
-const NAMES: Record<Product, string> = { shirt: 'Shirt', cap: 'Cap', bandana: 'Bandana', flagSmall: 'Small flag', flagBig: 'Big flag', poster: 'Poster', banner: 'Banner', flyer: 'Flyers', mug: 'Gift mug', polo: 'Polo shirt', hoodie: 'Hoodie', tote: 'Tote bag', apron: 'Apron', fan: 'Hand fan', umbrella: 'Umbrella', bottle: 'Water bottle', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stand', car: 'Car branding', supercar: 'Supercar branding', truck: 'Truck branding', bus: 'Bus branding' };
-const ABOUT: Partial<Record<Product, string>> = { flyer: 'Pack of 500, A5', flagSmall: '3 × 2 ft', flagBig: '5 × 3 ft', mug: 'Ceramic, printed on the side', poster: '', banner: '', stickers: 'Pack of 100', wristbands: 'Pack of 50', rollup: 'About 3 × 6.5 ft, with its stand', fan: 'Card on a stick, great for events', bottle: 'Metal, printed on the front', umbrella: 'Large, printed on a panel', car: `${VEHICLE_NOTE}. Per car`, supercar: `${VEHICLE_NOTE}. Per car`, truck: `${VEHICLE_NOTE}. Per truck`, bus: `${VEHICLE_NOTE}. Per bus` };
-const GROUPS: Record<string, Product[]> = { Wear: ['shirt', 'polo', 'hoodie', 'cap', 'bandana', 'apron', 'wristbands'], Signs: ['banner', 'rollup', 'flagSmall', 'flagBig', 'poster', 'flyer', 'stickers'], Vehicles: ['car', 'supercar', 'truck', 'bus'], Gifts: ['mug', 'bottle', 'tote', 'umbrella', 'fan'] };
+const NAMES: Record<Product, string> = { shirt: 'Shirt', cap: 'Cap', bandana: 'Bandana', flagSmall: 'Small flag', flagBig: 'Big flag', poster: 'Poster', banner: 'Banner', flyer: 'Flyers', mug: 'Gift mug', polo: 'Polo shirt', hoodie: 'Hoodie', tote: 'Tote bag', apron: 'Apron', fan: 'Hand fan', umbrella: 'Umbrella', bottle: 'Water bottle', stickers: 'Stickers', wristbands: 'Wristbands', rollup: 'Roll-up stand', vest: 'Reflective vest', lanyard: 'Lanyards', feather: 'Feather flag', tent: 'Canopy tent', tablecloth: 'Table cloth', cards: 'Business cards', pens: 'Pens', notebooks: 'Notebooks', calendar: 'Desk calendar', paperbags: 'Paper bags', keyrings: 'Key rings', cups: 'Paper cups', car: 'Car branding', supercar: 'Supercar branding', truck: 'Truck branding', bus: 'Bus branding' };
+const ABOUT: Partial<Record<Product, string>> = { flyer: 'Pack of 500, A5', flagSmall: '3 × 2 ft', flagBig: '5 × 3 ft', mug: 'Ceramic, printed on the side', poster: '', banner: '', stickers: 'Pack of 100', wristbands: 'Pack of 50', rollup: 'About 3 × 6.5 ft, with its stand', fan: 'Card on a stick, great for events', bottle: 'Metal, printed on the front', vest: 'Bright, for crews and wardens', lanyard: 'Pack of 20', feather: 'About 8 ft tall, with its stand', tent: 'About 10 × 10 ft, with its frame', tablecloth: 'For a 6 ft table', cards: 'Pack of 100', pens: 'Pack of 100', notebooks: 'Pack of 20, A5', calendar: 'Stands on a desk', paperbags: 'Pack of 100', keyrings: 'Pack of 20', cups: 'Pack of 100', umbrella: 'Large, printed on a panel', car: `${VEHICLE_NOTE}. Per car`, supercar: `${VEHICLE_NOTE}. Per car`, truck: `${VEHICLE_NOTE}. Per truck`, bus: `${VEHICLE_NOTE}. Per bus` };
+const GROUPS: Record<string, Product[]> = { Wear: ['shirt', 'polo', 'hoodie', 'cap', 'bandana', 'apron', 'vest', 'lanyard', 'wristbands'], Signs: ['banner', 'rollup', 'feather', 'tent', 'tablecloth', 'flagSmall', 'flagBig', 'poster', 'flyer', 'stickers'], Vehicles: ['car', 'supercar', 'truck', 'bus'], Gifts: ['mug', 'bottle', 'tote', 'umbrella', 'fan', 'keyrings', 'cups'], Office: ['cards', 'pens', 'notebooks', 'calendar', 'paperbags'] };
 /** Plain white cutouts that take the design's colour: where the print sits, out of 800. */
 const DYE: Partial<Record<Product, [number, number, number, number]>> = { polo: [292, 330, 216, 180], hoodie: [298, 374, 204, 116], tote: [240, 370, 320, 300], apron: [288, 262, 224, 230], umbrella: [306, 212, 188, 122], bottle: [314, 330, 172, 250] };
-const BACK: Partial<Record<Product, string>> = { cap: '#6b3df5', flagSmall: '#00b8a9', flagBig: '#1769ff', poster: '#ffc800', banner: '#ff6a00', polo: '#ffc800', hoodie: '#00b8a9', tote: '#ff86b3', apron: '#6b3df5', fan: '#ff6a00', umbrella: '#1769ff', bottle: '#ffc800', stickers: '#00b8a9', wristbands: '#ff86b3', rollup: '#eadfd5', car: '#ffc800', supercar: '#00b8a9', truck: '#ff86b3', bus: '#6b3df5' };
+const BACK: Partial<Record<Product, string>> = { cap: '#6b3df5', flagSmall: '#00b8a9', flagBig: '#1769ff', poster: '#ffc800', banner: '#ff6a00', polo: '#ffc800', hoodie: '#00b8a9', tote: '#ff86b3', apron: '#6b3df5', fan: '#ff6a00', umbrella: '#1769ff', bottle: '#ffc800', stickers: '#00b8a9', wristbands: '#ff86b3', rollup: '#eadfd5', vest: '#6b3df5', lanyard: '#ffc800', feather: '#00b8a9', tent: '#8fd3ff', tablecloth: '#eadfd5', cards: '#1769ff', pens: '#ffc800', notebooks: '#ff86b3', calendar: '#00b8a9', paperbags: '#ffc800', keyrings: '#6b3df5', cups: '#ff86b3', car: '#ffc800', supercar: '#00b8a9', truck: '#ff86b3', bus: '#6b3df5' };
 
 function Mock({ product, design, w = 6, h = 3 }: { product: Product; design: Design; w?: number; h?: number }) {
   const [ref, near] = useNear<HTMLCanvasElement>();
@@ -72,6 +73,7 @@ function Mock({ product, design, w = 6, h = 3 }: { product: Product; design: Des
         g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 34; g.shadowOffsetY = 20; g.drawImage(c, 0, 0); g.shadowColor = 'transparent';
         return;
       }
+      if (drawPrint(g, product, design, mine)) return;
       if (product === 'stickers') {
         const im = paintDesign(design, mine, 420, 420, 'panel');
         for (const [x, y, r, turn] of [[250, 270, 150, -0.2], [545, 250, 130, 0.18], [280, 560, 130, 0.12], [560, 545, 165, -0.1]]) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ID_TYPES } from '../../shared/config.ts';
-import { naira, ROLE_LABEL, usdcBack, type Role } from '../../shared/pricing.ts';
+import { naira, ROLE_LABEL, usdcBack, usdcText, type Role } from '../../shared/pricing.ts';
 import { txLink } from '../../shared/solana.ts';
 import { canPush, turnOnPush } from '../alerts.ts';
 import { api, DEMO } from '../api.ts';
@@ -40,8 +40,8 @@ export function Team() {
         <h2>Payments and orders</h2>
         {!d.orders.length && <p className="empty">No open orders.</p>}
         <ul className="rows">{d.orders.map((o: any) => (
-          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${o.pay_usdc.toFixed(2)} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? o.refund_to ? <>{usdcBack(o).toFixed(2)} USDC on Solana to <span className="wallet">{o.refund_to}</span></> : `${usdcBack(o).toFixed(2)} USDC. Waiting for the customer to add their wallet` : bank(o)}</span>}{o.status === 'payment_sent' && o.pay_method === 'solana' && <span>Tap Check payment first. It must say Success, be from {niceDate(o.created_at.slice(0, 10))} or later, and show {o.pay_usdc.toFixed(2)} USDC or more going to <span className="wallet">{JSON.parse(o.pay_quote ?? 'null')?.to ?? 'your wallet'}</span></span>}<em>{o.status === 'awaiting_payment' ? 'Waiting for payment' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
-            <div className="btns"><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a>{o.pay_ref && <a className="btn small ghost" href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">Check payment</a>}
+          <li key={o.id}><div><strong>GB-{o.number} · {o.title}</strong><span>{o.owner}, {o.phone}</span><span>{naira(o.total)}{o.pay_method === 'solana' && ` · ${usdcText(o.pay_usdc)} USDC on Solana`}{o.date && ` · ${niceDate(o.date)}`}{o.state && ` · ${shortState(o.state)}`}</span>{o.refund_due > 0 && !o.refunded_at && <span>Refund to: {o.pay_method === 'solana' ? o.refund_to ? <>{usdcBack(o).toFixed(2)} USDC on Solana to <span className="wallet">{o.refund_to}</span></> : `${usdcBack(o).toFixed(2)} USDC. Waiting for the customer to add their wallet` : bank(o)}</span>}{o.status === 'payment_sent' && o.pay_method === 'solana' && <PayCheck o={o} />}<em>{o.status === 'awaiting_payment' ? 'Waiting for payment' : o.status === 'payment_sent' ? 'Customer says they paid' : STATUS[o.status]}</em></div>
+            <div className="btns"><a className="btn small ghost" href={`#invoice-${o.id}`}>Open</a>{o.pay_ref && o.status === 'payment_sent' && !DEMO && <button className="btn small ghost" disabled={busy} onClick={() => does('checkPayment', { id: o.id }, 'Checked again.')}>Check again</button>}{o.pay_ref && <a className="btn small ghost" href={txLink(o.pay_ref)} target="_blank" rel="noreferrer">See on Solscan</a>}
               {['awaiting_payment', 'payment_sent'].includes(o.status) && <button className="btn small" disabled={busy} onClick={() => does('adminConfirmPayment', { id: o.id }, 'Payment confirmed. It is live.')}>Money received</button>}
               {o.status === 'funded' && o.type === 'shop' && <button className="btn small" disabled={busy} onClick={() => does('adminComplete', { id: o.id }, 'Marked as delivered.')}>Delivered</button>}
               {o.refund_due > 0 && !o.refunded_at && <button className="btn small" disabled={busy || (o.pay_method === 'solana' && !o.refund_to)} onClick={() => does('adminRefund', { id: o.id }, 'Refund recorded.')}>Refunded {o.pay_method === 'solana' ? `${usdcBack(o).toFixed(2)} USDC` : naira(o.refund_due)}</button>}
@@ -134,6 +134,17 @@ function Orders() {
     {foot}
   </>;
 }
+const CHECKED = { ok: 'Looks right', look: 'Look closer', wait: 'Not seen yet', bad: 'Does not match' };
+/** What Solana showed about a USDC payment. The team still confirms it by hand. */
+function PayCheck({ o }: { o: any }) {
+  const check: { state: keyof typeof CHECKED; says: string } | null = JSON.parse(o.pay_check ?? 'null'), to = JSON.parse(o.pay_quote ?? 'null')?.to ?? 'your wallet';
+  return <>
+    {check && <span><strong>{CHECKED[check.state]}:</strong> {check.says}</span>}
+    <span>{o.pay_from === 'exchange' ? 'They said they pay from an exchange app.' : o.pay_from ? <>They said they pay from <span className="wallet">{o.pay_from}</span></> : 'They did not say where they pay from.'}</span>
+    {check?.state !== 'ok' && <span>Open Solscan before you confirm. It must say Success, be from {niceDate(o.created_at.slice(0, 10))} or later, and show {usdcText(o.pay_usdc)} USDC going to <span className="wallet">{to}</span></span>}
+  </>;
+}
+
 const TEAM_STATUS: Record<string, string> = { ...STATUS, awaiting_payment: 'Waiting for payment', payment_sent: 'Customer says they paid' };
 
 function People() {
