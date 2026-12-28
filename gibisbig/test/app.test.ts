@@ -1109,3 +1109,11 @@ test('the first businesses: an early look, and one campaign without the cover fe
   const job = (await late.ok('jobs')).find((j: any) => j.id === free.id);
   assert.ok(job.roles.some((r: any) => r.role === 'flag' && r.pay === DEFAULT_SETTINGS.rates.hold * 4 + 2000));
 });
+
+test('the short message and contact go with the design to the printer', async () => {
+  const { person } = await world(); clock = new Date('2027-02-20T10:00:00Z');
+  const boss = person(); await boss.join('08030000121');
+  const { id } = await boss.ok('createCampaign', { spec, design: { name: 'Mama Put', line: 'Now open', contact: `  Call 0801 234 5678${' '.repeat(5)}`, bg: '#ff6a00', ink: '#ffffff', art: {} } });
+  const { design } = await boss.ok('order', { id });
+  assert.deepEqual([design.name, design.line, design.contact], ['Mama Put', 'Now open', 'Call 0801 234 5678']);
+});

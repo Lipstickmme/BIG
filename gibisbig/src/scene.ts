@@ -8,7 +8,8 @@ import { art as artUrl } from './design.ts';
 import { holdersFor, isRaised, rolesFor, type CampaignSpec, type CrewRole as Role } from '../shared/pricing.ts';
 
 export type ArtSlot = 'all' | 'banner' | 'flag' | 'poster' | 'shirt';
-export interface Design { name: string; line: string; bg: string; ink: string; art: Partial<Record<ArtSlot, string>> }
+/** `contact` is how people reach them, in their own words. Orders from before 28 December 2026 do not have it. */
+export interface Design { name: string; line: string; contact?: string; bg: string; ink: string; art: Partial<Record<ArtSlot, string>> }
 export type Place = 'junction' | 'campus' | 'market' | 'rally';
 export const PLACES: Record<Place, { label: string; horizon: number }> = {
   junction: { label: 'Busy junction', horizon: 0.4 }, campus: { label: 'Campus gate', horizon: 0.44 },
@@ -119,11 +120,14 @@ export function paintDesign(d: Design, image: HTMLImageElement | null, w: number
   for (let i = 0; i < 16; i++) { g.beginPath(); g.moveTo(w / 2, h * 1.05); g.arc(w / 2, h * 1.05, r, Math.PI + (i * Math.PI) / 16, Math.PI + ((i + 0.5) * Math.PI) / 16); g.fill(); }
   g.restore();
   const b = Math.min(w, h) * 0.035; g.strokeStyle = d.ink; g.lineWidth = b * 0.7; g.strokeRect(b * 1.6, b * 1.6, w - b * 3.2, h - b * 3.2);
-  const ribbon = d.line ? h * (w > h ? 0.25 : 0.16) : 0;
+  // The short message and how to reach them share the ribbon, one line each.
+  const under = [d.line, d.contact].filter((t): t is string => !!t?.trim()), both = under.length > 1;
+  const ribbon = under.length ? h * (w > h ? (both ? 0.36 : 0.25) : both ? 0.24 : 0.16) : 0;
   g.fillStyle = d.ink; fitText(g, name, w * 0.07, h * 0.1, w * 0.86, h * 0.8 - ribbon);
-  if (d.line) {
+  if (ribbon) {
     g.fillRect(b * 1.6, h - ribbon - b * 1.6, w - b * 3.2, ribbon);
-    g.fillStyle = d.bg; fitText(g, d.line, w * 0.07, h - ribbon * 0.9 - b * 1.6, w * 0.86, ribbon * 0.8);
+    const each = (ribbon * (both ? 0.86 : 0.8)) / under.length, top = h - ribbon * (both ? 0.93 : 0.9) - b * 1.6;
+    g.fillStyle = d.bg; under.forEach((t, i) => fitText(g, t, w * 0.07, top + i * each, w * 0.86, each * (both ? 0.92 : 1)));
   }
   return c;
 }

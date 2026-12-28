@@ -193,7 +193,7 @@ const withTerms = (q: Quote, s: Settings): StoredQuote =>
 function cleanDesign(d: any) {
   if (!d || typeof d !== 'object') return null;
   const colour = (v: unknown, f: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : f);
-  const out: any = { name: str(d.name, 60), line: str(d.line, 80), bg: colour(d.bg, '#ff6a00'), ink: colour(d.ink, '#ffffff'), art: {} };
+  const out: any = { name: str(d.name, 60), line: str(d.line, 80), contact: str(d.contact, 60), bg: colour(d.bg, '#ff6a00'), ink: colour(d.ink, '#ffffff'), art: {} };
   for (const k of ['all', 'banner', 'flag', 'poster', 'shirt', 'item']) if (d.art?.[k]) {
     need(isImage(d.art[k]), 'One of your pictures is too large. Use a JPG or PNG.');
     out.art[k] = d.art[k];
