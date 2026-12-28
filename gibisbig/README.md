@@ -83,8 +83,8 @@ an approved ID, and then to trained. #crew lists vetted people who ticked the bo
 12 are on it. It never sends phone numbers, full names or ids. Each photo is a 320 dot JPEG of about 25 KB. At 160 new accounts a day (see Sign-up
 limit), filling 500 places with new people takes at least four days.
 
-First businesses (`early`): the first 50 see the crew before the list opens. With the offer ticked in the Team desk, their first campaign has no
-no-show cover fee (`earlyQuote`), and GIBISBIG pays the standby worker itself. **The offer is off until the owner agrees to it.** Places, training details and the
+First businesses (`early`): the first 50 see the crew before the list opens. Their first campaign has no no-show cover fee
+(`earlyQuote`), and GIBISBIG pays the standby worker itself. The offer can be switched off in the Team desk. Places, training details and the
 opening number are under Prices and settings.
 
 Job alerts: a worker chooses an area and a distance. When the team confirms a campaign's payment, everyone within that

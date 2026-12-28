@@ -185,8 +185,7 @@ export const DEFAULT_SETTINGS: Settings = {
   open: { campaigns: true, shop: true, workers: true },
   signups: { on: true, limit: 40, hours: 6, paused: false, message: 'We are overwhelmed! So many people are joining GIBISBIG right now. Please try again in a few hours.' },
   recruit: { on: true, places: 500, showFrom: 12, training: '' },
-  // The offer stays off until the owner agrees to it.
-  early: { on: true, places: 50, offer: false },
+  early: { on: true, places: 50, offer: true },
   notice: '',
   confirmed: [],
 };
@@ -201,7 +200,7 @@ export const PLACEHOLDERS = [
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot', 'creator.pay',
   'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
   'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
-  'recruit.training', 'early.places',
+  'recruit.training',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
   'company.address', 'company.phone', 'company.email',
 ];

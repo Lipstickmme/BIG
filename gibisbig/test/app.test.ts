@@ -1050,7 +1050,7 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
 test('the first businesses: an early look, and one campaign without the cover fee only while the offer is on', async () => {
   const { person, team } = await world(), boss = person(), late = person(), JPG = 'data:image/jpeg;base64,/9j/4AAQ';
   await boss.join('08030000701'); await late.join('08030000702');
-  await team.ok('adminSaveSettings', { settings: { early: { places: 1 } } });
+  await team.ok('adminSaveSettings', { settings: { early: { places: 1, offer: false } } });
   assert.equal((await boss.ok('joinEarly', { business: 'Mama Put', state: 'Lagos', plan: '' })).mine.place, 'in');
   clock = new Date(clock.getTime() + 60_000);
   assert.equal((await late.ok('joinEarly', { business: 'Late Shop', state: 'Kano', plan: '' })).mine.place, 'waiting');
@@ -1063,7 +1063,7 @@ test('the first businesses: an early look, and one campaign without the cover fe
 
   const total = async (p: typeof boss, s = spec) => { const { id } = await p.ok('createCampaign', { spec: s, thumb: PNG }); return { id, ...(await p.ok('order', { id })) }; };
   const normal = await total(boss);
-  assert.equal(normal.quote.cover, 2000, 'the offer starts off');
+  assert.equal(normal.quote.cover, 2000, 'the offer can be off');
   await boss.ok('cancelOrder', { id: normal.id });
   await team.ok('adminSaveSettings', { settings: { early: { offer: true } } });
   assert.equal((await boss.ok('myEarly')).free, true);
