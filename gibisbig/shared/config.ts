@@ -99,6 +99,9 @@ export interface Settings {
   confirmed: string[];
 }
 
+/** The site's main address, for links in emails. index.html and vercel.json repeat it, because they cannot read this. */
+export const SITE = 'https://gibisbig.xyz';
+
 /** Shown under the logo. index.html and the manifest repeat it, because they load before the app does. */
 /** Says what GIBISBIG is, right under the logo. The name itself stays GIBISBIG. */
 export const WHAT_IT_IS = 'The big market for hourly jobs';
