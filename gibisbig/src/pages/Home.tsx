@@ -6,17 +6,21 @@ import { art, DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import type { Design, SceneSpec } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { niceDate, Photo, Stars, startFresh, stored, useApp } from '../ui.tsx';
+import { niceDate, Photo, places, Stars, startFresh, stored, useApp } from '../ui.tsx';
 import { PackageCards } from './Packages.tsx';
 
 const CREW: SceneSpec = { people: 0, banners: 1, bannerW: 10, bannerH: 4, flags: 4, flagSize: 'big', posters: 0, posterSize: 'A2', dancers: 2, talkers: 0, mascots: 1, shirts: true, caps: false, bandanas: false, food: 0, djs: 0, cakes: 0, balloons: 0, saxes: 0, violins: 0, bands: 0, charity: 0, bouncers: 0, creators: 0, cars: 0, supercars: 0, trucks: 0, buses: 0, paint: false };
 
 /** The top of the page needs no prices, so it shows at once. `wait` stands in for the rest until they arrive. */
+interface Show { count: number; average: number; rows: { stars: number; words: string; title: string; area: string | null; date: string | null; photo: string | null }[]; drive: { crewLeft: number; earlyLeft: number; open: boolean; shown: number } }
+
 export function Home({ wait }: { wait: React.ReactNode }) {
   const { settings, go, ready } = useApp();
   const [look, setLook] = useState<Design>(() => ({ ...DEFAULT_DESIGN, ...stored.get<Partial<Design>>('gibisbig-design', {}), art: {} }));
   const name = useDeferredValue(look.name);
   const design = useMemo(() => ({ ...look, name: name || 'Your name here', line: look.line || 'Big on every street' }), [look, name]);
+  const [show, setShow] = useState<Show | null>(null);
+  useEffect(() => { api('showcase').then(setShow, () => {}); }, []);
   const start = () => { stored.set('gibisbig-design', look); startFresh(); go('studio'); };
   const p = settings.prices, r = settings.rates, x = settings.extras, sell = settings.sell;
   const buy: [IconName, string, string][] = [
@@ -45,7 +49,9 @@ export function Home({ wait }: { wait: React.ReactNode }) {
         <p><a href="#packages">Compare all packages, or build your own</a></p>
       </section>
 
-      <Showcase />
+      <First drive={show?.drive} />
+
+      <Showcase d={show} />
 
       <section className="band">
         <h2>What can your crew do?</h2>
@@ -93,10 +99,20 @@ export function Home({ wait }: { wait: React.ReactNode }) {
   );
 }
 
+/** The two early lists: workers on one side, businesses on the other. The numbers are the real ones, so they wait for the server. */
+function First({ drive }: { drive?: Show['drive'] }) {
+  const { recruit, early } = useApp().settings;
+  if (!recruit.on && !early.on && !drive?.open) return null;
+  return (
+    <section className="band firsts">
+      {recruit.on && <div className="first-work"><Icon name="people" size={72} /><h2>First {recruit.places.toLocaleString('en-NG')} workers across Nigeria</h2><p>Apply, get checked, get trained, and be ready when a campaign comes to your area. Applying is free.</p>{drive && <p className="left"><strong>{drive.crewLeft ? `${places(drive.crewLeft)} left` : 'Waiting list open'}</strong></p>}<a className="btn dark" href="#join">Apply to join</a></div>}
+      {(early.on || drive?.open) && <div className="first-hire"><Icon name="shield" size={72} /><h2>{drive?.open ? 'Meet the crew' : `First ${early.places} businesses`}</h2><p>{drive?.open ? `See who is vetted and ready to work, with their areas and what they do. ${drive.shown} so far.` : 'Need people for a launch, an opening or an event? Join the early list and see our vetted crew before everyone else.'}</p>{early.on && drive && drive.earlyLeft > 0 && <p className="left"><strong>{places(drive.earlyLeft)} left{drive.open && ' for early businesses'}</strong></p>}<a className="btn" href="#crew">{drive?.open ? 'See the crew' : 'Join the early list'}</a></div>}
+    </section>
+  );
+}
+
 /** Real reviews only. Nothing shows here until a customer and the team have both agreed to it. */
-function Showcase() {
-  const [d, setD] = useState<{ count: number; average: number; rows: { stars: number; words: string; title: string; area: string | null; date: string | null; photo: string | null }[] } | null>(null);
-  useEffect(() => { api('showcase').then(setD, () => {}); }, []);
+function Showcase({ d }: { d: Show | null }) {
   if (!d?.rows.length) return null;
   return (
     <section className="band warm">

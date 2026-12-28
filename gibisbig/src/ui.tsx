@@ -70,6 +70,11 @@ export function Chips<T extends string>({ label, value, options, onChange }: { l
   );
 }
 
+/** Like Chips, but any number of them can be on. */
+export const Picks = ({ label, value, options, onChange }: { label: string; value: string[]; options: Record<string, string>; onChange: (v: string[]) => void }) => (
+  <div className="chips" role="group" aria-label={label}>{Object.entries(options).map(([k, text]) => <button type="button" key={k} aria-pressed={value.includes(k)} onClick={() => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k])}>{text}</button>)}</div>
+);
+
 /** Stands in for something that is loading, and becomes the reason and a way to try again if it fails. */
 export const Loading = ({ text, error, retry }: { text: string; error: string; retry: () => void }) => (
   <p className="empty" role="status">{error || text}{error && <> <button className="text" onClick={retry}>Try again</button></>}</p>
@@ -119,6 +124,18 @@ export async function readPicture(file: File, max = 1400, most = 650_000): Promi
   }
 }
 
+/** A small square photo for the crew list. Always a JPEG and only 320 dots wide, because hundreds of them sit in the database. */
+export async function squarePhoto(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file).catch(() => { throw new Error('We could not open that picture. Try another.'); });
+  const side = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = c.height = 320; g.fillStyle = '#fff'; g.fillRect(0, 0, 320, 320);
+  // Faces are usually in the upper part of a tall photo.
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 3, side, side, 0, 0, 320, 320);
+  let url = ''; for (const q of [0.8, 0.6, 0.4]) { url = c.toDataURL('image/jpeg', q); if (url.length < 40_000) break; }
+  return url;
+}
+
+export const places = (n: number) => `${n.toLocaleString('en-NG')} ${n === 1 ? 'place' : 'places'}`;
 export const shortState = (s: string) => (s.startsWith('Abuja') ? 'FCT Abuja' : s);
 export const niceDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 export const dayAfter = (d: string) => new Date(Date.parse(d) + 86400_000).toISOString().slice(0, 10);
@@ -140,6 +157,13 @@ export function bookAgain(o: { spec: CampaignSpec; design: Design | null }) {
   const { changed, from, ...spec } = o.spec;
   again.spec = { ...spec, date: '' }; again.design = o.design ?? undefined;
   return spec.pack === 'small' ? 'small' : 'studio';
+}
+
+/** Whether this person's next campaign has no no-show cover fee, so the builder shows the price the invoice will have. */
+export function useFreeCover(): boolean {
+  const { user, settings: { early } } = useApp(), [free, setFree] = useState(false);
+  useEffect(() => { setFree(false); if (user && early.offer) api('myEarly').then((r) => setFree(r.free), () => {}); }, [user?.id, early.offer]);
+  return free;
 }
 
 /** Opens a WhatsApp chat with the team. Hidden when no link is set. The first words are set in the WhatsApp Business app. */

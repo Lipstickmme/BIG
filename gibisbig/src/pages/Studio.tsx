@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BANNER_SIZES, CAMPAIGN_KINDS, ELECTIONS, FLAG_SIZES, lastCampaignDay, POSTER_SIZES, type Election, VEHICLE_NOTE } from '../../shared/config.ts';
-import { bannerPrice, checkCampaign, holdersFor, isExpress, MAX_TIP, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
+import { bannerPrice, checkCampaign, earlyQuote, holdersFor, isExpress, MAX_TIP, naira, PACKS_EACH, peopleFor, posterPrice, quoteCampaign, rolesFor, type CampaignSpec } from '../../shared/pricing.ts';
 import { blankCampaign, PACKAGES } from '../../shared/packages.ts';
 import { api, DEMO } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
@@ -9,7 +9,7 @@ import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Icon, type IconName } from '../icons.tsx';
 import { PLACES, snapshot, type ArtSlot, type Design, type Place } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { again, Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, WhatsApp } from '../ui.tsx';
+import { again, Chips, Count, dayAfter, niceDate, readPicture, Stepper, stored, useAction, useApp, useFreeCover, WhatsApp } from '../ui.tsx';
 
 /** A part of the builder that stays folded until it is needed. The badge shows what is already in it. */
 function Group({ title, note, count, children }: { title: string; note: string; count: number; children: ReactNode }) {
@@ -83,7 +83,8 @@ export function Studio() {
   // Delivery is in the price from the start, so it does not jump when an area is picked.
   /** Giving out food needs hands, so the crew grows with the packs. */
   const give = (n: number) => set({ charity: n, people: Math.max(spec.people, Math.ceil(n / PACKS_EACH)) });
-  const quote = useMemo(() => quoteCampaign({ ...spec, state: spec.state || 'Lagos' }, settings, Date.now()), [spec, settings]);
+  const free = useFreeCover();
+  const quote = useMemo(() => (free ? earlyQuote : quoteCampaign)({ ...spec, state: spec.state || 'Lagos' }, settings, Date.now()), [spec, settings, free]);
   const pack = PACKAGES.find((x) => x.id === spec.from), party = spec.kind === 'celebration', charity = spec.kind === 'charity', farther = settings.delivery.other - settings.delivery.lagos;
   /** Sends the picture itself where the phone allows it, and saves it where it does not. */
   const share = () => act(async () => {

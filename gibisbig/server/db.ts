@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '8';
+export const SCHEMA_VERSION = '9';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -90,5 +90,16 @@ create table if not exists reviews(
   order_id text primary key references orders(id), stars integer not null check(stars between 1 and 5), words text not null,
   -- share: the customer lets us show it. shown: the team put it on the home page.
   share integer not null default 0, shown integer not null default 0, created_at text not null);
+create table if not exists crew(
+  user_id text primary key references users(id), state text not null, area text not null, skills text not null, days text not null, about text not null,
+  -- applied, then vetted, then trained. Only the team moves someone on.
+  status text not null check(status in ('applied','vetted','trained','declined')), note text,
+  -- show: the worker agreed to be on the public list. photo_ok: 0 the team has not looked at the photo, 1 fine to show, 2 not.
+  show integer not null default 0, photo text, photo_at text, photo_ok integer not null default 0,
+  -- told=0: on the waiting list, and not yet told that a place came up.
+  told integer not null default 0, created_at text not null, moved_at text);
+create index if not exists crew_status on crew(status, created_at);
+create table if not exists early(
+  user_id text primary key references users(id), business text not null, state text not null, plan text not null, created_at text not null);
 create table if not exists audit(id integer primary key autoincrement, at text not null, actor text not null, action text not null, target text not null);
 `;

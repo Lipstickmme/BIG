@@ -94,6 +94,8 @@ export interface Quote {
   tips?: number;
   /** What GIBISBIG keeps from each content creator. Given back with their pay when nobody comes. */
   creatorCut?: number;
+  /** The no-show cover fee GIBISBIG pays itself, on an early business's first campaign. A standby worker still gets it. */
+  gift?: number;
 }
 
 /** Up to 4.5 ft a banner is gripped by its top edge; anything taller goes up on poles. */
@@ -197,6 +199,13 @@ export function quoteCampaign(s: CampaignSpec, set: Settings, now?: number): Quo
     ...q, lines: [...q.lines, { label: `Express, starts in under ${hours} hours (${percent}%)`, qty: 1, unit: fee, amount: fee, group: 'express' }],
     total: q.total + fee, profit, margin: q.margin + fee, referral: Math.max(0, Math.floor((profit * set.referralPercent) / 100)),
   }, s);
+}
+/** The first campaign of an early business: the same order without the no-show cover fee. */
+export function earlyQuote(s: CampaignSpec, set: Settings, now?: number): Quote {
+  const gift = coverFee(set);
+  if (!gift) return quoteCampaign(s, set, now);
+  const q = quoteCampaign(s, { ...set, cover: { on: false, fee: 0 }, small: { ...set.small, price: set.small.price - gift } }, now);
+  return { ...q, gift, lines: [...q.lines, { label: 'No-show cover, free on your first campaign', qty: 1, unit: 0, amount: 0, group: 'cover' }] };
 }
 function normalQuote(s: CampaignSpec, set: Settings): Quote {
   if (s.pack === 'small') return quoteSmall(s, set);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CAMPAIGN_KINDS, ELECTIONS, lastCampaignDay, type Election } from '../../shared/config.ts';
-import { checkCampaign, hoursText, isExpress, naira, quoteCampaign, RUSH_HOURS, rushLabel, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
+import { checkCampaign, earlyQuote, hoursText, isExpress, naira, quoteCampaign, RUSH_HOURS, rushLabel, smallPackage, type CampaignSpec } from '../../shared/pricing.ts';
 import { api } from '../api.ts';
 import { AreaMap, AreaSelect } from '../AreaMap.tsx';
 import type { Area } from '../areas.ts';
@@ -8,7 +8,7 @@ import { DEFAULT_DESIGN, PALETTE } from '../design.ts';
 import { Offer, Stamp } from '../Promo.tsx';
 import { snapshot, type Design } from '../scene.ts';
 import { Stage } from '../Stage.tsx';
-import { again, Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp } from '../ui.tsx';
+import { again, Chips, dayAfter, niceDate, readPicture, shortState, startFresh, stored, useAction, useApp, useFreeCover } from '../ui.tsx';
 import { Express, Tip } from './Studio.tsx';
 
 type Start = keyof typeof RUSH_HOURS;
@@ -23,7 +23,8 @@ export function Small() {
   useEffect(() => { if (!again.spec) return; again.spec = again.design = undefined; app.toast('Everything from last time is here. Check the date, then get your invoice.'); }, []);
   const [tip, setTip] = useState(again.spec?.tip ?? 0);
   const spec = useMemo(() => smallPackage({ title: '', tip, kind, election, date, start, meeting, area: area?.area ?? '', state: area?.state ?? '', lat: area?.lat ?? null, lng: area?.lng ?? null } as CampaignSpec, settings), [kind, election, date, start, meeting, area, tip, settings]);
-  const price = quoteCampaign(spec, settings, Date.now()).total, soon = isExpress(spec, settings, Date.now());
+  const free = useFreeCover();
+  const price = (free ? earlyQuote : quoteCampaign)(spec, settings, Date.now()).total, soon = isExpress(spec, settings, Date.now());
   const look = (p: Partial<Design>) => setDesign((d) => { const n = { ...d, ...p }; stored.set('gibisbig-design', { ...n, art: {} }); return n; });
   if (!small.on) return <main className="page"><h1>Small business package</h1><p className="empty">This package is not on sale right now. <a href="#studio" onClick={startFresh}>Build your own campaign</a>.</p></main>;
   const order = () => {

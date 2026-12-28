@@ -1,7 +1,7 @@
-import { DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
+import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, SKILLS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
-import { checkCampaign, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
+import { checkCampaign, earlyQuote, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
 import { hashPin, newId, randomToken, sameText, seal, sha256, unseal } from './crypto.ts';
 import type { Db, Row } from './db.ts';
 import type { Pusher } from './push.ts';
@@ -360,6 +360,43 @@ const MAX_PHOTOS = 12;
 const MAX_TOTAL = 1_000_000_000, TOO_BIG = 'That order is too large to book here. Contact us and we will plan it with you.';
 const words = (v: unknown) => { const t = str(v, 2000); need(t, 'Write your message first.'); return t; };
 
+/** Everyone in the running, in order. People the team has already vetted keep their place, then it is first come, first served. */
+const CREW_LINE = `select user_id, row_number() over (order by case when status='applied' then 1 else 0 end, created_at, user_id) n from crew where status<>'declined'`;
+const EARLY_LINE = 'select user_id, row_number() over (order by created_at, user_id) n from early';
+/** The only people the public ever sees. */
+const ON_SHOW = `crew k join users u on u.id=k.user_id where k.status in ('vetted','trained') and k.show=1 and k.photo is not null and k.photo_ok=1 and u.blocked=0`;
+const CREW_PAGE = 12;
+const place = (n: number | null, places: number) => (n == null ? null : n <= places ? 'in' : 'waiting');
+const firstName = (name: string) => name.trim().split(/\s+/)[0].slice(0, 20);
+const shorten = (state: string) => (state.startsWith('Abuja') ? 'FCT Abuja' : state);
+/** Keeps the choices we know, in our order, stored so that one of them can be searched for. */
+const picked = (v: unknown, from: object) => { const l = Array.isArray(v) ? Object.keys(from).filter((k) => v.includes(k)) : []; return l.length ? `,${l.join(',')},` : ''; };
+
+/** The counters on the public pages. All of them are real. */
+async function drive(c: Call, { recruit, early }: Settings) {
+  const [n] = await c.db.all(`select (select count(*) from crew where status<>'declined') crew, (select count(*) from ${ON_SHOW}) shown, (select count(*) from early) early`);
+  const open = n.shown >= Math.max(1, recruit.showFrom);
+  return { crewLeft: Math.max(0, recruit.places - n.crew), earlyLeft: Math.max(0, early.places - n.early), open, shown: open ? n.shown : 0 };
+}
+async function earlyPlace(c: Call, id: string, { early }: Settings) {
+  const [e] = await c.db.all(`select e.business,e.state,e.plan,r.n from early e join (${EARLY_LINE}) r on r.user_id=e.user_id where e.user_id=?`, [id]);
+  return e ? { ...e, place: place(e.n, early.places) } as Row : null;
+}
+/** Whether this person's next campaign is an early business's first one, while the offer is on. */
+async function freeCover(c: Call, id: string, set: Settings): Promise<boolean> {
+  if (!set.early.offer || !set.cover.on || (await earlyPlace(c, id, set))?.place !== 'in') return false;
+  return !(await c.db.all(`select 1 from orders where owner_id=? and type='campaign' and status<>'cancelled' limit 1`, [id])).length;
+}
+/** Tells people on the waiting list when a place has come up for them. */
+async function offerPlaces(c: Call) {
+  const { recruit } = await getSettings(c.db, c.today);
+  const next = (await c.db.all(`select k.user_id id from crew k join (${CREW_LINE}) r on r.user_id=k.user_id where k.told=0 and k.status='applied' and r.n<=? order by r.n limit 500`, [recruit.places])).map((r) => r.id);
+  if (!next.length) return;
+  const these = next.map(() => '?').join(',');
+  await c.db.run(`update crew set told=1 where user_id in (${these})`, next);
+  await nudge(c, `u.id in (${these})`, next, { title: 'You have a place in the crew', body: 'A place opened up and it is yours. Tap to see what comes next.', url: '/#join' });
+}
+
 const ops: Record<string, Handler> = {
   async boot(c) {
     const [settings, user] = await Promise.all([getSettings(c.db, c.today), c.user ? me(c, c.user.id) : null]);
@@ -460,7 +497,7 @@ const ops: Record<string, Handler> = {
     const s: CampaignSpec = sent.pack === 'small' ? smallPackage(sent, set) : { ...sent, pack: undefined, paint: !!sent.paint };
     const problem = checkCampaign(s, c.today, set);
     need(!problem, problem ?? '');
-    const q = withTerms(quoteCampaign(s, set, Date.parse(c.now)), s.pack ? { ...set, serviceFeePercent: 0 } : set);
+    const q = withTerms((await freeCover(c, u.id, set) ? earlyQuote : quoteCampaign)(s, set, Date.parse(c.now)), s.pack ? { ...set, serviceFeePercent: 0 } : set);
     need(q.total <= MAX_TOTAL, TOO_BIG);
     await throttle(c, `order:${u.id}`, 40, 1440);
     const thumb = isImage(c.body.thumb, 400_000) ? c.body.thumb : null;
@@ -655,7 +692,7 @@ const ops: Record<string, Handler> = {
     const u = user(c);
     const [s] = await c.db.all('select s.id,s.order_id,s.role,s.pay,s.worker_id,o.owner_id,o.date,o.start,o.hours,o.quote,o.title from slots s join orders o on o.id=s.order_id where s.id=?', [str(c.body.slot, 40)]);
     need(s && (s.owner_id === u.id || u.is_admin), 'We could not find that worker.', 404);
-    const cover = JSON.parse(s.quote).cover ?? 0;
+    const quote = JSON.parse(s.quote), cover = quote.cover || quote.gift || 0;
     need(cover > 0, 'This campaign was booked without no-show cover.');
     if (!c.ctx.demo) {
       const starts = Date.parse(`${s.date}T${s.start}:00+01:00`), now = Date.parse(c.now);
@@ -734,7 +771,7 @@ const ops: Record<string, Handler> = {
     const [all] = await c.db.all('select count(*) n, avg(stars*1.0) average from reviews');
     const rows = await c.db.all(`select r.stars,r.words,o.title,o.area,o.date,(select id from photos where order_id=o.id order by created_at,id limit 1) photo
       from reviews r join orders o on o.id=r.order_id where r.shown=1 and r.share=1 order by r.created_at desc limit 6`);
-    return { count: all.n, average: all.n ? Math.round(Number(all.average) * 10) / 10 : 0, rows };
+    return { count: all.n, average: all.n ? Math.round(Number(all.average) * 10) / 10 : 0, rows, drive: await drive(c, await getSettings(c.db, c.today)) };
   },
 
   async adminShowReview(c) {
@@ -744,6 +781,138 @@ const ops: Record<string, Handler> = {
     need(n === 1, 'The customer has not agreed to show this one.', 409);
     await c.db.batch([audit(a.id, show ? 'show-review' : 'hide-review', id, c.now)]);
     return {};
+  },
+
+  // ---- The founding crew and the first businesses ----
+  async drive(c) { return drive(c, await getSettings(c.db, c.today)); },
+
+  async myCrew(c) {
+    const u = user(c), { recruit } = await getSettings(c.db, c.today);
+    const [r] = await c.db.all(`select k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo,k.photo_ok,r.n from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
+    return { mine: r ? { ...r, place: place(r.n, recruit.places) } : null };
+  },
+
+  /** Applies, or changes an application. A change keeps the person's place and stage. */
+  async joinCrew(c) {
+    const u = user(c), b = c.body, { recruit } = await getSettings(c.db, c.today);
+    const [old] = await c.db.all('select status,photo from crew where user_id=?', [u.id]);
+    need(old || recruit.on, 'We are not taking applications right now. Please check back soon.');
+    need(old?.status !== 'declined', 'We could not offer you a place this time. Contact us if you think that is a mistake.', 409);
+    const state = str(b.state, 60), area = str(b.area, 60), skills = picked(b.skills, SKILLS), days = picked(b.days, DAYS), show = b.show === true;
+    need(state && area, 'Choose your state and area.');
+    need(skills, 'Pick at least one thing you like doing.');
+    need(days, 'Pick at least one day you are free.');
+    need(b.photo == null || isImage(b.photo, 60_000), 'That photo is too large. Try another one.');
+    const photo: string | null = show ? b.photo ?? null : null;
+    need(!show || photo, 'Add a photo, or untick the box about showing you to customers.');
+    await throttle(c, `crew:${u.id}`, 20, 1440);
+    // The team looks at every new photo before anyone else sees it. Taking back the permission deletes the photo.
+    await c.db.run(`insert into crew(user_id,state,area,skills,days,about,status,show,photo,photo_at,created_at) values(?,?,?,?,?,?,'applied',?,?,?,?)
+      on conflict(user_id) do update set state=excluded.state,area=excluded.area,skills=excluded.skills,days=excluded.days,about=excluded.about,show=excluded.show,
+        photo_ok=case when crew.photo=excluded.photo then crew.photo_ok else 0 end, photo_at=case when crew.photo=excluded.photo then crew.photo_at else excluded.photo_at end, photo=excluded.photo
+        where crew.status<>'declined'`, [u.id, state, area, skills, days, str(b.about, 200), show ? 1 : 0, photo, photo ? c.now : null, c.now]);
+    // Whoever gets a place straight away sees it on the page, so only the waiting list is told later.
+    if (!old) await c.db.run(`update crew set told=1 where user_id=? and user_id in (select user_id from (${CREW_LINE}) r where n<=?)`, [u.id, recruit.places]);
+    return ops.myCrew(c);
+  },
+
+  /** Withdraws, and deletes everything the application held. Someone who was turned down stays on record without their photo. */
+  async leaveCrew(c) {
+    const u = user(c);
+    await c.db.batch([[`delete from crew where user_id=? and status<>'declined'`, [u.id]], ['update crew set show=0,photo=null,photo_at=null,photo_ok=0 where user_id=?', [u.id]]]);
+    await offerPlaces(c);
+    return {};
+  },
+
+  /** The public list: vetted people who agreed to it, with a photo the team has seen. Never a phone number, a full name or an id. */
+  async crew(c) {
+    const set = await getSettings(c.db, c.today), [{ n }] = await c.db.all(`select count(*) n from ${ON_SHOW}`);
+    const first = c.user && n > 0 && n < set.recruit.showFrom ? !!c.user.is_admin || (await earlyPlace(c, c.user.id, set))?.place === 'in' : false;
+    if (n < Math.max(1, set.recruit.showFrom) && !first) return { open: false, first: false, rows: [], more: false, count: 0, states: [] };
+    const state = str(c.body.state, 60), skill = str(c.body.skill, 20), page = Number.isInteger(c.body.page) && c.body.page > 0 ? Math.min(c.body.page, 1000) : 0;
+    const rows = await c.db.all(`select u.name,k.state,k.area,k.skills,k.status,k.photo from ${ON_SHOW} and (?='' or k.state=?) and (?='' or k.skills like ?)
+      order by case k.status when 'trained' then 0 else 1 end, k.moved_at, k.user_id limit ? offset ?`, [state, state, skill, `%,${Object.hasOwn(SKILLS, skill) ? skill : ''},%`, CREW_PAGE + 1, page * CREW_PAGE]);
+    const states = await c.db.all(`select k.state, count(*) n from ${ON_SHOW} group by k.state order by k.state`);
+    return { open: true, first, count: n, states, more: rows.length > CREW_PAGE, rows: rows.slice(0, CREW_PAGE).map(({ name, status, ...r }) => ({ ...r, name: firstName(name), trained: status === 'trained' })) };
+  },
+
+  async myEarly(c) {
+    const u = user(c), set = await getSettings(c.db, c.today);
+    return { mine: await earlyPlace(c, u.id, set), free: await freeCover(c, u.id, set) };
+  },
+
+  async joinEarly(c) {
+    const u = user(c), set = await getSettings(c.db, c.today), business = str(c.body.business, 80), state = str(c.body.state, 60), plan = str(c.body.plan, 300);
+    const [old] = await c.db.all('select 1 from early where user_id=?', [u.id]);
+    need(old || set.early.on, 'This list is closed right now. You can still book a campaign.');
+    need(business.length >= 2, 'Enter the name of your business.');
+    need(state, 'Choose your state.');
+    await throttle(c, `early:${u.id}`, 10, 1440);
+    await c.db.run(`insert into early(user_id,business,state,plan,created_at) values(?,?,?,?,?) on conflict(user_id) do update set business=excluded.business,state=excluded.state,plan=excluded.plan`, [u.id, business, state, plan, c.now]);
+    if (!old) await tellTeam(c, { title: `New early business: ${business}`, body: `${shorten(state)}. ${plan || 'They did not say what they need yet.'}`.slice(0, 200), url: '/team', open: 'See the list', key: `early/${u.id}/${c.now}` });
+    return ops.myEarly(c);
+  },
+
+  async leaveEarly(c) { await c.db.run('delete from early where user_id=?', [user(c).id]); return {}; },
+
+  async adminCrew(c) {
+    admin(c); const { recruit } = await getSettings(c.db, c.today), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
+    const only: Record<string, [string, unknown[]]> = { applied: [`and k.status='applied' and r.n<=?`, [N]], waiting: [`and k.status='applied' and r.n>?`, [N]], vetted: [`and k.status='vetted'`, []], trained: [`and k.status='trained'`, []], declined: [`and k.status='declined'`, []], photo: ['and k.show=1 and k.photo_ok=0', []] };
+    const [where, args] = Object.hasOwn(only, stage) ? only[stage] : ['', []];
+    const from = `from crew k join users u on u.id=k.user_id left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id`;
+    const rows = await c.db.all(`select k.user_id id,u.name,u.phone,u.blocked,k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo_ok,k.created_at,r.n,v.status verified ${from}
+      where (?='' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or lower(k.state) like ? escape '\\' or lower(k.area) like ? escape '\\') ${where} order by k.created_at, k.user_id limit ? offset ?`,
+      [q, like(q), phoneLike(q), like(q), like(q), ...args, PAGE + 1, pageOf(c)]);
+    const [counts] = await c.db.all(`select coalesce(sum(case when k.status='applied' and r.n<=? then 1 else 0 end),0) applied, coalesce(sum(case when k.status='applied' and r.n>? then 1 else 0 end),0) waiting,
+      coalesce(sum(case when k.status='vetted' then 1 else 0 end),0) vetted, coalesce(sum(case when k.status='trained' then 1 else 0 end),0) trained, coalesce(sum(case when k.show=1 and k.photo_ok=0 then 1 else 0 end),0) photos,
+      (select count(*) from ${ON_SHOW}) shown from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id`, [N, N]);
+    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N) })), more: rows.length > PAGE, counts };
+  },
+
+  async adminCrewPhoto(c) {
+    admin(c); const [k] = await c.db.all('select photo,photo_at from crew where user_id=?', [str(c.body.user, 40)]);
+    need(k?.photo, 'There is no photo any more.', 404);
+    return k;
+  },
+
+  /** `at` is the photo the team member was looking at, so one swapped in the meantime is not let through. */
+  async adminCheckPhoto(c) {
+    const a = admin(c), id = str(c.body.user, 40), ok = c.body.ok === true;
+    const n = await c.db.run('update crew set photo_ok=? where user_id=? and photo is not null and photo_at=?', [ok ? 1 : 2, id, str(c.body.at, 40)]);
+    need(n === 1, 'This person has changed their photo. Close this and look again.', 409);
+    await c.db.batch([audit(a.id, ok ? 'crew-photo' : 'crew-no-photo', id, c.now)]);
+    if (!ok) await nudge(c, 'u.id=?', [id], { title: 'Please choose another photo', body: 'We cannot show the photo on your crew application. Add a clear one of your face.', url: '/#join' });
+    return {};
+  },
+
+  async adminMoveCrew(c) {
+    const a = admin(c), id = str(c.body.user, 40), to = str(c.body.to, 10), note = str(c.body.note, 200), { recruit } = await getSettings(c.db, c.today);
+    const [k] = await c.db.all(`select k.status,r.n,v.status verified from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id where k.user_id=?`, [id]);
+    need(k, 'This person has withdrawn.', 404);
+    const from: Record<string, string[]> = { applied: ['vetted', 'declined'], vetted: ['applied', 'trained'], trained: ['vetted'], declined: ['applied', 'vetted', 'trained'] };
+    need(Object.hasOwn(from, to) && from[to].includes(k.status), 'That step does not follow from where they are now. Refresh to see.', 409);
+    if (to === 'vetted' && k.status === 'applied') {
+      need(k.verified === 'approved', 'Approve their ID and face first, under To do. If they have not sent it, ask them to.', 409);
+      need(k.n <= recruit.places, 'They are on the waiting list. A place has to open first.', 409);
+    }
+    // Someone let back in joins the end of the line, so nobody who already has a place loses it.
+    const again = k.status === 'declined';
+    const n = await c.db.run(`update crew set status=?, note=?, moved_at=?${again ? ', created_at=?, told=0' : ''} where user_id=? and status=?`, [to, to === 'declined' ? note || null : null, c.now, ...(again ? [c.now] : []), id, k.status]);
+    need(n === 1, 'Someone on the team just changed this. Refresh to see.', 409);
+    await c.db.batch([audit(a.id, `crew-${to}`, id, c.now)]);
+    if (to === 'vetted' && k.status === 'applied') await nudge(c, 'u.id=?', [id], { title: 'You are vetted', body: 'Welcome to the crew. Training is next. Tap to see the details.', url: '/#join' });
+    if (to === 'trained') await nudge(c, 'u.id=?', [id], { title: 'You finished training', body: 'You are ready for campaigns. Turn on job alerts so you hear about work near you.', url: '/#jobs' });
+    if (to === 'declined') await nudge(c, 'u.id=?', [id], { title: 'About your crew application', body: 'There is news on your application. Tap to read it.', url: '/#join' });
+    await offerPlaces(c);
+    return {};
+  },
+
+  async adminEarly(c) {
+    admin(c); const q = str(c.body.q, 60), { early } = await getSettings(c.db, c.today);
+    const rows = await c.db.all(`select r.n,e.business,e.state,e.plan,e.created_at,u.name,u.phone,(select count(*) from orders where owner_id=e.user_id and type='campaign' and status in ('funded','completed')) booked
+      from early e join users u on u.id=e.user_id join (${EARLY_LINE}) r on r.user_id=e.user_id
+      where (?='' or lower(e.business) like ? escape '\\' or lower(u.name) like ? escape '\\' or u.phone like ? escape '\\' or lower(e.state) like ? escape '\\') order by r.n limit ? offset ?`, [q, like(q), like(q), phoneLike(q), like(q), PAGE + 1, pageOf(c)]);
+    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, early.places) })), more: rows.length > PAGE };
   },
 
   // ---- Workers ----
@@ -1164,7 +1333,7 @@ const ops: Record<string, Handler> = {
           const max = ['printCostPercent', 'extrasCostPercent', 'referralPercent', 'sharePercent', 'percent'].includes(k) ? 100 : 10_000_000;
           need(Number.isInteger(v) && v >= 0 && v <= max, max === 100 ? 'Percentages go from 0 to 100.' : 'Prices must be whole numbers.');
         } else if (typeof base[k] === 'boolean') need(typeof v === 'boolean', 'Those settings are not valid.');
-        const next = typeof base[k] === 'string' ? str(v, ['notice', 'signups.message'].includes(at) ? 240 : 160) : v;
+        const next = typeof base[k] === 'string' ? str(v, at === 'recruit.training' ? 800 : ['notice', 'signups.message'].includes(at) ? 240 : 160) : v;
         if (next !== base[k]) { base[k] = next; changed.push(at); }
         if (PLACEHOLDERS.includes(at) && next !== '' && !out.confirmed.includes(at)) out.confirmed.push(at);
       }
@@ -1191,6 +1360,12 @@ const ops: Record<string, Handler> = {
     need(!out.cover.on || !out.small.on || out.cover.fee < out.small.price, 'The no-show cover must cost less than the small business package, because the package includes it.');
     need(out.signups.limit >= 1 && out.signups.hours >= 1 && out.signups.hours <= 168, 'Let at least 1 person join, over 1 to 168 hours. To stop everyone, tick the pause box.');
     need(out.signups.message, 'Write the message people see when sign-ups are full.');
+    need(out.recruit.places >= 1 && out.recruit.places <= 5000 && out.recruit.showFrom >= 1, 'Give the crew 1 to 5,000 places, and open the list from 1 person or more.');
+    need(out.early.places >= 1 && out.early.places <= 5000, 'Give the business list 1 to 5,000 places.');
+    // Nobody who was told they have a place may lose it.
+    const [held] = changed.some((k) => k.endsWith('.places')) ? await c.db.all(`select (select count(*) from crew where status<>'declined') crew, (select count(*) from early) early`) : [];
+    need(!held || out.recruit.places >= Math.min(held.crew, now.recruit.places), `${Math.min(held?.crew ?? 0, now.recruit.places)} people already have a place in the crew, so it cannot go lower than that.`);
+    need(!held || out.early.places >= Math.min(held.early, now.early.places), `${Math.min(held?.early ?? 0, now.early.places)} businesses are already on the list, so it cannot go lower than that.`);
     need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
     need(Object.values(out.elections).every((d: any) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d))), 'Choose both polling days.');
     need(Object.values(out.ids).some(Boolean), 'Accept at least one kind of ID.');
@@ -1200,6 +1375,7 @@ const ops: Record<string, Handler> = {
       [`insert into settings(key,value) values('settings',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify(out)]],
       ...(changed.length ? [audit(a.id, 'settings', changed.join(', ').slice(0, 400), c.now)] : []),
     ]);
+    if (changed.includes('recruit.places')) await offerPlaces(c);
     return { settings: out };
   },
 
@@ -1314,6 +1490,8 @@ const ops: Record<string, Handler> = {
     const sheets: Record<string, string> = {
       orders: `select 'GB-'||o.number invoice,o.type,o.title,u.name customer,u.phone,o.total,o.status,o.state,o.area,o.date,o.pay_method paid_by,o.pay_usdc usdc,o.pay_from paid_from,o.pay_ref transaction_id,o.created_at,o.funded_at,o.completed_at,o.refund_due,o.refunded_at from orders o join users u on u.id=o.owner_id order by o.number desc limit 5000`,
       payouts: `select 'GB-'||o.number invoice,o.title,s.role,u.name worker,u.phone,s.pay+s.extra+s.tip amount,u.bank_name bank,u.account_number,u.account_name,coalesce(v.status,'not sent') id_check from slots s join orders o on o.id=s.order_id join users u on u.id=s.worker_id left join verifications v on v.user_id=u.id where s.status='approved' order by o.number limit 5000`,
+      crew: `select r.n line,u.name,u.phone,k.state,k.area,k.status stage,trim(k.skills,',') skills,trim(k.days,',') free_days,k.about,coalesce(v.status,'none') id_check,case when k.show=1 then 'yes' else 'no' end agreed_to_be_shown,k.created_at applied from crew k join users u on u.id=k.user_id left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=u.id order by k.created_at limit 5000`,
+      early: `select r.n line,e.business,u.name,u.phone,e.state,e.plan,e.created_at joined from early e join users u on u.id=e.user_id join (${EARLY_LINE}) r on r.user_id=e.user_id order by r.n limit 5000`,
       people: `select u.name,u.phone,u.created_at joined,coalesce(v.status,'none') id_check,(select count(*) from orders where owner_id=u.id) orders,(select count(*) from slots where worker_id=u.id and status in ('approved','paid')) jobs_worked,(select count(*) from slots where worker_id=u.id and status='no_show') jobs_missed from users u left join verifications v on v.user_id=u.id order by u.created_at desc limit 5000`,
     };
     const what = str(c.body.what, 20);

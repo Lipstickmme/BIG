@@ -98,6 +98,10 @@ export interface Settings {
    * `paused` stops new accounts at once. People who already have an account are never affected. README says how the limit was worked out.
    */
   signups: { on: boolean; limit: number; hours: number; paused: boolean; message: string };
+  /** The founding crew. `places` people get in and the rest wait. The public list opens once `showFrom` vetted people are on it. */
+  recruit: { on: boolean; places: number; showFrom: number; training: string };
+  /** The first businesses. `offer` takes the no-show cover off each one's first campaign, at GIBISBIG's cost. */
+  early: { on: boolean; places: number; offer: boolean };
   /** Shown at the top of every page when it is not empty. */
   notice: string;
   /** Which starting figures (see PLACEHOLDERS) the team has since saved. */
@@ -180,6 +184,8 @@ export const DEFAULT_SETTINGS: Settings = {
   packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
   signups: { on: true, limit: 40, hours: 6, paused: false, message: 'We are overwhelmed! So many people are joining GIBISBIG right now. Please try again in a few hours.' },
+  recruit: { on: true, places: 500, showFrom: 12, training: '' },
+  early: { on: true, places: 50, offer: true },
   notice: '',
   confirmed: [],
 };
@@ -194,6 +200,7 @@ export const PLACEHOLDERS = [
   'rates.hold', 'rates.wear', 'rates.talk', 'rates.dance', 'rates.mascot', 'creator.pay',
   'serviceFeePercent', 'printCostPercent', 'delivery.lagos', 'delivery.other', 'delivery.person', 'delivery.parcel',
   'small.printCost', 'pass.price', 'pass.days', 'pass.sharePercent', 'cover.fee', 'express.percent',
+  'recruit.training',
   'bank.bankName', 'bank.accountName', 'bank.accountNumber',
   'company.address', 'company.phone', 'company.email',
 ];
@@ -247,6 +254,14 @@ export const SOLD_LABEL: Record<Sold, string> = {
   vest: 'Reflective vests', lanyard: 'Lanyards', feather: 'Feather flags', tent: 'Canopy tents', tablecloth: 'Table cloths', cards: 'Business cards', pens: 'Pens', notebooks: 'Notebooks', calendar: 'Desk calendars', paperbags: 'Paper bags', keyrings: 'Key rings', cups: 'Paper cups',
   food: 'Food packs', charity: 'Charity food packs', dj: 'Mobile DJs', sax: 'Saxophonists', violin: 'Violinists', band: 'Marching bands', bouncer: 'Bouncers', car: 'Branded cars', supercar: 'Branded supercars', truck: 'Branded trucks', bus: 'Branded buses', paint: 'Face and arm paint', cake: 'Cakes', balloons: 'Balloon decorations', creator: 'Content creators',
 };
+
+/** What people can say they like doing when they apply to the crew. */
+export const SKILLS = { hold: 'Hold banners and flags', wear: 'Wear the shirt', talk: 'Talk to customers', dance: 'Dance', mascot: 'Wear the mascot', create: 'Make TikTok videos' } as const;
+export type Skill = keyof typeof SKILLS;
+export const DAYS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const;
+export type Day = keyof typeof DAYS;
+/** Lists are stored as `,dance,talk,` so that one item can be searched for. */
+export const listOf = (stored: string) => stored.split(',').filter(Boolean);
 
 export const WHATSAPP_LINK = /^https:\/\/wa\.me\/message\/[A-Z0-9]{8,24}$/;
 /** Saved settings on top of the starting ones, so a setting added later is never missing. */
