@@ -12,18 +12,26 @@ export const Pin = ({ id, label, value, onChange, fresh }: { id: string; label: 
 export function SignIn({ onClose, onDone, team: desk }: { onClose: () => void; onDone: (u: User) => void; team?: boolean }) {
   const [act, busy] = useAction(); const { company } = useApp().settings;
   const [phone, setPhone] = useState(''), [pin, setPin] = useState(''), [again, setAgain] = useState(''), [name, setName] = useState('');
-  const [adult, setAdult] = useState(false), [fresh, setFresh] = useState(false), [key, setKey] = useState(''), [team, setTeam] = useState(false), [lost, setLost] = useState(false);
+  const [adult, setAdult] = useState(false), [fresh, setFresh] = useState(false), [key, setKey] = useState(''), [team, setTeam] = useState(false), [lost, setLost] = useState(false), [full, setFull] = useState('');
   const submit = () => act(async () => {
     if (!fresh) {
       const r = await api('signIn', { phone, pin });
-      if (r.newAccount) setFresh(true); else onDone(r.user);
+      if (r.full) setFull(r.full); else if (r.newAccount) setFresh(true); else onDone(r.user);
       return;
     }
     if (pin !== again) throw new Error('The two codes are not the same.');
     let ref = ''; try { ref = localStorage.getItem('gibisbig-ref') ?? ''; } catch { /* storage is optional */ }
-    try { onDone((await api('signUp', { phone, pin, name, adult, ref, adminKey: key })).user); }
+    try { const r = await api('signUp', { phone, pin, name, adult, ref, adminKey: key }); if (r.full) setFull(r.full); else onDone(r.user); }
     catch (e) { if ((e as Error).message.includes('team')) setTeam(true); throw e; }
   });
+  if (full) return (
+    <Dialog title="Please come back soon" onClose={onClose}>
+      <p role="status">{full}</p>
+      <p>Already have an account? You can still sign in.</p>
+      <WhatsApp className="btn wide" />
+      <button type="button" className="text" onClick={() => { setFull(''); setFresh(false); }}>Back to sign in</button>
+    </Dialog>
+  );
   return (
     <Dialog title={lost ? 'Choose a new code' : fresh ? 'Create your account' : desk ? 'Team login' : 'Sign up or sign in'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>

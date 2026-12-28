@@ -9,7 +9,7 @@ export interface Db {
 }
 
 /** Change this whenever SCHEMA changes, so servers know to apply it. New columns also go in CHANGES in postgres.ts, for databases that already exist. */
-export const SCHEMA_VERSION = '7';
+export const SCHEMA_VERSION = '8';
 export const SCHEMA = `
 create table if not exists users(
   id text primary key, phone text not null unique, name text not null, pin_hash text not null, pin_salt text not null,
@@ -18,6 +18,7 @@ create table if not exists users(
   alert_area text, alert_lat double precision, alert_lng double precision, alert_km integer, created_at text not null,
   -- Optional, for the few emails that matter. Accounts are the phone number.
   email text);
+create index if not exists users_created on users(created_at);
 create table if not exists sessions(
   token_hash text primary key, user_id text not null references users(id), expires_at text not null);
 create table if not exists throttle(key text primary key, count integer not null, reset_at text not null);

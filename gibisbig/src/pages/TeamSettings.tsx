@@ -18,6 +18,7 @@ const LABEL: Record<string, string> = {
   'bank.bankName': 'Bank', 'bank.accountName': 'Account name', 'bank.accountNumber': 'Account number', 'solana.address': 'Solana wallet address', 'solana.nairaPerUsdc': 'Naira for 1 USDC',
   'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.whatsapp': 'WhatsApp link', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
+  'signups.on': 'Limit new sign-ups', 'signups.limit': 'Most new people', 'signups.hours': 'In how many hours', 'signups.paused': 'Pause all new sign-ups now', 'signups.message': 'What people see when sign-ups are full or paused',
   'small.on': 'Sell this package', 'small.price': 'Price, all in', 'small.hours': 'Hours held', 'small.printCost': 'What the banner costs you to make', 'small.lagosOnly': 'Lagos only', 'pass.on': 'Sell this pass', 'pass.price': 'Price', 'pass.days': 'Days before a refund', 'pass.sharePercent': 'Most places passes can take, %',
   'promo.on': 'Show the stamp and raise the price', 'promo.text': 'Words on the stamp', 'promo.date': 'Day the price goes up', 'promo.price': 'New price from that day',
   'express.on': 'Charge for late bookings', 'express.percent': 'Express fee, % of the order', 'express.hours': 'When it starts within this many hours',
@@ -62,6 +63,7 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
   { title: 'Pay with USDC on Solana', keys: ['solana'], secret: true, text: <>For customers outside Nigeria. They are shown USDC first once both boxes are filled, and anyone can switch on the invoice. With no bank account saved, it is the only way to pay. Clear the address to switch it off. Update the rate often, because it sets how much USDC they send. Each invoice keeps its amount for 24 hours, so a new rate only changes the ones opened after that. Only paste the public address here, never your secret phrase. Under Central Bank rules in force since November 2026, dollar stablecoins may not be used to price or settle naira bills in Nigeria unless the law allows it, so get legal advice before you switch this on.</> },
   { title: 'Invoice letterhead and contact', keys: ['company'] },
   { title: 'Open or closed', keys: ['open', 'notice'] },
+  { title: 'Sign-up limit', keys: ['signups'], text: (s) => `Keeps the site from being overwhelmed. Now: up to ${s.signups.limit} new people in any ${s.signups.hours} hours. After that, new people see your message until places open again. Everyone who already has an account can still sign in, book and pay. The starting limit assumes the free Supabase and Vercel plans, so raise it after you upgrade.` },
   { title: 'What is on sale', keys: ['sell'] },
   { title: 'IDs you accept from workers', keys: ['ids'] },
   { title: 'Campaign limits and election days', keys: ['limits', 'elections'], text: 'Political bookings close 24 hours before polling day. Change these only if INEC moves the election.' },
@@ -88,7 +90,7 @@ function Section({ title, keys, text, secret, start, onSaved }: (typeof SECTIONS
     const id = `set-${path}`, name = <span>{LABEL[path]}{wait.includes(path) && <em className="tag">confirm</em>}</span>;
     if (typeof x === 'boolean') return <label className="check" htmlFor={id} key={path}><input id={id} type="checkbox" checked={x} onChange={(e) => put(e.target.checked)} />{name}</label>;
     const number = typeof x === 'number';
-    return <label className={`field${['solana.address', 'notice'].includes(path) ? ' full' : ''}`} htmlFor={id} key={path}>{name}<input id={id} type={path.startsWith('elections.') || path === 'promo.date' ? 'date' : 'text'} inputMode={number ? 'numeric' : undefined} autoComplete="off" maxLength={path === 'notice' ? 240 : path === 'promo.text' ? 24 : 160} value={x} onChange={(e) => put(number ? Number(e.target.value.replace(/\D/g, '')) : e.target.value)} /></label>;
+    return <label className={`field${['solana.address', 'notice', 'signups.message'].includes(path) ? ' full' : ''}`} htmlFor={id} key={path}>{name}<input id={id} type={path.startsWith('elections.') || path === 'promo.date' ? 'date' : 'text'} inputMode={number ? 'numeric' : undefined} autoComplete="off" maxLength={['notice', 'signups.message'].includes(path) ? 240 : path === 'promo.text' ? 24 : 160} value={x} onChange={(e) => put(number ? Number(e.target.value.replace(/\D/g, '')) : e.target.value)} /></label>;
   };
   return (
     <form onSubmit={(e) => { e.preventDefault(); void act(async () => {

@@ -37,6 +37,8 @@ export function Team() {
         {fixes.length > 0 && <section className="note"><h3>Before you open</h3><ul>{fixes.map((f) => <li key={f}>{f}</li>)}</ul><button className="btn small" onClick={() => setTab('settings')}>Open settings</button></section>}
         <div className="nums"><div><strong>{naira(d.totals.held)}</strong>in live orders</div><div><strong>{d.totals.live}</strong>live {d.totals.live === 1 ? 'order' : 'orders'}</div><div><strong>{naira(d.payouts.reduce((a: number, p: any) => a + p.pay, 0))}</strong>owed to workers</div></div>
 
+        <SignUps open={() => setTab('settings')} />
+
         <h2>Payments and orders</h2>
         {!d.orders.length && <p className="empty">No open orders.</p>}
         <ul className="rows">{d.orders.map((o: any) => (
@@ -85,6 +87,29 @@ export function Team() {
       </Dialog>}
     </main>
   );
+}
+
+/** More waiting ID photos than this could fill the free database. README has the sum. */
+const MAX_IDS = 450;
+/** Live numbers for new sign-ups, so the team sees a rush coming. */
+function SignUps({ open }: { open: () => void }) {
+  const [s, setS] = useState<any>(null), [failed, setFailed] = useState('');
+  useEffect(() => {
+    const look = () => { if (document.visibilityState === 'visible') api('adminSignups').then((r) => { setS(r); setFailed(''); }, (e) => setFailed(e.message)); };
+    look(); const t = setInterval(look, 30_000); document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', look); };
+  }, []);
+  if (!s) return <><h2>New sign-ups</h2><p className="empty">{failed || 'Counting…'}</p></>;
+  const { on, limit, hours, paused } = s.signups, left = Math.max(0, limit - s.recent);
+  const time = (x: string) => new Date(x).toLocaleString('en-NG', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const says = paused ? 'Paused by the team. New people see your message.' : !on ? 'No limit is set.' : s.opens ? `Full. New people see your message. The next place opens ${time(s.opens)}.` : left <= limit / 5 ? `Nearly full: ${left} ${left === 1 ? 'place' : 'places'} left.` : `Open: ${left} places left.`;
+  return <>
+    <h2>New sign-ups</h2>
+    <div className="nums"><div><strong>{s.recent}{on && ` of ${limit}`}</strong>in the last {hours === 1 ? 'hour' : `${hours} hours`}</div><div><strong>{s.day}</strong>in the last 24 hours</div><div><strong>{s.total}</strong>{s.total === 1 ? 'account' : 'accounts'} in all</div></div>
+    <p className={paused || (on && left <= limit / 5) ? 'note' : undefined} role="status"><strong>{says}</strong>{s.away && ` People were turned away ${s.away.count} ${s.away.count === 1 ? 'time' : 'times'} since ${time(s.away.since)}.`}{failed && ` Could not refresh: ${failed}`}</p>
+    {s.ids >= MAX_IDS / 2 && <p className="note"><strong>{s.ids} ID checks are waiting.</strong> Each holds a photo until you decide, and about {MAX_IDS} can fill the free database. Please clear them.</p>}
+    <button className="btn small ghost" onClick={open}>Change the limit or message</button>
+  </>;
 }
 
 /** Loads a list page by page and starts again when the search changes. */

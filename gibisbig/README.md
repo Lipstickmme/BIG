@@ -61,6 +61,22 @@ Money: the customer pays the invoice, the team confirms it, and only then do wor
 finished, people who came are owed their pay, empty places become a refund, and the referring partner is owed 40% of the
 profit. The team makes each bank transfer by hand and records it.
 
+Sign-up limit: at most 40 new accounts in any 6 hours, about 160 a day. The next people see a message asking them to come back in a
+few hours. Existing accounts and team numbers are not affected. The Team desk shows the live count, and the number, hours, message
+and a pause box are under Prices and settings, Sign-up limit. How the 40 was worked out, assuming the free plans as of December 2026
+and that newcomers get half of each allowance (measured on a laptop, not under load on the live site):
+
+| What runs out | Allowance | One new person | Room for |
+| --- | --- | --- | --- |
+| Supabase database | 500 MB, half kept for campaigns and pictures | about 0.55 MB while an ID and face photo wait to be checked | 450 waiting ID checks, or 225 a day if the team takes two days |
+| Vercel uploads (Fast Origin Transfer) | 10 GB a month | about 0.45 MB | 370 a day |
+| Vercel function calls | 1,000,000 a month | about 100 in their first days, mostly the once a minute check for news (an estimate) | 165 a day, the lowest, so it sets the limit |
+| Vercel processor time | 4 hours a month | about 0.5 seconds | 480 a day |
+
+About 0.14 MB of each worker, the face photo, is kept for good, so the free database is half full at about 1,700 verified workers.
+Paid plans lift most of this: raise the limit after upgrading. The limit is on new accounts, not on visitors. When the database
+cannot take more visitors, they are told GIBISBIG is very busy (`overloaded` in `server/app.ts`).
+
 Job alerts: a worker chooses an area and a distance. When the team confirms a campaign's payment, everyone within that
 distance gets an alert in the app, and on their phone if they allowed notifications. iPhones only allow this after
 GIBISBIG is added to the Home Screen.

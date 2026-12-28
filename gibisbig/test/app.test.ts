@@ -945,3 +945,48 @@ test('the newer prints can be ordered at their set price', async () => {
   const { quote } = await a.ok('order', { id });
   assert.equal(quote.print, items.reduce((n, i) => n + DEFAULT_SETTINGS.prices[i.product], 0));
 });
+
+test('new sign-ups stop at the limit, and people with an account can still sign in', async () => {
+  const { person, team } = await world(), code = { pin: '48213' };
+  const full = 'Come back tonight.', joins = (phone: string, who = person()) => who.raw('signUp', { phone, ...code, name: 'New Person', adult: true });
+  assert.equal((await team.raw('adminSaveSettings', { settings: { signups: { limit: 0 } } })).status, 400);
+  assert.equal((await team.raw('adminSaveSettings', { settings: { signups: { message: ' ' } } })).status, 400);
+  // The team account made a moment ago counts too, which leaves three places.
+  await team.ok('adminSaveSettings', { settings: { signups: { limit: 4, hours: 6, message: full } } });
+  const first = person(); await first.join('08030000501');
+  clock = new Date('2027-03-01T12:00:00Z');
+
+  // Six people press the button together for the last two places.
+  const rush = await Promise.all(['511', '512', '513', '514', '515', '516'].map((n) => joins(`08030000${n}`)));
+  assert.equal(rush.filter((r) => r.data.user).length, 2);
+  assert.equal(rush.filter((r) => r.data.full === full).length, 4);
+  let s = await team.ok('adminSignups');
+  assert.deepEqual([s.recent, s.hour, s.day, s.total, s.away.count], [4, 2, 4, 4, 4]);
+  assert.equal(s.opens, '2027-03-01T16:00:00.000Z', 'the oldest one has to be 6 hours old');
+  assert.equal((await first.raw('adminSignups')).status, 403);
+
+  // They hear it before filling in the form. Old accounts and the team are not affected.
+  assert.deepEqual(await person().ok('signIn', { phone: '08030000520', ...code }), { newAccount: true, full });
+  assert.ok((await person().ok('signIn', { phone: '08030000501', ...code })).user);
+  // The setup key signs the team's other phone out, so this one takes over.
+  const desk = person();
+  assert.ok((await desk.ok('signUp', { phone: '08000000001', ...code, name: 'Team', adult: true, adminKey: 'team-key' })).user);
+
+  clock = new Date('2027-03-01T16:00:01Z');
+  assert.ok((await joins('08030000520')).data.user, 'places open again by themselves');
+  assert.equal((await desk.ok('adminSignups')).opens, null);
+
+  await desk.ok('adminSaveSettings', { settings: { signups: { on: false, paused: true } } });
+  assert.equal((await joins('08030000521')).data.full, full);
+  await desk.ok('adminSaveSettings', { settings: { signups: { paused: false } } });
+  assert.ok((await joins('08030000521')).data.user);
+  assert.match((await joins('08030000521')).data.error, /already has an account/);
+});
+
+test('a database that is too busy to answer says so instead of a plain error', async () => {
+  const { ctx } = await world(), ask = (e: Error) => handle(new Request('http://x/api/boot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), { ...ctx, db: { ...ctx.db, all: async () => { throw e; } } });
+  const busy = await ask(Object.assign(new Error('slow'), { code: 'QUERY_TIMEOUT' }));
+  assert.equal(busy.status, 503); assert.match(((await busy.json()) as any).error, /very busy/);
+  assert.equal((await ask(new Error('Max client connections reached'))).status, 503);
+  assert.equal((await ask(new Error('a mistake'))).status, 500);
+});

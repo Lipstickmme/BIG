@@ -93,6 +93,11 @@ export interface Settings {
   packages: Record<PackageId, boolean>;
   /** Whether new campaigns, print orders and workers are being accepted. */
   open: { campaigns: boolean; shop: boolean; workers: boolean };
+  /**
+   * New accounts. Once `limit` people have joined in the last `hours`, the next ones see `message` until places open again.
+   * `paused` stops new accounts at once. People who already have an account are never affected. README says how the limit was worked out.
+   */
+  signups: { on: boolean; limit: number; hours: number; paused: boolean; message: string };
   /** Shown at the top of every page when it is not empty. */
   notice: string;
   /** Which starting figures (see PLACEHOLDERS) the team has since saved. */
@@ -174,6 +179,7 @@ export const DEFAULT_SETTINGS: Settings = {
     polo: true, hoodie: true, tote: true, apron: true, fan: true, umbrella: true, bottle: true, stickers: true, wristbands: true, rollup: true, vest: true, lanyard: true, feather: true, tent: true, tablecloth: true, cards: true, pens: true, notebooks: true, calendar: true, paperbags: true, keyrings: true, cups: true, food: true, charity: true, dj: true, sax: true, violin: true, band: true, bouncer: true, car: true, supercar: true, truck: true, bus: true, paint: true, cake: true, balloons: true, creator: true },
   packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
+  signups: { on: true, limit: 40, hours: 6, paused: false, message: 'We are overwhelmed! So many people are joining GIBISBIG right now. Please try again in a few hours.' },
   notice: '',
   confirmed: [],
 };
