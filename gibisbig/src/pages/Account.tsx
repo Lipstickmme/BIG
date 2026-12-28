@@ -106,14 +106,15 @@ function Verify() {
 function FaceCapture({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { toast } = useApp();
   const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null);
-  const [on, setOn] = useState(false), [blocked, setBlocked] = useState(false);
+  const [on, setOn] = useState(false), [ready, setReady] = useState(false), [blocked, setBlocked] = useState(false);
   const stop = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setOn(false); };
   useEffect(() => stop, []);
+  // The video only exists once `on` is drawn, so the camera is joined to it here.
+  useEffect(() => { const v = video.current; if (on && v) { v.srcObject = stream.current; v.play().catch(() => {}); } }, [on]);
   const start = async () => {
     try {
       stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 720 } });
-      setOn(true); onChange('');
-      requestAnimationFrame(() => { if (video.current) { video.current.srcObject = stream.current; void video.current.play(); } });
+      setReady(false); setOn(true); onChange('');
     } catch { setBlocked(true); toast('We could not open your camera. Allow it, or take the photo with your camera app.', true); }
   };
   const snap = () => {
@@ -124,8 +125,8 @@ function FaceCapture({ value, onChange }: { value: string; onChange: (v: string)
   };
   return (
     <div className="face">
-      <div className="face-ring">{on ? <video ref={video} playsInline muted /> : value ? <img src={value} alt="Your face" /> : <Icon name="user" size={80} />}</div>
-      {on ? <button type="button" className="btn small" onClick={snap}>Take photo</button> : <button type="button" className="btn small dark" onClick={start}>{value ? 'Take it again' : 'Open camera for face photo'}</button>}
+      <div className="face-ring">{on ? <video ref={video} playsInline muted onLoadedData={() => setReady(true)} /> : value ? <img src={value} alt="Your face" /> : <Icon name="user" size={80} />}</div>
+      {on ? <button type="button" className="btn small" disabled={!ready} onClick={snap}>{ready ? 'Take photo' : 'Camera is starting…'}</button> : <button type="button" className="btn small dark" onClick={start}>{value ? 'Take it again' : 'Open camera for face photo'}</button>}
       {on && <small>Look straight at the camera, in good light, no cap or glasses.</small>}
       {blocked && !on && <label className="text">Use my camera app<input type="file" accept="image/png,image/jpeg,image/webp" capture="user" onChange={(e) => { const f = e.target.files?.[0]; if (f) readPicture(f, 800).then(onChange, (x) => toast(x.message, true)); }} /></label>}
     </div>
