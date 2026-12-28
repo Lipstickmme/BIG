@@ -101,7 +101,7 @@ export interface Settings {
    */
   signups: { on: boolean; limit: number; hours: number; paused: boolean; message: string };
   /** The founding crew. `places` people get in and the rest wait. The public list opens once `showFrom` vetted people are on it. */
-  recruit: { on: boolean; places: number; showFrom: number; training: string };
+  recruit: { on: boolean; places: number; reserve: number; showFrom: number; training: string };
   /** The first businesses. `offer` takes the no-show cover off each one's first campaign, at GIBISBIG's cost. */
   early: { on: boolean; places: number; offer: boolean };
   /** Shown at the top of every page when it is not empty. */
@@ -188,7 +188,7 @@ export const DEFAULT_SETTINGS: Settings = {
   packages: { opening: true, launch: true, campus: true, rally: true, birthday: true, moment: true, charity: true },
   open: { campaigns: true, shop: true, workers: true },
   signups: { on: true, limit: 40, hours: 6, paused: false, message: 'We are overwhelmed! So many people are joining GIBISBIG right now. Please try again in a few hours.' },
-  recruit: { on: true, places: 500, showFrom: 12, training: '' },
+  recruit: { on: true, places: 500, reserve: 150, showFrom: 12, training: '' },
   early: { on: true, places: 50, offer: true },
   notice: '',
   confirmed: [],
@@ -290,6 +290,9 @@ export const listOf = (stored: string) => stored.split(',').filter(Boolean);
 
 export const WHATSAPP_LINK = /^https:\/\/wa\.me\/message\/[A-Z0-9]{8,24}$/;
 /** Saved settings on top of the starting ones, so a setting added later is never missing. */
+/** The crew places people can take now. The reserve is known to the team only. */
+export const openPlaces = ({ places, reserve }: Settings['recruit']) => Math.max(0, places - reserve);
+
 export function withDefaults(saved: any): Settings {
   const out: any = structuredClone(DEFAULT_SETTINGS);
   for (const k of Object.keys(out)) if (k in saved) out[k] = typeof out[k] === 'object' && !Array.isArray(out[k]) ? { ...out[k], ...saved[k] } : saved[k];

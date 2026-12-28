@@ -995,7 +995,7 @@ const apply = { state: 'Lagos', area: 'Ikeja', skills: ['dance', 'talk', 'nonsen
 test('the crew: places, waiting list, vetting, and a public list with only people who agreed', async () => {
   const { person, team } = await world(), JPG = 'data:image/jpeg;base64,/9j/4AAQ';
   assert.equal((await team.raw('adminSaveSettings', { settings: { recruit: { places: 0 } } })).status, 400);
-  await team.ok('adminSaveSettings', { settings: { recruit: { places: 2, showFrom: 1, training: 'Saturday\nIkeja' } } });
+  await team.ok('adminSaveSettings', { settings: { recruit: { places: 5, reserve: 3, showFrom: 1, training: 'Saturday\nIkeja' } } });
   const [a, b, d] = [person(), person(), person()], ids: string[] = [];
   for (const [i, p] of [a, b, d].entries()) { clock = new Date(clock.getTime() + 60_000); ids.push((await p.join(`0803000060${i}`)).user.id); }
   assert.equal((await person().raw('joinCrew', apply)).status, 401);
@@ -1007,7 +1007,10 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
   assert.equal((await b.ok('myCrew')).mine.photo, null, 'without permission no photo is kept');
   clock = new Date(clock.getTime() + 60_000);
   assert.equal((await d.ok('joinCrew', apply)).mine.place, 'waiting');
+  assert.equal((await d.ok('myCrew')).mine.ahead, 1);
   assert.equal((await person().ok('drive')).crewLeft, 0);
+  assert.equal((await person().ok('boot')).settings.recruit.reserve, 0, 'the reserve is not public');
+  assert.equal((await team.ok('adminOverview')).settings.recruit.reserve, 3);
 
   const move = (user: string, to: string) => team.raw('adminMoveCrew', { user, to });
   assert.equal((await a.raw('adminMoveCrew', { user: ids[0], to: 'vetted' })).status, 403);
@@ -1032,7 +1035,7 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
   assert.equal((await a.ok('myCrew')).mine.status, 'vetted');
 
   // Turning someone down opens their place for the next in line, and coming back means the end of the line.
-  assert.equal((await team.raw('adminSaveSettings', { settings: { recruit: { places: 1 } } })).status, 400, 'nobody loses a place they were given');
+  assert.equal((await team.raw('adminSaveSettings', { settings: { recruit: { reserve: 4 } } })).status, 400, 'nobody loses a place they were given');
   await team.ok('adminMoveCrew', { user: ids[1], to: 'declined', note: 'Not now' });
   assert.equal((await d.ok('myCrew')).mine.place, 'in');
   assert.equal((await b.raw('joinCrew', apply)).status, 409);
@@ -1070,6 +1073,14 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
   await a.ok('leaveCrew');
   assert.equal((await a.ok('myCrew')).mine, null);
   assert.equal((await b.ok('myCrew')).mine.place, 'in');
+
+  // Lowering the reserve opens places for the waiting list.
+  clock = new Date(clock.getTime() + 60_000);
+  assert.equal((await a.ok('joinCrew', apply)).mine.place, 'waiting');
+  assert.equal((await team.raw('adminSaveSettings', { settings: { recruit: { reserve: 5 } } })).status, 400);
+  await team.ok('adminSaveSettings', { settings: { recruit: { reserve: 1 } } });
+  assert.equal((await a.ok('myCrew')).mine.place, 'in');
+  assert.equal((await person().ok('drive')).crewLeft, 1);
 });
 
 test('the first businesses: an early look, and one campaign without the cover fee only while the offer is on', async () => {

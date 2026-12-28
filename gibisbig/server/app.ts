@@ -1,4 +1,4 @@
-import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, PUBLIC_SKILLS, SKILLS, SPECIALS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
+import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, openPlaces, PLACEHOLDERS, PUBLIC_SKILLS, SKILLS, SPECIALS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
 import { ANSWERS, DRAFT_QUESTIONS, MAX_QUESTIONS, WATCHED, type Question } from '../shared/training.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
@@ -391,7 +391,7 @@ async function learner(c: Call): Promise<Row> {
   const u = user(c), { recruit } = await getSettings(c.db, c.today);
   const [k] = await c.db.all(`select k.done,r.n from crew k join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
   need(k, 'The training is for our crew. Apply first.', 403);
-  need(k.n <= recruit.places, 'The training opens for you once you have a place.', 403);
+  need(k.n <= openPlaces(recruit), 'The training opens for you once you have a place.', 403);
   return k;
 }
 
@@ -399,7 +399,7 @@ async function learner(c: Call): Promise<Row> {
 async function drive(c: Call, { recruit, early }: Settings) {
   const [n] = await c.db.all(`select (select count(*) from crew where status<>'declined') crew, (select count(*) from ${ON_SHOW}) shown, (select count(*) from early) early`);
   const open = n.shown >= Math.max(1, recruit.showFrom);
-  return { crewLeft: Math.max(0, recruit.places - n.crew), earlyLeft: Math.max(0, early.places - n.early), open, shown: open ? n.shown : 0 };
+  return { crewLeft: Math.max(0, openPlaces(recruit) - n.crew), earlyLeft: Math.max(0, early.places - n.early), open, shown: open ? n.shown : 0 };
 }
 async function earlyPlace(c: Call, id: string, { early }: Settings) {
   const [e] = await c.db.all(`select e.business,e.state,e.plan,r.n from early e join (${EARLY_LINE}) r on r.user_id=e.user_id where e.user_id=?`, [id]);
@@ -413,7 +413,7 @@ async function freeCover(c: Call, id: string, set: Settings): Promise<boolean> {
 /** Tells people on the waiting list when a place has come up for them. */
 async function offerPlaces(c: Call) {
   const { recruit } = await getSettings(c.db, c.today);
-  const next = (await c.db.all(`select k.user_id id from crew k join (${CREW_LINE}) r on r.user_id=k.user_id where k.told=0 and k.status='applied' and r.n<=? order by r.n limit 500`, [recruit.places])).map((r) => r.id);
+  const next = (await c.db.all(`select k.user_id id from crew k join (${CREW_LINE}) r on r.user_id=k.user_id where k.told=0 and k.status='applied' and r.n<=? order by r.n limit 500`, [openPlaces(recruit)])).map((r) => r.id);
   if (!next.length) return;
   const these = next.map(() => '?').join(',');
   await c.db.run(`update crew set told=1 where user_id in (${these})`, next);
@@ -423,6 +423,7 @@ async function offerPlaces(c: Call) {
 const ops: Record<string, Handler> = {
   async boot(c) {
     const [settings, user] = await Promise.all([getSettings(c.db, c.today), c.user ? me(c, c.user.id) : null]);
+    settings.recruit.reserve = 0; // Only the team hears about the reserve, in adminOverview and adminCrew.
     return { settings, user, today: c.today, demo: !!c.ctx.demo, emails: c.ctx.mail?.state ?? 'off' };
   },
 
@@ -817,7 +818,7 @@ const ops: Record<string, Handler> = {
     const u = user(c), { recruit } = await getSettings(c.db, c.today);
     const [r] = await c.db.all(`select k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo,k.photo_ok,k.done,r.n from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
     const { questions } = await questionsOf(c.db);
-    return { mine: r ? { ...r, place: place(r.n, recruit.places), passed: passed(r.done, questions), questions: questions.length } : null };
+    return { mine: r ? { ...r, place: place(r.n, openPlaces(recruit)), ahead: r.n == null ? null : r.n - openPlaces(recruit), passed: passed(r.done, questions), questions: questions.length } : null };
   },
 
   /** Applies, or changes an application. A change keeps the person's place and stage. */
@@ -841,7 +842,7 @@ const ops: Record<string, Handler> = {
         photo_ok=case when crew.photo=excluded.photo then crew.photo_ok else 0 end, photo_at=case when crew.photo=excluded.photo then crew.photo_at else excluded.photo_at end, photo=excluded.photo
         where crew.status<>'declined'`, [u.id, state, area, skills, days, str(b.about, 200), show ? 1 : 0, photo, photo ? c.now : null, c.now]);
     // Whoever gets a place straight away sees it on the page, so only the waiting list is told later.
-    if (!old) await c.db.run(`update crew set told=1 where user_id=? and user_id in (select user_id from (${CREW_LINE}) r where n<=?)`, [u.id, recruit.places]);
+    if (!old) await c.db.run(`update crew set told=1 where user_id=? and user_id in (select user_id from (${CREW_LINE}) r where n<=?)`, [u.id, openPlaces(recruit)]);
     return ops.myCrew(c);
   },
 
@@ -924,7 +925,7 @@ const ops: Record<string, Handler> = {
   async leaveEarly(c) { await c.db.run('delete from early where user_id=?', [user(c).id]); return {}; },
 
   async adminCrew(c) {
-    admin(c); const { recruit } = await getSettings(c.db, c.today), { questions } = await questionsOf(c.db), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
+    admin(c); const { recruit } = await getSettings(c.db, c.today), { questions } = await questionsOf(c.db), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = openPlaces(recruit);
     const learned = questions.map(() => 'and k.done like ?').join(' '), each = questions.map((x) => `%,${x.id},%`);
     const only: Record<string, [string, unknown[]]> = { applied: [`and k.status='applied' and r.n<=?`, [N]], waiting: [`and k.status='applied' and r.n>?`, [N]], vetted: [`and k.status='vetted'`, []], learned: [`and k.status='vetted' ${learned}`, each], trained: [`and k.status='trained'`, []], declined: [`and k.status='declined'`, []], photo: ['and k.show=1 and k.photo_ok=0', []] };
     const [where, args] = Object.hasOwn(only, stage) ? only[stage] : ['', []], job = str(c.body.skill, 20);
@@ -935,7 +936,7 @@ const ops: Record<string, Handler> = {
     const [counts] = await c.db.all(`select coalesce(sum(case when k.status='applied' and r.n<=? then 1 else 0 end),0) applied, coalesce(sum(case when k.status='applied' and r.n>? then 1 else 0 end),0) waiting,
       coalesce(sum(case when k.status='vetted' then 1 else 0 end),0) vetted, coalesce(sum(case when k.status='trained' then 1 else 0 end),0) trained, coalesce(sum(case when k.show=1 and k.photo_ok=0 then 1 else 0 end),0) photos,
       (select count(*) from ${ON_SHOW}) shown from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id`, [N, N]);
-    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N), passed: passed(r.done, questions), questions: questions.length })), more: rows.length > PAGE, counts };
+    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N), passed: passed(r.done, questions), questions: questions.length })), more: rows.length > PAGE, counts: { ...counts, open: N, reserve: recruit.reserve } };
   },
 
   async adminCrewPhoto(c) {
@@ -962,7 +963,7 @@ const ops: Record<string, Handler> = {
     need(Object.hasOwn(from, to) && from[to].includes(k.status), 'That step does not follow from where they are now. Refresh to see.', 409);
     if (to === 'vetted' && k.status === 'applied') {
       need(k.verified === 'approved', 'Approve their ID and face first, under To do. If they have not sent it, ask them to.', 409);
-      need(k.n <= recruit.places, 'They are on the waiting list. A place has to open first.', 409);
+      need(k.n <= openPlaces(recruit), 'They are on the waiting list. A place has to open first.', 409);
     }
     if (to === 'trained') { const { questions } = await questionsOf(c.db); need(passed(k.done, questions) === questions.length, 'They have not finished the online training yet.', 409); }
     // Someone let back in joins the end of the line, so nobody who already has a place loses it.
@@ -1438,10 +1439,12 @@ const ops: Record<string, Handler> = {
     need(out.signups.limit >= 1 && out.signups.hours >= 1 && out.signups.hours <= 168, 'Let at least 1 person join, over 1 to 168 hours. To stop everyone, tick the pause box.');
     need(out.signups.message, 'Write the message people see when sign-ups are full.');
     need(out.recruit.places >= 1 && out.recruit.places <= 5000 && out.recruit.showFrom >= 1, 'Give the crew 1 to 5,000 places, and open the list from 1 person or more.');
+    need(out.recruit.reserve < out.recruit.places, 'Keep fewer places in reserve than there are in total.');
     need(out.early.places >= 1 && out.early.places <= 5000, 'Give the business list 1 to 5,000 places.');
     // Nobody who was told they have a place may lose it.
-    const [held] = changed.some((k) => k.endsWith('.places')) ? await c.db.all(`select (select count(*) from crew where status<>'declined') crew, (select count(*) from early) early`) : [];
-    need(!held || out.recruit.places >= Math.min(held.crew, now.recruit.places), `${Math.min(held?.crew ?? 0, now.recruit.places)} people already have a place in the crew, so it cannot go lower than that.`);
+    const [held] = changed.some((k) => k.endsWith('.places') || k === 'recruit.reserve') ? await c.db.all(`select (select count(*) from crew where status<>'declined') crew, (select count(*) from early) early`) : [];
+    const seated = Math.min(held?.crew ?? 0, openPlaces(now.recruit));
+    need(openPlaces(out.recruit) >= seated, `${seated} people already have a place in the crew, so there must be at least that many outside the reserve.`);
     need(!held || out.early.places >= Math.min(held.early, now.early.places), `${Math.min(held?.early ?? 0, now.early.places)} businesses are already on the list, so it cannot go lower than that.`);
     need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
     need(Object.values(out.elections).every((d: any) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d))), 'Choose both polling days.');
@@ -1452,7 +1455,7 @@ const ops: Record<string, Handler> = {
       [`insert into settings(key,value) values('settings',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify(out)]],
       ...(changed.length ? [audit(a.id, 'settings', changed.join(', ').slice(0, 400), c.now)] : []),
     ]);
-    if (changed.includes('recruit.places')) await offerPlaces(c);
+    if (changed.includes('recruit.places') || changed.includes('recruit.reserve')) await offerPlaces(c);
     return { settings: out };
   },
 

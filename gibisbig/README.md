@@ -77,8 +77,8 @@ About 0.14 MB of each worker, the face photo, is kept for good, so the free data
 Paid plans lift most of this: raise the limit after upgrading. The limit is on new accounts, not on visitors. When the database
 cannot take more visitors, they are told GIBISBIG is very busy (`overloaded` in `server/app.ts`).
 
-First workers (`crew`): anyone can apply at #join with their state, skills and free days. The first 500 in line have a place and the rest
-wait (`CREW_LINE` in `server/app.ts` works out the line, so it is never stored). The team moves each person from applied to vetted, which needs
+First workers (`crew`): anyone can apply at #join with their state, skills and free days. There are 500 places, of which the team keeps 150 in
+reserve (`recruit.reserve`, never sent to visitors), so the first 350 in line have a place and the rest wait (`CREW_LINE` in `server/app.ts` works out the line, so it is never stored). The team moves each person from applied to vetted, which needs
 an approved ID, and then to trained. #crew lists vetted people who ticked the box and whose photo the team accepted, and opens to the public once
 12 are on it. It never sends phone numbers, full names or ids. Each photo is a 320 dot JPEG of about 25 KB. At 160 new accounts a day (see Sign-up
 limit), filling 500 places with new people takes at least four days.
