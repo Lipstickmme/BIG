@@ -6,7 +6,7 @@ import { api, DEMO } from '../api.ts';
 import { EmailCard } from '../Emails.tsx';
 import { Icon } from '../icons.tsx';
 import { Pin } from '../SignIn.tsx';
-import { bookAgain, niceDate, readPicture, shortState, startFresh, useAction, useApp } from '../ui.tsx';
+import { bookAgain, niceDate, PrivacyLink, readPicture, shortState, startFresh, useAction, useApp } from '../ui.tsx';
 import { STATUS } from './Invoice.tsx';
 import { JoinCrew } from './Jobs.tsx';
 
@@ -98,6 +98,7 @@ function Verify() {
       <label className="pick">{idPhoto ? <img src={idPhoto} alt="Your ID" /> : <><Icon name="camera" size={44} />Photo of your ID</>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(async () => setId(await readPicture(f, 1200))); }} /></label>
       <FaceCapture value={face} onChange={setFace} />
       <label className="check"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />I agree that GIBISBIG may check my ID, my age and my face photo, to pay me or to let me book. My ID photo is deleted after the check.</label>
+      <PrivacyLink>We keep your face photo and the last four digits.</PrivacyLink>
       <button className="btn wide" disabled={busy || !idPhoto || !face}>{busy ? 'Sending…' : 'Send for checking'}</button>
     </form>
   );

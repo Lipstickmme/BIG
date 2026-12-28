@@ -181,6 +181,9 @@ export function WhatsApp({ children, className = 'btn ghost' }: { children?: Rea
   return link ? <a className={className} href={link} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={26} />{children ?? 'Chat on WhatsApp'}</a> : null;
 }
 
+/** Shown wherever people first hand over their details. It opens beside the form, so nothing they typed is lost. */
+export const PrivacyLink = ({ children }: { children: ReactNode }) => <p className="small">{children} <a href="#privacy" target="_blank">Read how we look after your details</a>.</p>;
+
 /** A campaign photo, fetched on its own so that pages stay light. `gift` is the link of someone looking at their gift without an account. */
 export function Photo({ id, alt, gift }: { id: string; alt: string; gift?: string }) {
   const [src, setSrc] = useState('');

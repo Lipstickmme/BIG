@@ -18,7 +18,7 @@ const LABEL: Record<string, string> = {
   serviceFeePercent: 'Service fee, % of worker pay', printCostPercent: 'What printing costs you, % of price', referralPercent: 'Partner share, % of profit', 'logistics.lagos': 'Delivery in Lagos', 'logistics.other': 'Delivery in other states',
   'delivery.lagos': 'Starting price in Lagos', 'delivery.other': 'Starting price in other states', 'delivery.person': 'Each extra person', 'delivery.parcel': 'Each extra parcel',
   'bank.bankName': 'Bank', 'bank.accountName': 'Account name', 'bank.accountNumber': 'Account number', 'solana.address': 'Solana wallet address', 'solana.nairaPerUsdc': 'Naira for 1 USDC',
-  'company.name': 'Name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.whatsapp': 'WhatsApp link', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
+  'company.name': 'Registered company name', 'company.address': 'Address', 'company.phone': 'Phone', 'company.whatsapp': 'WhatsApp link', 'company.email': 'Email', 'limits.minHours': 'Shortest campaign, hours', 'limits.maxHours': 'Longest campaign, hours', 'limits.maxPeople': 'Most people in one campaign',
   'elections.national': `Polling day: ${ELECTIONS.national}`, 'elections.state': `Polling day: ${ELECTIONS.state}`, 'open.campaigns': 'Take new campaigns', 'open.shop': 'Take print orders', 'open.workers': 'Let workers join jobs', notice: 'Message at the top of every page',
   'recruit.on': 'Take applications', 'recruit.places': 'Places in total', 'recruit.reserve': 'Places kept in reserve (only the team sees this)', 'recruit.showFrom': 'Open the public crew list at this many people', 'recruit.training': 'Extra note about the training, such as a live class (optional)',
   'early.on': 'Let businesses join the early list', 'early.places': 'Places', 'early.offer': 'Give each one their first campaign without the no-show cover fee',
@@ -39,6 +39,7 @@ export function toFix(s: Settings): string[] {
   return [
     !s.bank.accountNumber && !s.solana.address && 'Add your bank account or a USDC wallet. Invoices tell customers not to pay until you do.',
     !s.company.phone && !s.company.email && !s.company.whatsapp && 'Add a WhatsApp link, phone number or email, so customers can reach you.',
+    (!s.company.address || !s.company.email) && 'Add your registered company name, address and email under Company details. Invoices and the privacy page show them.',
     left > 0 && `Check ${left} starting ${left === 1 ? 'price' : 'prices and rates'} marked “confirm”.`,
   ].filter((x): x is string => !!x);
 }
@@ -66,7 +67,7 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
   { title: 'Fees and profit', keys: ['serviceFeePercent', 'printCostPercent', 'referralPercent'] },
   { title: 'Bank account customers pay into', keys: ['bank'], text: 'Customers with a Nigerian phone number are shown this account first. Invoices show it once all three boxes are filled. Type the account name exactly as the bank shows it, because customers check it before they send.', secret: true },
   { title: 'Pay with USDC on Solana', keys: ['solana'], secret: true, text: <>For customers outside Nigeria. They are shown USDC first once both boxes are filled, and anyone can switch on the invoice. With no bank account saved, it is the only way to pay. Clear the address to switch it off. Update the rate often, because it sets how much USDC they send. Each invoice keeps its amount for 24 hours, so a new rate only changes the ones opened after that. Only paste the public address here, never your secret phrase. Under Central Bank rules in force since November 2026, dollar stablecoins may not be used to price or settle naira bills in Nigeria unless the law allows it, so get legal advice before you switch this on.</> },
-  { title: 'Invoice letterhead and contact', keys: ['company'] },
+  { title: 'Company details', keys: ['company'], text: 'Shown on every invoice and on the privacy page.' },
   { title: 'Open or closed', keys: ['open', 'notice'] },
   { title: 'First workers', keys: ['recruit'], text: 'The founding crew. The public counter shows the total without the reserve. Lower the reserve to open more places, for example after removing duplicate or unqualified people. When the open places are full, new people go on a waiting list and are told when one opens. The public list shows only vetted people who agreed to it, with a photo you have looked at. This is separate from the sign-up limit, which protects the site.' },
   { title: 'First businesses', keys: ['early'], text: (s) => `They see the vetted crew before the public list opens. If you tick the offer, each of them books their first campaign without the ${naira(s.cover.fee)} no-show cover fee. If someone does not come, you pay the standby worker that fee yourself.` },

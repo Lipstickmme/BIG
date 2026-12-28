@@ -46,6 +46,7 @@ export function Home({ wait }: { wait: React.ReactNode }) {
             <small>Add a phone number or where to find you, so people who see it can reach you.</small>
             <button className="btn">Build it</button></div>
           <div className="swatches" role="group" aria-label="Colours"><span className="swatch-tip">Tap a colour. Your crew changes into it.</span>{PALETTE.slice(0, 8).map(([bg, ink]) => <button type="button" key={bg} aria-label={`Use ${bg}`} aria-pressed={look.bg === bg} style={{ background: bg, color: ink }} onClick={() => setLook({ ...look, bg, ink })}>A</button>)}</div>
+          <small className="hero-privacy">We never sell your details. <a href="#privacy">Privacy</a></small>
         </form>
       </section>
 

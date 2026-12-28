@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, type User } from './api.ts';
-import { Dialog, useAction, useApp, WhatsApp } from './ui.tsx';
+import { Dialog, PrivacyLink, useAction, useApp, WhatsApp } from './ui.tsx';
 
 export const Pin = ({ id, label, value, onChange, fresh }: { id: string; label: string; value: string; onChange: (v: string) => void; fresh?: boolean }) => (
   <label className="field" htmlFor={id}>{label}
@@ -43,6 +43,7 @@ export function SignIn({ onClose, onDone, team: desk }: { onClose: () => void; o
           <label className="field" htmlFor="name">Your name<input id="name" autoComplete="name" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
           {team && <label className="field" htmlFor="key">Team setup key<input id="key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>}
           <label className="check"><input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} required />I am 18 or older</label>
+          <PrivacyLink>We use your name and number to run your account.</PrivacyLink>
         </>}
         {!fresh && <details className="lost"><summary>Forgot your code?</summary>
           <p>{company.phone || company.email ? `Contact GIBISBIG on ${[company.phone, company.email].filter(Boolean).join(' or ')} and we will give you a new one.` : 'Contact GIBISBIG and we will give you a new one.'}</p>

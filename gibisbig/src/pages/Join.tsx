@@ -3,7 +3,7 @@ import { DAYS, listOf, PUBLIC_SKILLS, SKILLS } from '../../shared/config.ts';
 import { api, DEMO } from '../api.ts';
 import { AreaSelect } from '../AreaMap.tsx';
 import { Icon } from '../icons.tsx';
-import { Loading, Picks, places, shortState, squarePhoto, useAction, useApp, WhatsApp } from '../ui.tsx';
+import { Loading, Picks, places, PrivacyLink, shortState, squarePhoto, useAction, useApp, WhatsApp } from '../ui.tsx';
 
 interface Mine { state: string; area: string; skills: string; days: string; about: string; status: 'applied' | 'vetted' | 'trained' | 'declined'; note: string | null; show: number; photo: string | null; photo_ok: number; passed: number; questions: number; ahead: number | null; place: 'in' | 'waiting' | null }
 type Drive = { crewLeft: number; earlyLeft: number; open: boolean; shown: number };
@@ -90,6 +90,7 @@ function Apply({ m, onSaved, onSend, onBack }: { m: Mine | null; onSaved: (m: Mi
       <h3>Can customers see you?</h3>
       <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /><span>Yes, show my first name, photo, area and skills on the public crew list once I am vetted. Your phone number and full name stay private, and you can change your mind at any time.</span></label>
       {show && <label className="pick face-pick">{photo ? <img src={photo} alt="Your photo for the crew list" /> : <><Icon name="camera" size={44} />Add a clear, smiling photo of you</>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act(async () => setPhoto(await squarePhoto(f))); }} /></label>}
+      <PrivacyLink>We use your answers to find you work.</PrivacyLink>
       <div className="btns"><button className="btn" disabled={busy}>{busy ? 'Sending…' : m ? 'Save my answers' : 'Send my application'}</button>{onBack && <button type="button" className="text" onClick={onBack}>Go back</button>}</div>
     </form>
   );
