@@ -18,8 +18,8 @@ function Workers() {
   const [q, setQ] = useState(''), [stage, setStage] = useState('applied'), [skill, setSkill] = useState(''), [open, setOpen] = useState<any>(null);
   const { rows, foot, reload, info } = useList('adminCrew', { q, stage, skill }), n = info?.counts;
   return <>
-    {n && <div className="nums spaced"><div><strong>{n.applied + n.vetted + n.trained} of {recruit.places}</strong>places taken</div><div><strong>{n.vetted + n.trained}</strong>vetted, {n.trained} of them trained</div><div><strong>{n.waiting}</strong>on the waiting list</div></div>}
-    {n && <p>{n.shown} vetted {n.shown === 1 ? 'person is' : 'people are'} ready for the public list. {n.shown >= recruit.showFrom ? 'It is open to everyone.' : `It opens to everyone at ${recruit.showFrom}.`}{n.photos > 0 && ` ${n.photos} ${n.photos === 1 ? 'photo is' : 'photos are'} waiting for you to look at.`} Places, the training questions and the opening number are in Prices and settings.</p>}
+    {n && <div className="nums spaced"><div><strong>{n.applied + n.vetted + n.trained} of {n.open}</strong>open places taken</div><div><strong>{n.reserve}</strong>kept in reserve, only the team sees this</div><div><strong>{n.vetted + n.trained}</strong>vetted, {n.trained} of them trained</div><div><strong>{n.waiting}</strong>on the waiting list</div></div>}
+    {n && <p>{n.shown} vetted {n.shown === 1 ? 'person is' : 'people are'} ready for the public list. {n.shown >= recruit.showFrom ? 'It is open to everyone.' : `It opens to everyone at ${recruit.showFrom}.`}{n.photos > 0 && ` ${n.photos} ${n.photos === 1 ? 'photo is' : 'photos are'} waiting for you to look at.`} Places, the reserve, the training questions and the opening number are in Prices and settings.</p>}
     <div className="find">
       <label className="field" htmlFor="k-q">Search<input id="k-q" type="search" placeholder="Name, phone or state" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <label className="field" htmlFor="k-s">Show<select id="k-s" value={stage} onChange={(e) => setStage(e.target.value)}><option value="applied">Applied, to be vetted</option><option value="photo">Photos to look at</option><option value="vetted">Vetted, to be trained</option><option value="learned">Finished the training, to be marked as trained</option><option value="trained">Trained</option><option value="waiting">Waiting list</option><option value="declined">Turned down</option><option value="">Everyone</option></select></label>
@@ -27,7 +27,7 @@ function Workers() {
       <Download what="crew" />
     </div>
     {rows && !rows.length && <p className="empty">Nobody here.</p>}
-    <ul className="rows">{rows?.map((p) => <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · {p.area}, {shortState(p.state)}</span><span>{ID[p.verified] ?? 'ID not sent yet'}{p.show ? p.photo_ok === 1 ? ' · photo is fine' : p.photo_ok === 2 ? ' · photo refused' : ' · photo to look at' : ' · does not want to be shown'}</span><span>{p.passed} of {p.questions} training questions passed</span><em>{p.place === 'waiting' ? `Waiting list, number ${p.n - recruit.places}` : STAGE[p.status]}</em></div><button className="btn small ghost" onClick={() => setOpen(p)}>Open</button></li>)}</ul>
+    <ul className="rows">{rows?.map((p) => <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · {p.area}, {shortState(p.state)}</span><span>{ID[p.verified] ?? 'ID not sent yet'}{p.show ? p.photo_ok === 1 ? ' · photo is fine' : p.photo_ok === 2 ? ' · photo refused' : ' · photo to look at' : ' · does not want to be shown'}</span><span>{p.passed} of {p.questions} training questions passed</span><em>{p.place === 'waiting' ? `Waiting list, number ${p.n - n.open}` : STAGE[p.status]}</em></div><button className="btn small ghost" onClick={() => setOpen(p)}>Open</button></li>)}</ul>
     {foot}
     {open && <Person p={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); reload(); }} />}
   </>;

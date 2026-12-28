@@ -113,7 +113,7 @@ function First({ drive }: { drive?: Show['drive'] }) {
   if (!recruit.on && !early.on && !drive?.open) return null;
   return (
     <section className="band firsts">
-      {recruit.on && <div className="first-work"><Icon name="people" size={72} /><h2>First {recruit.places.toLocaleString('en-NG')} workers across Nigeria</h2><p>Apply, get checked, get trained, and be ready when a campaign comes to your area. Applying is free.</p>{drive && <p className="left"><strong>{drive.crewLeft ? `${places(drive.crewLeft)} left` : 'Waiting list open'}</strong></p>}<a className="btn dark" href="#join">Apply to join</a></div>}
+      {recruit.on && <div className="first-work"><Icon name="people" size={72} /><h2>First {recruit.places.toLocaleString('en-NG')} workers across Nigeria</h2><p>Apply, get checked, get trained, and be ready when a campaign comes to your area. Applying is free.</p>{drive && <p className="left"><strong>{drive.crewLeft ? `${places(drive.crewLeft)} open now` : 'Waiting list open'}</strong></p>}<a className="btn dark" href="#join">Apply to join</a></div>}
       {(early.on || drive?.open) && <div className="first-hire"><Icon name="shield" size={72} /><h2>{drive?.open ? 'Meet the crew' : `First ${early.places} businesses`}</h2><p>{drive?.open ? `See who is vetted and ready to work, with their areas and what they do. ${drive.shown} so far.` : 'Need people for a launch, an opening or an event? Join the early list and see our vetted crew before everyone else.'}</p>{early.on && drive && drive.earlyLeft > 0 && <p className="left"><strong>{places(drive.earlyLeft)} left{drive.open && ' for early businesses'}</strong></p>}<a className="btn" href="#crew">{drive?.open ? 'See the crew' : 'Join the early list'}</a></div>}
     </section>
   );

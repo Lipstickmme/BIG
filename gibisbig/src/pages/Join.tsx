@@ -5,7 +5,7 @@ import { AreaSelect } from '../AreaMap.tsx';
 import { Icon } from '../icons.tsx';
 import { Loading, Picks, places, shortState, squarePhoto, useAction, useApp, WhatsApp } from '../ui.tsx';
 
-interface Mine { state: string; area: string; skills: string; days: string; about: string; status: 'applied' | 'vetted' | 'trained' | 'declined'; note: string | null; show: number; photo: string | null; photo_ok: number; passed: number; questions: number; n: number | null; place: 'in' | 'waiting' | null }
+interface Mine { state: string; area: string; skills: string; days: string; about: string; status: 'applied' | 'vetted' | 'trained' | 'declined'; note: string | null; show: number; photo: string | null; photo_ok: number; passed: number; questions: number; ahead: number | null; place: 'in' | 'waiting' | null }
 type Drive = { crewLeft: number; earlyLeft: number; open: boolean; shown: number };
 
 /** Where workers apply for the founding crew, and later see how far they have come. */
@@ -24,7 +24,7 @@ export function Join() {
       <Icon name="people" size={96} />
       <h1>{mine ? 'Your crew application' : `First ${recruit.places.toLocaleString('en-NG')} workers across Nigeria`}</h1>
       {!mine && <p>Join the crew that brings campaigns to the street. We check you, train you, and then you are ready for paid work.</p>}
-      {!mine && left != null && recruit.on && <p className="left"><strong>{left ? `${places(left)} left` : 'All places are taken'}</strong>{!left && ' You can still join the waiting list.'}</p>}
+      {!mine && left != null && recruit.on && <p className="left"><strong>{left ? `${places(left)} open now` : 'No places are open right now'}</strong>{!left && ' You can still join the waiting list.'}</p>}
     </section>
   );
   return (
@@ -56,7 +56,7 @@ function Status({ m }: { m: Mine }) {
     [trained, 'You are ready for work', <>{trained ? 'Welcome to the crew. ' : ''}Turn on job alerts, so you hear when a campaign near you needs people. <a href="#jobs">Set my alerts</a></>],
   ];
   return <>
-    {wait && <p className="note"><strong>You are number {m.n! - recruit.places} on the waiting list.</strong> We tell you here when a place opens.</p>}
+    {wait && <p className="note"><strong>You are number {m.ahead} on the waiting list.</strong> We tell you here when a place opens.</p>}
     <ol className="path">{steps.map(([done, title, text]) => <li key={title} className={done ? 'done' : undefined}><h3>{title}{done && <span className="sr">, done</span>}</h3><div>{text}</div></li>)}</ol>
     <p className="small">{!m.show ? 'Customers cannot see you on the crew list. To be shown, tap Change my answers.' : m.photo_ok === 2 ? 'We cannot show the photo you sent. Tap Change my answers and add a clear one of your face.' : vetted && m.photo_ok === 1 ? 'Customers can see your first name, photo, area and skills on the crew list.' : 'You agreed to be on the crew list. Customers see you there once you are vetted and we have looked at your photo.'}</p>
   </>;
