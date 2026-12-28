@@ -19,14 +19,14 @@ function Workers() {
   const { rows, foot, reload, info } = useList('adminCrew', { q, stage }), n = info?.counts;
   return <>
     {n && <div className="nums spaced"><div><strong>{n.applied + n.vetted + n.trained} of {recruit.places}</strong>places taken</div><div><strong>{n.vetted + n.trained}</strong>vetted, {n.trained} of them trained</div><div><strong>{n.waiting}</strong>on the waiting list</div></div>}
-    {n && <p>{n.shown} vetted {n.shown === 1 ? 'person is' : 'people are'} ready for the public list. {n.shown >= recruit.showFrom ? 'It is open to everyone.' : `It opens to everyone at ${recruit.showFrom}.`}{n.photos > 0 && ` ${n.photos} ${n.photos === 1 ? 'photo is' : 'photos are'} waiting for you to look at.`} Places, training details and the opening number are in Prices and settings, First workers.</p>}
+    {n && <p>{n.shown} vetted {n.shown === 1 ? 'person is' : 'people are'} ready for the public list. {n.shown >= recruit.showFrom ? 'It is open to everyone.' : `It opens to everyone at ${recruit.showFrom}.`}{n.photos > 0 && ` ${n.photos} ${n.photos === 1 ? 'photo is' : 'photos are'} waiting for you to look at.`} Places, the lessons and the opening number are in Prices and settings.</p>}
     <div className="find">
       <label className="field" htmlFor="k-q">Search<input id="k-q" type="search" placeholder="Name, phone or state" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      <label className="field" htmlFor="k-s">Show<select id="k-s" value={stage} onChange={(e) => setStage(e.target.value)}><option value="applied">Applied, to be vetted</option><option value="photo">Photos to look at</option><option value="vetted">Vetted, to be trained</option><option value="trained">Trained</option><option value="waiting">Waiting list</option><option value="declined">Turned down</option><option value="">Everyone</option></select></label>
+      <label className="field" htmlFor="k-s">Show<select id="k-s" value={stage} onChange={(e) => setStage(e.target.value)}><option value="applied">Applied, to be vetted</option><option value="photo">Photos to look at</option><option value="vetted">Vetted, to be trained</option><option value="learned">Finished the lessons, to be marked as trained</option><option value="trained">Trained</option><option value="waiting">Waiting list</option><option value="declined">Turned down</option><option value="">Everyone</option></select></label>
       <Download what="crew" />
     </div>
     {rows && !rows.length && <p className="empty">Nobody here.</p>}
-    <ul className="rows">{rows?.map((p) => <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · {p.area}, {shortState(p.state)}</span><span>{ID[p.verified] ?? 'ID not sent yet'}{p.show ? p.photo_ok === 1 ? ' · photo is fine' : p.photo_ok === 2 ? ' · photo refused' : ' · photo to look at' : ' · does not want to be shown'}</span><em>{p.place === 'waiting' ? `Waiting list, number ${p.n - recruit.places}` : STAGE[p.status]}</em></div><button className="btn small ghost" onClick={() => setOpen(p)}>Open</button></li>)}</ul>
+    <ul className="rows">{rows?.map((p) => <li key={p.id}><div><strong>{p.name}</strong><span>{p.phone} · {p.area}, {shortState(p.state)}</span><span>{ID[p.verified] ?? 'ID not sent yet'}{p.show ? p.photo_ok === 1 ? ' · photo is fine' : p.photo_ok === 2 ? ' · photo refused' : ' · photo to look at' : ' · does not want to be shown'}</span><span>{p.passed} of {p.lessons} lessons done</span><em>{p.place === 'waiting' ? `Waiting list, number ${p.n - recruit.places}` : STAGE[p.status]}</em></div><button className="btn small ghost" onClick={() => setOpen(p)}>Open</button></li>)}</ul>
     {foot}
     {open && <Person p={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); reload(); }} />}
   </>;
@@ -43,14 +43,16 @@ function Person({ p, onClose, onDone }: { p: any; onClose: () => void; onDone: (
       <p><strong>Likes to:</strong> {listOf(p.skills).map((k) => SKILLS[k as Skill]).join(', ')}<br /><strong>Free on:</strong> {listOf(p.days).map((k) => DAYS[k as Day]).join(', ')}</p>
       {p.about && <p>“{p.about}”</p>}
       <p><strong>{ID[p.verified] ?? 'ID not sent yet'}</strong></p>
+      <p><strong>Online training:</strong> {p.passed} of {p.lessons} lessons done</p>
       {!!p.show && (!pic ? <button className="btn small ghost" disabled={busy} onClick={() => act(async () => setPic(await api('adminCrewPhoto', { user: p.id })))}>Show their photo</button> : <div className="card"><img className="crew-photo" src={pic.photo} alt={`Photo ${p.name} chose for the crew list`} />
         {ok ? <p>{ok === 1 ? 'Fine to show.' : 'Refused.'}</p> : <p>Is this a clear, decent photo of one person?</p>}
         <div className="btns">{ok !== 1 && <button className="btn small" disabled={busy} onClick={() => judge(true)}>Fine to show</button>}{ok !== 2 && <button className="btn small ghost" disabled={busy} onClick={() => judge(false)}>Do not show</button>}</div></div>)}
       <h3>{p.place === 'waiting' ? 'On the waiting list' : STAGE[p.status]}</h3>
       {p.status === 'applied' && !vet && <p className="note">{p.place === 'waiting' ? 'A place has to open before you can vet them.' : 'Approve their ID and face under To do before you mark them as vetted.'}</p>}
+      {p.status === 'vetted' && p.passed < p.lessons && <p className="note">You can mark them as trained once they finish the lessons in the app.</p>}
       <div className="btns">
         {p.status === 'applied' && <button className="btn" disabled={busy || !vet} onClick={() => move('vetted', `${p.name} is vetted.`)}>Mark as vetted</button>}
-        {p.status === 'vetted' && <button className="btn" disabled={busy} onClick={() => move('trained', `${p.name} is trained.`)}>Mark as trained</button>}
+        {p.status === 'vetted' && <button className="btn" disabled={busy || p.passed < p.lessons} onClick={() => move('trained', `${p.name} is trained.`)}>Mark as trained</button>}
         {p.status === 'vetted' && <button className="btn small ghost" disabled={busy} onClick={() => move('applied', 'Moved back to applied.')}>Back to applied</button>}
         {p.status === 'trained' && <button className="btn small ghost" disabled={busy} onClick={() => move('vetted', 'Moved back to vetted.')}>Back to vetted</button>}
         {p.status === 'declined' ? <button className="btn" disabled={busy} onClick={() => move('applied', 'They are back at the end of the line.')}>Let them back in</button> : !no && <button className="text" onClick={() => setNo(true)}>Turn down</button>}

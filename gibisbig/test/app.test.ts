@@ -1042,6 +1042,21 @@ test('the crew: places, waiting list, vetting, and a public list with only peopl
   const { counts, rows } = await team.ok('adminCrew', { stage: 'waiting' });
   assert.deepEqual([counts.applied, counts.waiting, counts.vetted, counts.photos, rows.length], [1, 1, 1, 1, 1]);
   assert.equal((await team.ok('adminExport', { what: 'crew' })).length, 3);
+
+  // The online training: only for people with a place, and nobody is trained before they finish it.
+  assert.equal((await b.raw('lessons')).status, 403, 'the waiting list waits');
+  assert.equal((await team.raw('adminSaveLessons', { lessons: [{ id: 'one', title: 'One', text: 'Text', question: 'Q?', answers: ['a', '', 'c'], right: 0 }] })).status, 400);
+  await team.ok('adminSaveLessons', { lessons: ['one', 'two'].map((id) => ({ id, title: id, text: 'Text', question: 'Q?', answers: ['a', 'b', 'c'], right: 2 })) });
+  const lessons = await a.ok('lessons');
+  assert.deepEqual([lessons.length, lessons[0].done, 'right' in lessons[0]], [2, false, false], 'the right answer is not given away');
+  assert.equal((await a.ok('answerLesson', { id: 'one', answer: 0 })).right, false);
+  for (const id of ['one', 'one']) assert.equal((await a.ok('answerLesson', { id, answer: 2 })).right, true);
+  assert.equal((await a.ok('myCrew')).mine.passed, 1);
+  assert.equal((await move(ids[0], 'trained')).status, 409);
+  assert.equal((await team.ok('adminCrew', { stage: 'learned' })).rows.length, 0);
+  await a.ok('answerLesson', { id: 'two', answer: 2 });
+  assert.equal((await team.ok('adminCrew', { stage: 'learned' })).rows.length, 1);
+  assert.equal((await move(ids[0], 'trained')).status, 200);
   await a.ok('leaveCrew');
   assert.equal((await a.ok('myCrew')).mine, null);
   assert.equal((await b.ok('myCrew')).mine.place, 'in');

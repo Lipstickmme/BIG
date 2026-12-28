@@ -5,7 +5,7 @@ import { AreaSelect } from '../AreaMap.tsx';
 import { Icon } from '../icons.tsx';
 import { Loading, Picks, places, shortState, squarePhoto, useAction, useApp, WhatsApp } from '../ui.tsx';
 
-interface Mine { state: string; area: string; skills: string; days: string; about: string; status: 'applied' | 'vetted' | 'trained' | 'declined'; note: string | null; show: number; photo: string | null; photo_ok: number; n: number | null; place: 'in' | 'waiting' | null }
+interface Mine { state: string; area: string; skills: string; days: string; about: string; status: 'applied' | 'vetted' | 'trained' | 'declined'; note: string | null; show: number; photo: string | null; photo_ok: number; passed: number; lessons: number; n: number | null; place: 'in' | 'waiting' | null }
 type Drive = { crewLeft: number; earlyLeft: number; open: boolean; shown: number };
 
 /** Where workers apply for the founding crew, and later see how far they have come. */
@@ -49,7 +49,10 @@ function Status({ m }: { m: Mine }) {
   const steps: [boolean, string, React.ReactNode][] = [
     [true, 'You applied', `${m.area}, ${shortState(m.state)}`],
     [vetted, 'We check you', vetted ? 'Our team has checked your ID and face.' : wait ? 'This starts once you have a place.' : id === 'approved' ? 'Your ID is accepted. Our team is going through your application.' : id === 'pending' ? 'We are checking your ID.' : <>Send your ID and a photo of your face, so we can check you. <a className="btn small" href="#account">Send my ID</a></>],
-    [trained, 'You get trained', trained ? 'You have finished your training.' : recruit.training ? <span className="lines">{recruit.training}</span> : 'We will put the training details here.'],
+    [trained, 'You get trained online', trained ? 'You have finished your training.' : <>
+      {wait ? 'Short lessons on your phone. They open once you have a place.' : m.lessons > 0 && m.passed === m.lessons ? 'You finished every lesson. Our team marks you as trained once you are vetted.' : `${m.lessons} short lessons on your phone, at any time that suits you.${m.passed ? ` You have done ${m.passed}.` : ''}`}
+      {recruit.training && <p className="lines">{recruit.training}</p>}
+      {!wait && m.passed < m.lessons && <a className="btn small" href="#training">{m.passed ? 'Carry on' : 'Start the training'}</a>}</>],
     [trained, 'You are ready for work', <>{trained ? 'Welcome to the crew. ' : ''}Turn on job alerts, so you hear when a campaign near you needs people. <a href="#jobs">Set my alerts</a></>],
   ];
   return <>
