@@ -67,7 +67,7 @@ function Apply({ m, onSaved, onSend, onBack }: { m: Mine | null; onSaved: (m: Mi
   const [at, setAt] = useState<{ state: string; area: string; lat: number; lng: number } | null>(m ? { state: m.state, area: m.area, lat: 0, lng: 0 } : null);
   const [skills, setSkills] = useState(m ? listOf(m.skills) : []), [days, setDays] = useState(m ? listOf(m.days) : []), [about, setAbout] = useState(m?.about ?? ''), [show, setShow] = useState(!!m?.show), [photo, setPhoto] = useState(m?.photo ?? '');
   const send = () => {
-    const wrong = !at ? 'Choose your state and area.' : !skills.length ? 'Pick at least one thing you like doing.' : !days.length ? 'Pick at least one day you are free.' : show && !photo ? 'Add a photo, or untick the box about showing you to customers.' : '';
+    const wrong = !at ? 'Choose your state and area.' : !skills.length ? 'Pick at least one job you are available for.' : !days.length ? 'Pick at least one day you are free.' : show && !photo ? 'Add a photo, or untick the box about showing you to customers.' : '';
     if (wrong) return app.toast(wrong, true);
     app.signedIn((u) => void act(async () => { onSend(u.id); onSaved((await api('joinCrew', { state: at!.state, area: at!.area, skills, days, about, show, photo: show ? photo : null })).mine); }, m ? 'Your answers are saved.' : 'Your application is in.'));
   };
@@ -78,8 +78,9 @@ function Apply({ m, onSaved, onSend, onBack }: { m: Mine | null; onSaved: (m: Mi
       {DEMO && <p className="note">This is a preview. Nothing you enter leaves this browser.</p>}
       <h3>Where do you live?</h3>
       <AreaSelect value={at} onPick={setAt} />
-      <h3>What do you like doing?</h3>
-      <Picks label="What you like doing" value={skills} onChange={setSkills} options={SKILLS} />
+      <h3>What jobs are you available for?</h3>
+      <p>Pick as many as you like.</p>
+      <Picks label="Jobs you are available for" value={skills} onChange={setSkills} options={SKILLS} />
       <h3>Which days are you free?</h3>
       <Picks label="Days you are free" value={days} onChange={setDays} options={DAYS} />
       <label className="field spaced" htmlFor="ap-about">Anything else we should know? (only our team sees this)<textarea id="ap-about" rows={2} maxLength={200} placeholder="I have worked as an usher and I speak Hausa" value={about} onChange={(e) => setAbout(e.target.value)} /></label>
