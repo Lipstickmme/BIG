@@ -1,5 +1,5 @@
 import { DAYS, DEFAULT_SETTINGS, ID_TYPES, MAX_PEOPLE, onDay, PLACEHOLDERS, SKILLS, WHATSAPP_LINK, withDefaults, type IdType, type Settings } from '../shared/config.ts';
-import { ANSWERS, DRAFT_LESSONS, MAX_LESSONS, type Lesson } from '../shared/lessons.ts';
+import { ANSWERS, DRAFT_QUESTIONS, MAX_QUESTIONS, WATCHED, type Question } from '../shared/training.ts';
 import { findSignature, isAddress } from '../shared/solana.ts';
 import { PACKAGES } from '../shared/packages.ts';
 import { checkCampaign, earlyQuote, isExpress, isOver, NO_EXTRAS, passQuote, peopleFor, PRODUCTS, quoteCampaign, quoteCart, RUSH_HOURS, smallPackage, tiktokLink, USDC_HOLD_HOURS, usdcFor, type CampaignSpec, type CartItem, type Quote, type UsdcQuote } from '../shared/pricing.ts';
@@ -373,12 +373,14 @@ const shorten = (state: string) => (state.startsWith('Abuja') ? 'FCT Abuja' : st
 /** Keeps the choices we know, in our order, stored so that one of them can be searched for. */
 const picked = (v: unknown, from: object) => { const l = Array.isArray(v) ? Object.keys(from).filter((k) => v.includes(k)) : []; return l.length ? `,${l.join(',')},` : ''; };
 
-async function lessonsOf(db: Db): Promise<{ lessons: Lesson[]; draft: boolean }> {
-  const [r] = await db.all(`select value from settings where key='lessons'`);
-  return r ? { lessons: JSON.parse(r.value), draft: false } : { lessons: DRAFT_LESSONS, draft: true };
+async function questionsOf(db: Db): Promise<{ questions: Question[]; draft: boolean }> {
+  const [r] = await db.all(`select value from settings where key='questions'`);
+  return r ? { questions: JSON.parse(r.value), draft: false } : { questions: DRAFT_QUESTIONS, draft: true };
 }
-const passed = (done: string, lessons: Lesson[]) => lessons.filter((l) => done.includes(`,${l.id},`)).length;
-/** The person's place in the training. Lessons are for people who have a place, not for the waiting list. */
+const has = (done: string, id: string) => done.includes(`,${id},`);
+const passed = (done: string, questions: Question[]) => questions.filter((q) => has(done, q.id)).length;
+const tick = (c: Call, id: string) => c.db.run(`update crew set done=done||? where user_id=? and done not like ?`, [`${id},`, user(c).id, `%,${id},%`]);
+/** The person's place in the training. It is for people who have a place, not for the waiting list. */
 async function learner(c: Call): Promise<Row> {
   const u = user(c), { recruit } = await getSettings(c.db, c.today);
   const [k] = await c.db.all(`select k.done,r.n from crew k join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
@@ -804,8 +806,8 @@ const ops: Record<string, Handler> = {
   async myCrew(c) {
     const u = user(c), { recruit } = await getSettings(c.db, c.today);
     const [r] = await c.db.all(`select k.state,k.area,k.skills,k.days,k.about,k.status,k.note,k.show,k.photo,k.photo_ok,k.done,r.n from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id where k.user_id=?`, [u.id]);
-    const { lessons } = await lessonsOf(c.db);
-    return { mine: r ? { ...r, place: place(r.n, recruit.places), passed: passed(r.done, lessons), lessons: lessons.length } : null };
+    const { questions } = await questionsOf(c.db);
+    return { mine: r ? { ...r, place: place(r.n, recruit.places), passed: passed(r.done, questions), questions: questions.length } : null };
   },
 
   /** Applies, or changes an application. A change keeps the person's place and stage. */
@@ -832,39 +834,43 @@ const ops: Record<string, Handler> = {
     return ops.myCrew(c);
   },
 
-  async lessons(c) {
-    const k = await learner(c), { lessons } = await lessonsOf(c.db);
-    return lessons.map(({ right, ...l }) => ({ ...l, done: k.done.includes(`,${l.id},`) }));
+  async training(c) {
+    const k = await learner(c), { questions } = await questionsOf(c.db);
+    return { watched: has(k.done, WATCHED), questions: questions.map(({ right, ...q }) => ({ ...q, done: has(k.done, q.id) })) };
   },
 
-  async answerLesson(c) {
-    await learner(c); const u = user(c), l = (await lessonsOf(c.db)).lessons.find((x) => x.id === c.body.id);
-    need(l, 'That lesson has changed. Open the page again.', 404);
-    await throttle(c, `lesson:${u.id}`, 200, 60);
-    if (c.body.answer !== l.right) return { right: false };
-    await c.db.run(`update crew set done=done||? where user_id=? and done not like ?`, [`${l.id},`, u.id, `%,${l.id},%`]);
+  /** The page calls this when the video ends. */
+  async watchedTraining(c) { await learner(c); await tick(c, WATCHED); return {}; },
+
+  async answerTraining(c) {
+    const k = await learner(c), q = (await questionsOf(c.db)).questions.find((x) => x.id === c.body.id);
+    need(has(k.done, WATCHED), 'Watch the video to the end first.', 409);
+    need(q, 'That question has changed. Open the page again.', 404);
+    await throttle(c, `training:${user(c).id}`, 200, 60);
+    if (c.body.answer !== q.right) return { right: false };
+    await tick(c, q.id);
     return { right: true };
   },
 
-  async adminLessons(c) { admin(c); return lessonsOf(c.db); },
+  async adminTraining(c) { admin(c); return questionsOf(c.db); },
 
-  /** Lessons keep their id when their words change, so nobody has to repeat one because of a corrected spelling. */
-  async adminSaveLessons(c) {
-    const a = admin(c), given = c.body.lessons;
-    need(Array.isArray(given) && given.length <= MAX_LESSONS, `There can be up to ${MAX_LESSONS} lessons.`);
-    const lessons = given.map((l: any): Lesson => {
-      const out = { id: str(l?.id, 20), title: str(l?.title, 80), text: str(l?.text, 2000), question: str(l?.question, 160), answers: Array.isArray(l?.answers) ? l.answers.map((x: unknown) => str(x, 120)) : [], right: l?.right };
-      need(/^[a-z0-9]+$/.test(out.id), 'Those lessons are not valid.');
-      need(out.title && out.text && out.question && out.answers.length === ANSWERS && out.answers.every(Boolean), 'Give every lesson a title, some words, a question and three answers.');
-      need(Number.isInteger(out.right) && out.right >= 0 && out.right < ANSWERS, 'Mark the right answer of every lesson.');
+  /** Questions keep their id when their words change, so nobody has to repeat one because of a corrected spelling. */
+  async adminSaveTraining(c) {
+    const a = admin(c), given = c.body.questions;
+    need(Array.isArray(given) && given.length > 0 && given.length <= MAX_QUESTIONS, `There must be between 1 and ${MAX_QUESTIONS} questions.`);
+    const questions = given.map((q: any): Question => {
+      const out = { id: str(q?.id, 20), question: str(q?.question, 160), answers: Array.isArray(q?.answers) ? q.answers.map((x: unknown) => str(x, 120)) : [], right: q?.right };
+      need(/^[a-z0-9]+$/.test(out.id) && out.id !== WATCHED, 'Those questions are not valid.');
+      need(out.question && out.answers.length === ANSWERS && out.answers.every(Boolean), 'Give every question three answers.');
+      need(Number.isInteger(out.right) && out.right >= 0 && out.right < ANSWERS, 'Mark the right answer of every question.');
       return out;
     });
-    need(new Set(lessons.map((l) => l.id)).size === lessons.length, 'Those lessons are not valid.');
+    need(new Set(questions.map((q) => q.id)).size === questions.length, 'Those questions are not valid.');
     await c.db.batch([
-      [`insert into settings(key,value) values('lessons',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify(lessons)]],
-      audit(a.id, 'lessons', '', c.now),
+      [`insert into settings(key,value) values('questions',?) on conflict(key) do update set value=excluded.value`, [JSON.stringify(questions)]],
+      audit(a.id, 'training', '', c.now),
     ]);
-    return { lessons, draft: false };
+    return { questions, draft: false };
   },
 
   /** Withdraws, and deletes everything the application held. Someone who was turned down stays on record without their photo. */
@@ -907,8 +913,8 @@ const ops: Record<string, Handler> = {
   async leaveEarly(c) { await c.db.run('delete from early where user_id=?', [user(c).id]); return {}; },
 
   async adminCrew(c) {
-    admin(c); const { recruit } = await getSettings(c.db, c.today), { lessons } = await lessonsOf(c.db), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
-    const learned = lessons.map(() => 'and k.done like ?').join(' '), each = lessons.map((l) => `%,${l.id},%`);
+    admin(c); const { recruit } = await getSettings(c.db, c.today), { questions } = await questionsOf(c.db), q = str(c.body.q, 60), stage = str(c.body.stage, 20), N = recruit.places;
+    const learned = questions.map(() => 'and k.done like ?').join(' '), each = questions.map((x) => `%,${x.id},%`);
     const only: Record<string, [string, unknown[]]> = { applied: [`and k.status='applied' and r.n<=?`, [N]], waiting: [`and k.status='applied' and r.n>?`, [N]], vetted: [`and k.status='vetted'`, []], learned: [`and k.status='vetted' ${learned}`, each], trained: [`and k.status='trained'`, []], declined: [`and k.status='declined'`, []], photo: ['and k.show=1 and k.photo_ok=0', []] };
     const [where, args] = Object.hasOwn(only, stage) ? only[stage] : ['', []];
     const from = `from crew k join users u on u.id=k.user_id left join (${CREW_LINE}) r on r.user_id=k.user_id left join verifications v on v.user_id=k.user_id`;
@@ -918,7 +924,7 @@ const ops: Record<string, Handler> = {
     const [counts] = await c.db.all(`select coalesce(sum(case when k.status='applied' and r.n<=? then 1 else 0 end),0) applied, coalesce(sum(case when k.status='applied' and r.n>? then 1 else 0 end),0) waiting,
       coalesce(sum(case when k.status='vetted' then 1 else 0 end),0) vetted, coalesce(sum(case when k.status='trained' then 1 else 0 end),0) trained, coalesce(sum(case when k.show=1 and k.photo_ok=0 then 1 else 0 end),0) photos,
       (select count(*) from ${ON_SHOW}) shown from crew k left join (${CREW_LINE}) r on r.user_id=k.user_id`, [N, N]);
-    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N), passed: passed(r.done, lessons), lessons: lessons.length })), more: rows.length > PAGE, counts };
+    return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, place: place(r.n, N), passed: passed(r.done, questions), questions: questions.length })), more: rows.length > PAGE, counts };
   },
 
   async adminCrewPhoto(c) {
@@ -947,7 +953,7 @@ const ops: Record<string, Handler> = {
       need(k.verified === 'approved', 'Approve their ID and face first, under To do. If they have not sent it, ask them to.', 409);
       need(k.n <= recruit.places, 'They are on the waiting list. A place has to open first.', 409);
     }
-    if (to === 'trained') { const { lessons } = await lessonsOf(c.db); need(passed(k.done, lessons) === lessons.length, 'They have not finished the online lessons yet.', 409); }
+    if (to === 'trained') { const { questions } = await questionsOf(c.db); need(passed(k.done, questions) === questions.length, 'They have not finished the online training yet.', 409); }
     // Someone let back in joins the end of the line, so nobody who already has a place loses it.
     const again = k.status === 'declined';
     const n = await c.db.run(`update crew set status=?, note=?, moved_at=?${again ? ', created_at=?, told=0' : ''} where user_id=? and status=?`, [to, to === 'declined' ? note || null : null, c.now, ...(again ? [c.now] : []), id, k.status]);

@@ -84,11 +84,13 @@ an approved ID, and then to trained. #crew lists vetted people who ticked the bo
 limit), filling 500 places with new people takes at least four days.
 
 First businesses (`early`): the first 50 see the crew before the list opens. Their first campaign has no no-show cover fee
-(`earlyQuote`), and GIBISBIG pays the standby worker itself. The offer can be switched off in the Team desk. Places, the lessons and the
+(`earlyQuote`), and GIBISBIG pays the standby worker itself. The offer can be switched off in the Team desk. Places, the training questions and the
 opening number are under Prices and settings.
 
-Online training (`shared/lessons.ts`): short lessons with one question each, read at #training by people who have a place. The starting ones are our
-draft, and the version saved in the Team desk wins. The team can mark someone as trained only after they have passed every lesson.
+Online training (`shared/training.ts`): one 2-minute video at #training for people who have a place, then a few questions that open when the video ends.
+The starting questions are our draft, and the version saved in the Team desk wins. The team can mark someone as trained only after they have passed every
+question. The video is `public/video/training-1.mp4` (4.4 MB, loaded only when someone taps play). To change it, add a file with a new name and update
+`VIDEO`, including its words. Keep it small: every full view counts towards Vercel's monthly traffic.
 
 Job alerts: a worker chooses an area and a distance. When the team confirms a campaign's payment, everyone within that
 distance gets an alert in the app, and on their phone if they allowed notifications. iPhones only allow this after

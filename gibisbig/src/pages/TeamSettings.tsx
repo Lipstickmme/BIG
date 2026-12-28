@@ -5,7 +5,7 @@ import { deliveryPrice, naira } from '../../shared/pricing.ts';
 import { api, DEMO } from '../api.ts';
 import { Pin } from '../SignIn.tsx';
 import { useAction, useApp } from '../ui.tsx';
-import { TeamLessons } from './TeamLessons.tsx';
+import { TeamTraining } from './TeamTraining.tsx';
 
 type Key = Exclude<keyof Settings, 'confirmed'>;
 const LABEL: Record<string, string> = {
@@ -76,7 +76,7 @@ const SECTIONS: { title: string; keys: Key[]; text?: ReactNode | ((s: Settings) 
 
 export function TeamSettings({ start, onSaved }: { start: Settings; onSaved: (s: Settings) => void }) {
   return <div className="settings"><p>Tap a line to open it. Each one saves on its own. Invoices already made keep their old prices. Items marked <em className="tag">confirm</em> are starting figures: change them, or press Save to accept them.</p>
-    {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}<TeamLessons /><EmailStatus /></div>;
+    {SECTIONS.map((x) => <Section key={x.title} {...x} start={start} onSaved={onSaved} />)}<TeamTraining /><EmailStatus /></div>;
 }
 
 function EmailStatus() {

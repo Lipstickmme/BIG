@@ -98,7 +98,7 @@ create table if not exists crew(
   show integer not null default 0, photo text, photo_at text, photo_ok integer not null default 0,
   -- told=0: on the waiting list, and not yet told that a place came up.
   told integer not null default 0, created_at text not null, moved_at text,
-  -- The training lessons this person has passed, as ,job,time, and so on.
+  -- What this person has done of the training: ,video, once watched to the end, then the id of each question they got right.
   done text not null default ',');
 create index if not exists crew_status on crew(status, created_at);
 create table if not exists early(
