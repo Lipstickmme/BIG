@@ -73,6 +73,19 @@ async function limitGuesses(c: Call, name: string) {
 }
 const clearGuesses = (name: string): [string, unknown[]] => ['delete from throttle where key in (?,?)', [name, `${name}:day`]];
 
+const hoursBefore = (c: Call, hours: number) => new Date(Date.parse(c.now) - hours * 3600_000).toISOString();
+/** The sign-up that has to grow old before the next person can join, or nothing when there is room. */
+const lastPlace = async (c: Call, s: Settings['signups']): Promise<string | undefined> =>
+  (await c.db.all('select created_at from users where created_at>? order by created_at desc limit 1 offset ?', [hoursBefore(c, s.hours), s.limit - 1]))[0]?.created_at;
+/** Counts someone who could not join, for the Team desk, and gives the message to show them. */
+async function turnAway(c: Call, s: Settings['signups']) {
+  await c.db.run(
+    `insert into throttle(key,count,reset_at) values('signups:away',1,?) on conflict(key) do update set
+       count = case when throttle.reset_at <= ? then 1 else throttle.count + 1 end, reset_at = case when throttle.reset_at <= ? then excluded.reset_at else throttle.reset_at end`,
+    [hoursBefore(c, -24), c.now, c.now]);
+  return { full: s.message };
+}
+
 async function startSession(c: Call, userId: string) {
   const token = randomToken();
   const expires = new Date(Date.parse(c.now) + 30 * 86400_000).toISOString();
@@ -360,7 +373,12 @@ const ops: Record<string, Handler> = {
     await limitGuesses(c, `pin:${phone}`);
     await throttle(c, `ip:${c.ip}`, 300, 60);
     const [u] = await c.db.all('select id,pin_hash,pin_salt,blocked from users where phone=?', [phone]);
-    if (!u) return { newAccount: true };
+    if (!u) {
+      // Said here, before they fill in the rest. Team numbers can always join.
+      const { signups } = await getSettings(c.db, c.today);
+      if (!c.ctx.adminPhones.includes(phone) && (signups.paused || (signups.on && await lastPlace(c, signups)))) return { newAccount: true, ...await turnAway(c, signups) };
+      return { newAccount: true };
+    }
     need(sameText(await hashPin(pin, u.pin_salt, c.ctx.secret), u.pin_hash), 'That phone number and code do not match.', 401);
     need(!u.blocked, 'This account is paused. Please contact GIBISBIG.', 403);
     await c.db.run(...clearGuesses(`pin:${phone}`));
@@ -379,16 +397,27 @@ const ops: Record<string, Handler> = {
     const isAdmin = c.ctx.adminPhones.includes(phone);
     if (isAdmin) await limitGuesses(c, `key:${phone}`);
     if (isAdmin) need(c.ctx.adminKey.length > 0 && sameText(str(c.body.adminKey, 200), c.ctx.adminKey), 'This number is set aside for the team. Enter the team setup key.', 403);
+    // Checked before the code is scrambled, which is the slow part, so a rush of people costs little.
+    const { signups } = await getSettings(c.db, c.today), capped = signups.on && !isAdmin;
+    if (!isAdmin && (signups.paused || (capped && await lastPlace(c, signups)))) return turnAway(c, signups);
     const code = str(c.body.ref, 20).toUpperCase();
     const [partner] = code ? await c.db.all('select id from users where ref_code=?', [code]) : [];
     const id = newId(); const salt = randomToken(12);
     const ref = `BIG${randomToken(4).toUpperCase().slice(0, 6)}`;
-    const made = await c.db.run(
-      `insert into users(id,phone,name,pin_hash,pin_salt,ref_code,referred_by,is_admin,created_at) values(?,?,?,?,?,?,?,?,?) on conflict(phone) do nothing`,
-      [id, phone, name, await hashPin(pin, salt, c.ctx.secret), salt, ref, partner?.id ?? null, isAdmin ? 1 : 0, c.now]);
-    if (made !== 1 && isAdmin) {
+    const row = [id, phone, name, await hashPin(pin, salt, c.ctx.secret), salt, ref, partner?.id ?? null, isAdmin ? 1 : 0, c.now], columns = 'id,phone,name,pin_hash,pin_salt,ref_code,referred_by,is_admin,created_at';
+    if (capped) await c.db.batch([
+      // Writing this row makes people who join at the same moment wait for each other, so the last place goes to one of them.
+      [`insert into throttle(key,count,reset_at) values('signups:turn',0,?) on conflict(key) do update set reset_at=excluded.reset_at`, [c.now]],
+      [`insert into users(${columns}) select u.* from (select cast(? as text) id,cast(? as text) phone,cast(? as text) name,cast(? as text) h,cast(? as text) s,cast(? as text) r,cast(? as text) b,cast(? as integer) a,cast(? as text) at) u
+        where (select count(*) from users where created_at>?) < ? on conflict(phone) do nothing`, [...row, hoursBefore(c, signups.hours), signups.limit]],
+    ]);
+    else await c.db.run(`insert into users(${columns}) values(?,?,?,?,?,?,?,?,?) on conflict(phone) do nothing`, row);
+    const [there] = await c.db.all('select id from users where phone=?', [phone]);
+    if (!there) return turnAway(c, signups);
+    const made = there.id === id;
+    if (!made && isAdmin) {
       // The setup key also lets a team number back in when its code is forgotten.
-      const [old] = await c.db.all('select id from users where phone=?', [phone]);
+      const old = there;
       await c.db.batch([
         ['update users set pin_hash=?, pin_salt=?, is_admin=1, blocked=0 where id=?', [await hashPin(pin, salt, c.ctx.secret), salt, old.id]],
         ['delete from sessions where user_id=?', [old.id]], clearGuesses(`pin:${phone}`), clearGuesses(`key:${phone}`),
@@ -398,7 +427,7 @@ const ops: Record<string, Handler> = {
       await startSession(c, old.id);
       return { user: await me(c, old.id) };
     }
-    need(made === 1, 'That number already has an account. Sign in with your code.', 409);
+    need(made, 'That number already has an account. Sign in with your code.', 409);
     await startSession(c, id);
     return { user: await me(c, id) };
   },
@@ -1020,6 +1049,18 @@ const ops: Record<string, Handler> = {
     };
   },
 
+  /** How busy sign-ups are right now. The Team desk asks again every half minute. */
+  async adminSignups(c) {
+    admin(c);
+    const { signups } = await getSettings(c.db, c.today);
+    const [n] = await c.db.all(`select (select count(*) from users where created_at>?) as recent, (select count(*) from users where created_at>?) as hour, (select count(*) from users where created_at>?) as day,
+      (select count(*) from users) total, (select count(*) from verifications where status='pending') ids`, [hoursBefore(c, signups.hours), hoursBefore(c, 1), hoursBefore(c, 24)]);
+    const [away] = await c.db.all(`select count,reset_at from throttle where key='signups:away' and reset_at>?`, [c.now]);
+    const last = signups.on ? await lastPlace(c, signups) : undefined;
+    return { signups, ...n, away: away ? { count: away.count, since: new Date(Date.parse(away.reset_at) - 86400_000).toISOString() } : null,
+      opens: last ? new Date(Date.parse(last) + signups.hours * 3600_000).toISOString() : null };
+  },
+
   async adminMedia(c) {
     const a = admin(c);
     const [m] = await c.db.all('select data from media where id=?', [str(c.body.id, 40)]);
@@ -1123,7 +1164,7 @@ const ops: Record<string, Handler> = {
           const max = ['printCostPercent', 'extrasCostPercent', 'referralPercent', 'sharePercent', 'percent'].includes(k) ? 100 : 10_000_000;
           need(Number.isInteger(v) && v >= 0 && v <= max, max === 100 ? 'Percentages go from 0 to 100.' : 'Prices must be whole numbers.');
         } else if (typeof base[k] === 'boolean') need(typeof v === 'boolean', 'Those settings are not valid.');
-        const next = typeof base[k] === 'string' ? str(v, at === 'notice' ? 240 : 160) : v;
+        const next = typeof base[k] === 'string' ? str(v, ['notice', 'signups.message'].includes(at) ? 240 : 160) : v;
         if (next !== base[k]) { base[k] = next; changed.push(at); }
         if (PLACEHOLDERS.includes(at) && next !== '' && !out.confirmed.includes(at)) out.confirmed.push(at);
       }
@@ -1148,6 +1189,8 @@ const ops: Record<string, Handler> = {
     need(!out.express.on || (out.express.percent > 0 && out.express.hours >= 1 && out.express.hours <= 168), 'Give the express fee a percentage, and 1 to 168 hours.');
     need(!out.cover.on || out.cover.fee > 0, 'Give the no-show cover a price.');
     need(!out.cover.on || !out.small.on || out.cover.fee < out.small.price, 'The no-show cover must cost less than the small business package, because the package includes it.');
+    need(out.signups.limit >= 1 && out.signups.hours >= 1 && out.signups.hours <= 168, 'Let at least 1 person join, over 1 to 168 hours. To stop everyone, tick the pause box.');
+    need(out.signups.message, 'Write the message people see when sign-ups are full.');
     need(maxPeople >= 1 && maxPeople <= MAX_PEOPLE, `One campaign can have up to ${MAX_PEOPLE} people.`);
     need(Object.values(out.elections).every((d: any) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d))), 'Choose both polling days.');
     need(Object.values(out.ids).some(Boolean), 'Accept at least one kind of ID.');
@@ -1289,6 +1332,13 @@ const ops: Record<string, Handler> = {
   },
 };
 
+export const TOO_BUSY = 'We are very busy right now. Please try again in a few minutes.';
+/** Whether the database turned us away or did not answer in time, which is what too many visitors at once looks like. */
+export const overloaded = (e: unknown) => {
+  const { code, message } = (e ?? {}) as { code?: string; message?: string };
+  return ['QUERY_TIMEOUT', 'CONNECT_TIMEOUT', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', '53300', '57014'].includes(code ?? '') || /max client/i.test(message ?? '');
+};
+
 type Io = { token: string | null; ip: string; setCookie: Call['setCookie'] };
 
 /** Runs one operation. The HTTP handler below and the browser demo both come through here. */
@@ -1308,6 +1358,7 @@ export async function dispatch(op: string, body: any, ctx: Ctx, io: Io): Promise
   } catch (e) {
     if (e instanceof Problem) return { status: e.status, data: { error: e.message } };
     console.error(e);
+    if (overloaded(e)) return { status: 503, data: { error: TOO_BUSY } };
     return { status: 500, data: { error: 'Something went wrong on our side. Please try again.' } };
   }
 }
